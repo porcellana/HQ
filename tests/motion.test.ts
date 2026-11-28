@@ -26,7 +26,7 @@ describe('motion', () => {
     expect(followK(0.016, 0.05)).toBeCloseTo(1 - Math.exp(-0.32), 5);
   });
   it('lenta ≈ 62% de la velocidad antigua', () => {
-    expect(0.14 / STEP_SECONDS.lenta).toBeGreaterThan(0.6);
-    expect(0.14 / STEP_SECONDS.lenta).toBeLessThan(0.65);
+    expect(0.14 / STEP_SECONDS.normal).toBeGreaterThan(0.6);
+    expect(0.14 / STEP_SECONDS.normal).toBeLessThan(0.65);
   });
 });

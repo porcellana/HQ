@@ -56,7 +56,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   joystick: true,
   hand: 'derecha',
-  moveSpeed: 'lenta',
+  moveSpeed: 'normal',
   vibration: true,
   grid: false,
   uiScale: 'normal',
@@ -88,6 +88,13 @@ export function loadSettings(): Settings {
     // v0.7: «Velocidad del combate» (paso/lenta/normal) pasa a «Velocidad de batalla».
     delete parsed.combatSpeed;
     delete (parsed as { graphics?: string }).graphics;
+    // v0.18.2: nuevas velocidades de movimiento (antigua lenta→normal, normal/rápida→rápida).
+    const ms = parsed as { moveSpeed?: string; moveTiers?: number };
+    if (ms.moveTiers !== 2) {
+      if (ms.moveSpeed === 'lenta') ms.moveSpeed = 'normal';
+      else if (ms.moveSpeed === 'normal' || ms.moveSpeed === 'rapida') ms.moveSpeed = 'rapida';
+      ms.moveTiers = 2;
+    }
     return { ...DEFAULT_SETTINGS, ...parsed };
   } catch {
     return { ...DEFAULT_SETTINGS };

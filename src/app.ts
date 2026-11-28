@@ -332,7 +332,7 @@ export class App {
     document.documentElement.classList.toggle('ui-grande', this.settings.uiScale === 'grande');
     this.hud?.applySettings(this.settings);
     if (this.game) {
-      this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.lenta;
+      this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.normal;
       setWalkSpeed(1.15 / this.game.stepDuration);
     }
     this.audio.applySettings(this.settings);

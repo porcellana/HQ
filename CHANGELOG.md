@@ -2,6 +2,10 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.18.2 · 2026-11-28 — Velocidades de movimiento
+
+- Desaparece la velocidad «Rápida» antigua (demasiado rápida). Ahora: **Rápida** = la antigua Normal (0,17 s/casilla), **Normal** = la antigua Lenta (0,225 s, por defecto) y **Lenta** nueva (0,29 s). Tu ajuste guardado se traslada solo para que sigas a la misma velocidad.
+
 ## v0.18.1 · 2026-11-28 — Sin espíritu guía
 
 - Quitado el destello/luciérnaga que flotaba por delante guiando al objetivo (y su ajuste). El cristal violeta y el anillo de runas siguen marcando la meta de la misión.

@@ -27,5 +27,6 @@ export function followK(dt: number, tau: number): number {
 }
 
 /** Duración de un paso (s) por ajuste de velocidad. */
-export const STEP_SECONDS = { lenta: 0.225, normal: 0.17, rapida: 0.12 } as const;
+/** v0.18.2: la antigua «rápida» (0,12) desaparece; la antigua «normal» pasa a «rápida» y la antigua «lenta» a «normal». */
+export const STEP_SECONDS = { lenta: 0.29, normal: 0.225, rapida: 0.17 } as const;
 export type MoveSpeed = keyof typeof STEP_SECONDS;
