@@ -491,8 +491,6 @@ export class Game {
           v.stepT = extra / this.stepDuration;
         }
       }
-    }
-  }
     } else if (this.phase === 'player' && !this.pendingBattle) {
       this.stepChained = false;
       this.tryStartStep();
@@ -511,6 +509,8 @@ export class Game {
       const k = followK(dt, 0.05);
       v.rx += (lx - v.rx) * k;
       v.ry += (ly - v.ry) * k;
+    }
+  }
 
   private updateAnimations(dt: number): void {
     for (const g of this.ground) if (g.age !== undefined) g.age += dt;

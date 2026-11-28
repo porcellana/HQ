@@ -6,7 +6,6 @@
  * siendo por casillas.
  */
 import { PET_SPECIES } from '@/data/registry';
-import { lookOf } from '@/game/pets/pets';
 import { findPath } from '@/engine/pathfinding';
 import type { NpcDef } from '@/data/schema';
 import type { Point } from '@/engine/pathfinding';
@@ -1040,7 +1039,7 @@ export class Renderer3D {
     if (pu && pi) {
       const sp = PET_SPECIES.get(pi.species);
       if (sp) {
-        const r = this.rig(`p:${sp.id}${pi.shiny ? '*' : ''}`, () => beastRig(sp.look.shape, lookOf(sp, pi.shiny)));
+        const r = this.rig(`p:${sp.id}`, () => beastRig(sp.look.shape, sp.look));
         const an = this.animOf(pu, pu.rx + 0.5, pu.ry + 0.5, dt, face);
         const bump = lungeOffset(pu.bumpT) / 16 * 2.2;
         const e: Ent = { gx: pu.rx + 0.5 + pu.bumpDx * bump, gz: pu.ry + 0.5 + pu.bumpDy * bump, gy: gy(pu.rx + 0.5, pu.ry + 0.5), yaw: an.yaw, scale: 1, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: pu.flashT, alpha: pi.down ? 0.45 : 1, hover: 0, tile: { x: pu.x, y: pu.y }, kind: 'pet' };
@@ -1068,9 +1067,9 @@ export class Renderer3D {
     for (const en of game.enemies) {
       if (Math.hypot(en.x - p.x, en.y - p.y) > PLAYER_SIGHT || !game.isVisible(en.x, en.y)) continue;
       const wild = en.def.pet ? PET_SPECIES.get(en.def.pet.species) : undefined;
-      const look = wild ? lookOf(wild, en.def.pet?.shiny) : en.def.look;
+      const look = wild ? wild.look : en.def.look;
       const ov = wild ? undefined : en.def.look.overlay;
-      const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov));
+      const r = this.rig(`e:${wild ? 'w' + wild.id : en.def.id}`, () => beastRig(look.shape, look, ov));
       const an = this.animOf(en, en.rx + 0.5, en.ry + 0.5, dt, en.alerted ? face : undefined);
       const bump = lungeOffset(en.bumpT) / 16 * 2.2;
       const sc = en.def.boss ? 1.55 : 1;
