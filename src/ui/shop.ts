@@ -8,6 +8,8 @@ import { MAX_PLUS, gamblePrice, upgradeCost } from '@/game/economy/curve';
 import { displayName, equipBlock, itemDef, rarityOf, type ItemInstance } from '@/game/items/items';
 import { RARITIES } from '@/data/registry';
 import { itemIconElement } from '@/gfx/items';
+import { describeItem } from '@/game/battle/describe';
+import { attachHold } from './propCard';
 import { h } from './dom';
 import { gearDelta, itemInfo } from './inventory';
 
@@ -75,7 +77,7 @@ export function shopScreen(game: Game, shopId: string, onClose: () => void, onCh
       const tooExpensive = tab !== 'vender' && priceOf(it) > p.gold;
       const d = tab === 'comprar' || tab === 'recomprar' ? gearDelta(p, it) : 0;
       const isEq = equipped.includes(it);
-      return h('button', {
+      const rowEl = h('button', {
         class: `shop-row${it.uid === selected ? ' sel' : ''}${blockedSell || tooExpensive || cant ? ' dim' : ''}`,
         onClick: () => { selected = it.uid; amount = 1; note = ''; render(); },
       }, [
@@ -85,6 +87,8 @@ export function shopScreen(game: Game, shopId: string, onClose: () => void, onCh
         cant ? h('span', { class: 'delta down', text: '🔒' }) : null,
         h('span', { class: 'price', text: blockedSell ? 'no lo compra' : `${priceOf(it)} ●` }),
       ].filter((x): x is HTMLElement => !!x));
+      attachHold(rowEl, () => describeItem(p, it));
+      return rowEl;
     });
 
     let detail: HTMLElement | null = null;

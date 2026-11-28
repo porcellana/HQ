@@ -13,6 +13,8 @@ import { formatMod } from '@/game/rules/character';
 import { averageDice } from '@/game/rules/dice';
 import { derive, type Derived } from '@/game/rules/derived';
 import { itemIconElement } from '@/gfx/items';
+import { describeItem } from '@/game/battle/describe';
+import { attachHold } from './propCard';
 import { h } from './dom';
 import type { PlayerState } from '@/game/state';
 
@@ -42,7 +44,7 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
   const cell = (it: ItemInstance | undefined, onClick: () => void, label?: string, placeholder?: string) => {
     const r = it ? rarityOf(it) : null;
     const isSel = !!it && selected?.it.uid === it.uid;
-    return h('button', {
+    const btn = h('button', {
       class: `inv-cell${it ? '' : ' empty'}${isSel ? ' sel' : ''}`,
       attrs: { style: r ? `border-color:${r.color}` : '', 'aria-label': it ? itemDef(it).name : (label ?? 'vacío') },
       onClick,
@@ -51,6 +53,8 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
       it && it.qty > 1 ? h('span', { class: 'qty', text: `${it.qty}` }) : null,
       label ? h('span', { class: 'slot-label', text: label }) : null,
     ]);
+    if (it) attachHold(btn, () => describeItem(p, it));
+    return btn;
   };
 
   const render = () => {

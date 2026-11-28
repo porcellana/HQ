@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.17.1 · 2026-11-28 — Menú de batalla rehecho y propiedades al mantener pulsado
+
+- **Hoja de Habilidad/Objeto/Mascota** anclada justo sobre la barra de botones (sin solaparse con el estado del grupo, que se oculta limpio mientras está abierta): altura máxima ~38 % de la pantalla con scroll interno y desvanecido en los bordes, rejilla de 2 columnas con nombre completo (hasta 2 líneas, sin «…»), insignias de coste/recarga/cantidad, **pestañas por categoría** (Ataque/Magia/Apoyo/Ultimate; Curar/Ofensivos/Otros; solo las que tienen contenido; recuerda la última), elementos no utilizables atenuados con el motivo, cierre tocando fuera, con Esc o arrastrando la cabecera hacia abajo. No crece aunque haya muchas más habilidades u objetos.
+- **Propiedades al mantener pulsado (350 ms, vibración + destello)** sobre habilidades, hechizos, objetos, órdenes de mascota, estados alterados, el ataque, Huir y combatientes: tarjeta flotante con descripción, objetivo, coste y recarga, **efecto numérico con dados** (`Daño 1d8+3 fuego`, `Cura 2d4+2`, `CD 13 salvación DES`, `Ataque +5`), rango mín–máx y media, estados con probabilidad y duración, chips verde/rojo/ámbar. Soltar la cierra sin ejecutar. Calculado con tus estadísticas reales (característica, nivel, equipo, talentos) en `game/battle/describe.ts` (pura). También en la **Mochila, la Ficha (habilidades y talentos) y la Tienda**.
+- **Menú principal**: botón activo marcado, atajos 1-5 y Esc, vibración, **Huir con confirmación** y probabilidad estimada (`fleeChance`), barra «Elige objetivo ✕ Cancelar» pequeña, estado del grupo en una sola línea por miembro con ▶ turno actual, iconos de estado pulsables y nivel.
+- **Nivel de cada combatiente** en la etiqueta sobre su cabeza («Araña · Nv 3», verde/ámbar/rojo según la diferencia con tu nivel en enemigos), en el panel del grupo y en la ficha ⓘ (`levelOf`, `levelTone`).
+- Tests: `tests/v017.test.ts`.
+
 ## v0.16.0 · 2026-11-28 — Batalla limpia, etiquetas sobre cada combatiente y criaturas distintas
 
 - **Escenario de batalla limpio** (`battle3d.ts`, `terrain.ts` con `BuildOpts.battle`): la zona de combate es suelo liso (sin «tablero»: color con ruido suave, relieve plano) con detalles pequeños según bioma (hierba, flores, guijarros, setas y juncos en pantano, nieve, arena); nada de rocas, árboles ni muros delante: el decorado vive al fondo y a los lados lejanos. **Sin braseros, antorchas, fogatas ni lámparas** ni luces amarillas (antes los biomas exteriores se construían como «mazmorra» y heredaban sus braseros). Variantes de suelo por bioma del mundo (nieve, desierto, pantano). Cuevas, criptas y galerías: pared de roca y estalactitas al fondo, luz fría suave y cristales pequeños. Iluminación propia: luz clave (sol/luna según la hora heredada), relleno y dos contraluces fríos; sin halos de fuego. Conserva hora del día y clima.

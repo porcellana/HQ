@@ -17,7 +17,13 @@ import type { Game } from '@/game/game';
 import { Battle, SPELL_COLORS, type BattleEvent, type BattleResult, type Combatant, type TargetKind } from '@/game/battle/battle';
 import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
-import { unitInfo } from '@/game/battle/info';
+import { LEVEL_COLOR, levelOf, levelTone, unitInfo } from '@/game/battle/info';
+import {
+  ITEM_CATS, SKILL_CATS, describeAttack, describeItem, describePetMove, describeSkill, describeStatus, fleeChance, itemCategory, skillCategory, usedCats,
+  type Card,
+} from '@/game/battle/describe';
+import { derive } from '@/game/rules/derived';
+import { attachHold, hideCard } from './propCard';
 import { itemDef } from '@/game/items/items';
 import * as Pets from '@/game/pets/pets';
 import { separateLabels, type LabelBox } from '@/ui/labelLayout';
@@ -163,6 +169,12 @@ export class BattleScene {
   private readonly partyEl: HTMLDivElement;
   private readonly menuEl: HTMLDivElement;
   private readonly drawerEl: HTMLDivElement;
+  private readonly tabsEl: HTMLDivElement;
+  private readonly gridEl: HTMLDivElement;
+  private readonly headEl: HTMLDivElement;
+  private readonly pickEl: HTMLDivElement;
+  private keyFn: (e: KeyboardEvent) => void;
+  private tabMem: Record<string, string> = {};
   private readonly panelEl: HTMLDivElement;
   private readonly btns: Record<'attack' | 'skill' | 'item' | 'defend' | 'flee', HTMLButtonElement>;
   private units = new Map<string, Unit>();
@@ -201,7 +213,7 @@ export class BattleScene {
   private targeting: { kind: TargetKind; valid: Set<string>; run(id: string): { ok: boolean; error?: string } } | null = null;
   private drawer: 'skills' | 'items' | 'orders' | null = null;
   private finished = false;
-  private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement }>();
+  private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement; turn: HTMLElement }>();
 
   constructor(private readonly d: BattleSceneDeps) {
     const zone = d.game.zone.def;
@@ -231,13 +243,26 @@ export class BattleScene {
       attack: mk('attack', '⚔️', 'Atacar', () => this.onAttack()),
       skill: mk('skill', '✨', 'Habilidad', () => this.toggleDrawer('skills')),
       item: mk('item', '🎒', 'Objeto', () => this.toggleDrawer('items')),
-      defend: mk('defend', '🛡️', 'Defender', () => this.run(() => d.battle.defend())),
-      flee: mk('flee', '🏃', 'Huir', () => this.run(() => d.battle.flee())),
+      defend: mk('defend', '🛡️', 'Defender', () => this.tapFx(() => this.run(() => d.battle.defend()))),
+      flee: mk('flee', '🏃', 'Huir', () => this.onFlee()),
     };
+    this.btns.attack.title = 'Atacar (1)'; this.btns.skill.title = 'Habilidad (2)'; this.btns.item.title = 'Objeto (3)'; this.btns.defend.title = 'Defender (4)'; this.btns.flee.title = 'Huir (5)';
+    attachHold(this.btns.attack, () => describeAttack(d.game.state.player));
+    attachHold(this.btns.defend, () => ({ icon: '🛡️', name: 'Defender', kind: 'Acción', description: 'Te proteges hasta tu próximo turno.', chips: [], lines: [{ tone: 'good', text: 'Daño recibido reducido' }, { tone: 'info', text: 'Pasas el turno' }] }));
+    attachHold(this.btns.flee, () => this.fleeCard());
     this.menuEl = h('div', { class: 'b-menu' }, Object.values(this.btns));
-    this.drawerEl = h('div', { class: 'b-drawer' });
+    this.tabsEl = h('div', { class: 'bm-tabs' });
+    this.gridEl = h('div', { class: 'bm-grid' });
+    this.headEl = h('div', { class: 'bm-head' }, [h('div', { class: 'bm-grip' }), this.tabsEl]);
+    this.drawerEl = h('div', { class: 'bm-sheet' }, [this.headEl, this.gridEl]);
+    this.pickEl = h('div', { class: 'bm-pick' });
     this.panelEl = h('div', { class: 'b-panel' });
-    const ui = h('div', { class: 'b-ui' }, [this.partyEl, this.drawerEl, this.menuEl, this.panelEl]);
+    const dock = h('div', { class: 'bm-dock' }, [this.drawerEl, this.menuEl]);
+    this.stage.append(this.pickEl);
+    const ui = h('div', { class: 'b-ui' }, [this.partyEl, dock, this.panelEl]);
+    this.initSheetDrag();
+    this.keyFn = (e: KeyboardEvent) => this.onKey(e);
+    document.addEventListener('keydown', this.keyFn);
     this.el = h('div', { class: 'battle' }, [this.stage, ui]);
     d.root.append(this.el);
     this.canvas.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -568,8 +593,8 @@ export class BattleScene {
       const ppu = this.b3.pixelsPerUnit;
       const head = this.b3.project(u.wx + u.ox / ppu, u.lift / ppu + topOf(u.rig) * u.scale + 0.08, u.wz + u.oy / this.b3.depthPixels);
       ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
-      const tw = ctx.measureText(u.name).width;
-      const w = Math.round(Math.min(124, Math.max(u.c.side === 'foe' ? 58 : 48, tw + 8, u.big ? 78 : 0)));
+      const tw = ctx.measureText(u.name).width + 22;
+      const w = Math.round(Math.min(132, Math.max(u.c.side === 'foe' ? 66 : 56, tw + 8, u.big ? 86 : 0)));
       const h = u.c.side === 'foe' ? 21 : 19;
       byId.set(u.id, u);
       boxes.push({ id: u.id, x: Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, head.x)), top: head.y - h - 3, w, h, depth: u.y });
@@ -605,16 +630,26 @@ export class BattleScene {
       ctx.roundRect(ux - bw / 2 - 4, top - 1, bw + 8, lh + 2, 5);
       ctx.stroke();
     }
-    // Nombre (y nivel si es objetivo).
-    const lv = target && u.c.enemy ? ` · Nv ${u.c.enemy.def.level}` : '';
-    let name = `${u.name}${lv}`;
+    // Nombre + chip de nivel (color según la diferencia con el jugador, solo en enemigos).
+    const lvl = levelOf(this.d.battle, u.c);
+    const lvTx = `Nv ${lvl}`;
     ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
-    while (name.length > 4 && ctx.measureText(name).width > bw + 6) name = name.slice(0, -2) + '…';
+    const lvW = ctx.measureText(lvTx).width + 3;
+    let name = u.name;
+    while (name.length > 4 && ctx.measureText(name).width + lvW > bw + 6) name = name.slice(0, -2) + '…';
+    const nw = ctx.measureText(name).width;
+    const x0 = ux - (nw + lvW) / 2;
+    ctx.textAlign = 'left';
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(8,6,14,0.9)';
-    ctx.strokeText(name, ux, top + 9);
+    ctx.strokeText(name, x0, top + 9);
     ctx.fillStyle = u.big ? '#e8c0ff' : foe ? '#f4efe0' : '#d6f0ff';
-    ctx.fillText(name, ux, top + 9);
+    ctx.fillText(name, x0, top + 9);
+    ctx.font = `700 ${u.big ? 9.5 : 8.5}px system-ui, sans-serif`;
+    ctx.strokeText(lvTx, x0 + nw + 3, top + 9);
+    ctx.fillStyle = foe ? LEVEL_COLOR[levelTone(lvl, this.d.game.state.player.level)] : '#b9c4d8';
+    ctx.fillText(lvTx, x0 + nw + 3, top + 9);
+    ctx.textAlign = 'center';
     // Barra de PV fina con estela de daño.
     const bh = 5, by = top + 12, bx = ux - bw / 2;
     const mh = Math.max(1, u.maxHp);
@@ -1143,23 +1178,27 @@ export class BattleScene {
       return;
     }
     this.targeting = null;
+    this.partyEl.classList.remove('picking');
+    this.hidePick();
     this.closeDrawer();
+    this.setActive(null);
     this.setEnabled(false);
     this.choose();
   }
 
   private onAttack(): void {
     if (!this.choose) return;
+    this.d.vibrate(8);
     if (this.targeting) {
       this.cancelTarget();
       return;
     }
     this.closeDrawer();
-    this.pickTarget('enemy', (id) => this.d.battle.attack(id));
+    this.pickTarget('enemy', (id) => this.d.battle.attack(id), undefined, 'attack');
   }
 
   /** Pide objetivo: auto si sólo hay uno; si no, hay que tocarlo. */
-  private pickTarget(kind: TargetKind, run: (id: string) => { ok: boolean; error?: string }, only?: (c: Combatant) => boolean): void {
+  private pickTarget(kind: TargetKind, run: (id: string) => { ok: boolean; error?: string }, only?: (c: Combatant) => boolean, from?: 'attack'): void {
     const b = this.d.battle;
     if (kind === 'allEnemies' || kind === 'self') return this.run(() => run(''));
     let cands = kind === 'enemy' ? b.foes() : b.party();
@@ -1170,14 +1209,16 @@ export class BattleScene {
     }
     if (cands.length === 1) return this.run(() => run(cands[0]!.id));
     this.targeting = { kind, valid: new Set(cands.map((c) => c.id)), run };
-    this.say(kind === 'enemy' ? 'Toca al enemigo' : 'Toca a un aliado', 6);
+    this.showPick('Elige objetivo', null);
+    this.setActive(from === 'attack' ? 'attack' : this.lastSrc);
     this.partyEl.classList.toggle('picking', kind === 'ally');
   }
 
   private cancelTarget(): void {
     this.targeting = null;
     this.partyEl.classList.remove('picking');
-    this.msgEl.classList.remove('show');
+    this.hidePick();
+    this.setActive(null);
   }
 
   // ---- información de combatientes: mantener pulsado o con el icono ⓘ
@@ -1245,6 +1286,7 @@ export class BattleScene {
     const r = this.canvas.getBoundingClientRect();
     const x = e.clientX - r.left, y = e.clientY - r.top;
     this.clearPress();
+    if (this.drawer) this.closeDrawer();
     const u = this.unitAt(x, y);
     const press = { x, y, long: false, timer: 0 };
     if (u) {
@@ -1252,7 +1294,8 @@ export class BattleScene {
         press.long = true;
         this.showInfo(u);
         this.d.sfx('ui');
-      }, 450);
+        this.d.vibrate(14);
+      }, 350);
     }
     this.press = press;
   }
@@ -1309,64 +1352,220 @@ export class BattleScene {
     this.run(() => t.run(best!.id));
   }
 
+  // ------------------------------------------------ hoja de habilidades/objetos
+  private lastSrc: 'skill' | 'item' | null = null;
+  private fleePending = false;
+
+  private tapFx(fn: () => void): void {
+    this.d.vibrate(8);
+    fn();
+  }
+
+  private setActive(key: keyof BattleScene['btns'] | null): void {
+    for (const [k, b] of Object.entries(this.btns)) b.classList.toggle('active', k === key);
+  }
+
+  /** Barra pequeña sobre los botones: «Elige objetivo ✕» o confirmación. */
+  private showPick(text: string, confirm: (() => void) | null, okLabel = 'Huir'): void {
+    const kids: HTMLElement[] = [h('span', { text })];
+    if (confirm) kids.push(h('button', { class: 'ok', text: okLabel, onClick: () => { this.hidePick(); confirm(); } }));
+    kids.push(h('button', { text: '✕ Cancelar', onClick: () => { if (this.targeting) this.cancelTarget(); else { this.hidePick(); this.setActive(null); } } }));
+    this.pickEl.replaceChildren(...kids);
+    this.pickEl.classList.add('open');
+  }
+
+  private hidePick(): void {
+    this.pickEl.classList.remove('open');
+    this.fleePending = false;
+  }
+
+  private fleeCard(): Card {
+    const b = this.d.battle;
+    const foes = b.foes();
+    const boss = foes.some((f) => f.boss);
+    const p = this.d.game.state.player;
+    const pct = fleeChance(derive(p).stats.DES, p.level, Math.max(1, ...foes.map((f) => f.enemy?.def.level ?? 1)), boss);
+    return {
+      icon: '🏃', name: 'Huir', kind: 'Acción', description: 'Intentas escapar del combate. Si fallas, pierdes el turno.', chips: [],
+      lines: boss ? [{ tone: 'bad', text: 'No puedes huir de un jefe' }] : [{ tone: pct >= 0.5 ? 'good' : 'bad', text: `Probabilidad de éxito ${Math.round(pct * 100)} %` }, { tone: 'info', text: 'd20 + DES + competencia contra CD 10 + nivel enemigo' }],
+    };
+  }
+
+  private onFlee(): void {
+    if (!this.choose) return;
+    this.d.vibrate(8);
+    if (this.fleePending) return this.cancelTarget();
+    this.cancelTarget();
+    this.closeDrawer();
+    const card = this.fleeCard();
+    if (this.d.battle.foes().some((f) => f.boss)) return void this.run(() => this.d.battle.flee());
+    const pct = card.lines[0]!.text.replace('Probabilidad de éxito ', '');
+    this.showPick(`Huir: ${pct} de éxito`, () => this.run(() => this.d.battle.flee()));
+    this.fleePending = true;
+    this.setActive('flee');
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (this.destroyed || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') {
+      if (this.targeting) this.cancelTarget();
+      else this.closeDrawer();
+      this.hidePick();
+      return;
+    }
+    const order: Array<keyof BattleScene['btns']> = ['attack', 'skill', 'item', 'defend', 'flee'];
+    const k = order[Number(e.key) - 1];
+    if (k && !this.btns[k].disabled) this.btns[k].click();
+  }
+
+  /** Arrastrar la cabecera hacia abajo cierra la hoja. */
+  private initSheetDrag(): void {
+    let y0 = 0, dy = 0, on = false;
+    this.headEl.addEventListener('pointerdown', (e) => { on = true; y0 = e.clientY; dy = 0; this.headEl.setPointerCapture(e.pointerId); });
+    this.headEl.addEventListener('pointermove', (e) => {
+      if (!on) return;
+      dy = Math.max(0, e.clientY - y0);
+      this.drawerEl.classList.add('drag');
+      this.drawerEl.style.transform = `translateY(${dy}px)`;
+      this.drawerEl.style.opacity = String(Math.max(0.3, 1 - dy / 200));
+    });
+    const end = () => {
+      if (!on) return;
+      on = false;
+      this.drawerEl.classList.remove('drag');
+      this.drawerEl.style.transform = '';
+      this.drawerEl.style.opacity = '';
+      if (dy > 50) this.closeDrawer();
+    };
+    this.headEl.addEventListener('pointerup', end);
+    this.headEl.addEventListener('pointercancel', end);
+  }
+
   private closeDrawer(): void {
     this.drawer = null;
     this.drawerEl.classList.remove('open');
-    this.btns.skill.classList.remove('active');
-    this.btns.item.classList.remove('active');
+    this.partyEl.classList.remove('under');
+    this.lastSrc = null;
+    if (!this.targeting && !this.fleePending) this.setActive(null);
   }
 
   private toggleDrawer(kind: 'skills' | 'items' | 'orders'): void {
     if (!this.choose) return;
+    this.d.vibrate(8);
     this.cancelTarget();
-    if (this.drawer === kind) return this.closeDrawer();
-    this.drawer = kind;
-    this.btns.skill.classList.toggle('active', kind !== 'items');
-    this.btns.item.classList.toggle('active', kind === 'items');
+    if (this.drawer === kind || (kind !== 'items' && this.drawer === 'orders' && false)) return this.closeDrawer();
+    this.openSheet(kind);
+  }
+
+  private cell(o: { icon: string | HTMLElement; name: string; badges?: Array<{ t: string; c?: string }>; why?: string | null; blocked?: boolean; on?: boolean; card?: () => Card | null; tap: () => void }): HTMLElement {
+    const el = h('button', { class: `bm-cell${o.blocked ? ' blocked' : ''}${o.on ? ' on' : ''}`, onClick: o.tap, attrs: { 'aria-label': o.name, ...(o.blocked ? { 'aria-disabled': 'true' } : {}) } }, [
+      typeof o.icon === 'string' ? h('span', { class: 'ico', text: o.icon }) : o.icon,
+      h('span', { class: `nm${o.name.length > 22 ? ' long' : ''}`, text: o.name }),
+      o.badges?.length ? h('span', { class: 'bm-badges' }, o.badges.map((x) => h('span', { class: `bm-badge ${x.c ?? ''}`, text: x.t }))) : h('span'),
+      o.why ? h('span', { class: 'why', text: o.why }) : null,
+    ]);
+    if (o.card) attachHold(el, o.card);
+    return el;
+  }
+
+  private openSheet(kind: 'skills' | 'items' | 'orders'): void {
     const b = this.d.battle;
-    const items: HTMLElement[] = [];
-    const cell = (ico: string | HTMLElement, name: string, badge: string, cls: string, title: string, fn: () => void, disabled = false) =>
-      h('button', { class: `dr-item ${cls}`, onClick: fn, disabled, attrs: { title, 'aria-label': name } }, [
-        typeof ico === 'string' ? h('span', { class: 'ico', text: ico }) : ico, h('span', { class: 'nm', text: name }), badge ? h('span', { class: 'bd', text: badge }) : null,
-      ]);
+    const p = this.d.game.state.player;
+    this.drawer = kind;
+    this.lastSrc = kind === 'items' ? 'item' : 'skill';
+    this.setActive(this.lastSrc);
+    this.partyEl.classList.add('under');
+    type Entry = { cat: string; el: HTMLElement };
+    const entries: Entry[] = [];
+    let cats: Array<{ id: string; label: string; n: number }> = [];
+    let extraTabs: HTMLElement[] = [];
+    let empty = '';
     if (kind === 'skills') {
-      for (const s of b.skills()) {
-        items.push(cell(s.skill.icon, s.skill.name, s.reason && (b.player.cooldowns[s.skill.id] ?? 0) > 0 ? `⏳${b.player.cooldowns[s.skill.id]}` : `${s.cost}`, s.usable ? '' : 'blocked', s.reason ?? s.skill.description, () => {
-          if (!s.usable) return this.say(s.reason ?? '', 1.4);
-          this.closeDrawer();
-          this.pickTarget(s.target, (id) => b.useSkill(s.skill.id, id || undefined));
-        }));
+      const list = b.skills();
+      for (const s of list) {
+        const cd = b.player.cooldowns[s.skill.id] ?? 0;
+        const badges = [{ t: `${s.cost} ${this.d.game.cls.resource.short}`, c: '' }, ...(s.skill.cooldown > 0 ? [{ t: cd > 0 ? `⏳${cd}` : `↻${s.skill.cooldown}`, c: 'cd' }] : [])];
+        entries.push({
+          cat: skillCategory(s.skill),
+          el: this.cell({
+            icon: s.skill.icon, name: s.skill.name, badges, why: s.usable ? null : s.reason, blocked: !s.usable,
+            card: () => describeSkill(p, s.skill, { cost: s.cost, cooldownLeft: cd, reason: s.reason }),
+            tap: () => {
+              if (!s.usable) return this.say(s.reason ?? '', 1.4);
+              this.closeDrawer();
+              this.lastSrc = 'skill';
+              this.pickTarget(s.target, (id) => b.useSkill(s.skill.id, id || undefined));
+            },
+          }),
+        });
       }
-      if (b.petInstance && !b.petInstance.down) items.push(cell('🐾', 'Órdenes', '', 'pet', 'Órdenes a la mascota', () => this.toggleDrawer('orders')));
+      cats = usedCats(list, (x) => skillCategory(x.skill), SKILL_CATS);
+      if (b.petInstance && !b.petInstance.down) extraTabs = [h('button', { class: 'bm-tab', text: '🐾 Mascota', onClick: () => this.openSheet('orders') })];
+      empty = 'Aún no tienes habilidades.';
     } else if (kind === 'orders') {
       const pi = b.petInstance!;
+      const st = b.petStatsNow(b.get('pet')!);
       for (const id of pi.moves) {
         const m = Pets.getMove(id);
-        items.push(cell(m?.icon ?? '🐾', m?.name ?? id, b.petOrder === id ? '✔' : '', '', m?.description ?? '', () => {
-          b.setPetOrder(id);
-          this.say(`${Pets.petName(pi)} usará ${m?.name ?? id}`, 1.4);
-          this.closeDrawer();
-        }));
+        if (!m) continue;
+        entries.push({
+          cat: 'all',
+          el: this.cell({
+            icon: m.icon, name: m.name, badges: b.petOrder === id ? [{ t: '✔' }] : [], on: b.petOrder === id, card: () => describePetMove(m, st),
+            tap: () => { b.setPetOrder(id); this.say(`${Pets.petName(pi)} usará ${m.name}`, 1.4); this.closeDrawer(); },
+          }),
+        });
       }
-      items.push(cell('🤖', 'Libre', b.petOrder === null ? '✔' : '', '', 'Que decida la mascota', () => {
-        b.setPetOrder(null);
-        this.closeDrawer();
-      }));
+      entries.push({ cat: 'all', el: this.cell({ icon: '🤖', name: 'Libre', badges: b.petOrder === null ? [{ t: '✔' }] : [], on: b.petOrder === null, card: () => ({ icon: '🤖', name: 'Libre', kind: 'Orden de mascota', description: 'La mascota decide qué hacer cada turno.', chips: [], lines: [] }), tap: () => { b.setPetOrder(null); this.closeDrawer(); } }) });
+      extraTabs = [h('button', { class: 'bm-tab', text: '‹ Habilidades', onClick: () => this.openSheet('skills') })];
     } else {
       const usable = b.usableItems();
-      if (!usable.length) items.push(h('p', { class: 'dr-empty', text: 'No llevas objetos usables.' }));
       for (const it of usable) {
         const def = itemDef(it);
-        items.push(cell(itemIconElement(def.icon, 'dr-ico'), def.name, `×${it.qty}`, '', def.description ?? '', () => {
-          this.closeDrawer();
-          const tk = b.itemTarget(it);
-          if (tk === 'enemy') this.pickTarget('enemy', (id) => b.useItem(it.uid, id), (c) => !!c.enemy?.def.pet);
-          else this.pickTarget(tk, (id) => b.useItem(it.uid, id || undefined));
-        }));
+        entries.push({
+          cat: itemCategory(def),
+          el: this.cell({
+            icon: itemIconElement(def.icon, 'dr-ico'), name: def.name, badges: [{ t: `×${it.qty}`, c: 'qty' }], card: () => describeItem(p, it),
+            tap: () => {
+              this.closeDrawer();
+              this.lastSrc = 'item';
+              const tk = b.itemTarget(it);
+              if (tk === 'enemy') this.pickTarget('enemy', (id) => b.useItem(it.uid, id), (c) => !def.use?.bind || !!c.enemy?.def.pet);
+              else this.pickTarget(tk, (id) => b.useItem(it.uid, id || undefined));
+            },
+          }),
+        });
       }
+      cats = usedCats(usable, (x) => itemCategory(itemDef(x)), ITEM_CATS);
+      empty = 'No llevas objetos usables.';
     }
-    this.drawerEl.replaceChildren(...items);
+    // Pestaña activa: la recordada, o la primera con contenido.
+    const memKey = kind;
+    let cat = this.tabMem[memKey] && cats.some((c) => c.id === this.tabMem[memKey]) ? this.tabMem[memKey]! : cats[0]?.id ?? 'all';
+    const paint = () => {
+      this.tabMem[memKey] = cat;
+      const tabs: HTMLElement[] = [...extraTabs.slice(kind === 'orders' ? 0 : 1)];
+      if (cats.length > 1) {
+        for (const c of cats) tabs.push(h('button', { class: `bm-tab${c.id === cat ? ' on' : ''}`, onClick: () => { cat = c.id; paint(); } }, [c.label, h('small', { text: String(c.n) })]));
+      }
+      if (kind === 'skills') tabs.push(...extraTabs);
+      this.tabsEl.replaceChildren(...tabs);
+      this.tabsEl.style.display = tabs.length ? '' : 'none';
+      const shown = entries.filter((e) => cats.length <= 1 || e.cat === cat).map((e) => e.el);
+      this.gridEl.replaceChildren(...(shown.length ? shown : [h('p', { class: 'bm-empty', text: empty })]));
+      this.gridEl.scrollTop = 0;
+      this.edgeFade();
+    };
+    paint();
+    this.gridEl.onscroll = () => this.edgeFade();
     this.drawerEl.classList.add('open');
+    requestAnimationFrame(() => this.edgeFade());
+  }
+
+  private edgeFade(): void {
+    const g = this.gridEl;
+    g.classList.toggle('at-top', g.scrollTop <= 2);
+    g.classList.toggle('at-end', g.scrollTop + g.clientHeight >= g.scrollHeight - 2);
   }
 
   // =============================================================== panel y orden
@@ -1400,13 +1599,15 @@ export class BattleScene {
       mp = h('i');
       mpTx = h('em');
       bars.push(h('div', { class: 'bar mp' }, [mp, mpTx]));
-      mp.style.background = `linear-gradient(${b.get('player') ? this.d.game.cls.resource.color : '#3a6ad0'}, ${this.d.game.cls.resource.color}cc)`;
+      mp.style.background = `linear-gradient(${this.d.game.cls.resource.color}, ${this.d.game.cls.resource.color}cc)`;
     }
+    const turn = h('span', { class: 'turn' });
     const el = h('div', { class: `b-row ${c.kind}`, onClick: () => this.onRowTap(c.id) }, [
-      h('b', { class: 'nm', text: c.name }), st, h('div', { class: 'bars' }, bars),
+      h('b', { class: 'nm' }, [turn, h('span', { class: 'nt', text: c.name }), h('i', { class: 'lv', text: `Nv ${levelOf(b, c)}` })]), h('div', { class: 'bars' }, [st, ...bars]),
     ]);
+    attachHold(el, () => null, { onHold: () => { const u = this.units.get(c.id); if (u) this.showInfo(u); } });
     this.partyEl.append(el);
-    this.rows.set(c.id, { el, hp, hpTx, st, ...(mp ? { mp } : {}), ...(mpTx ? { mpTx } : {}) });
+    this.rows.set(c.id, { el, hp, hpTx, st, turn, ...(mp ? { mp } : {}), ...(mpTx ? { mpTx } : {}) });
   }
 
   private onRowTap(id: string): void {
@@ -1433,7 +1634,23 @@ export class BattleScene {
         r.mp.style.width = `${(100 * m.value) / Math.max(1, m.max)}%`;
         r.mpTx.textContent = `${this.d.game.cls.resource.short} ${m.value}/${m.max}`;
       }
-      r.st.textContent = [...u.c.statuses.map((s) => STATUS_INFO[s.id].icon), ...(u.c.buffs.length ? ['▲'] : []), ...(u.c.stealth > 0 ? ['🌑'] : [])].join('');
+      const icons: HTMLElement[] = u.c.statuses.filter((s) => s.turns > 0).map((s) => {
+        const e = h('span', { text: STATUS_INFO[s.id].icon });
+        attachHold(e, () => describeStatus(s.id, s.turns));
+        return e;
+      });
+      if (u.c.buffs.length) {
+        const e = h('span', { text: '▲' });
+        attachHold(e, () => ({ icon: '▲', name: 'Mejora', kind: 'Efecto activo', description: 'Un efecto positivo temporal.', chips: [], lines: u.c.buffs.map((x) => ({ tone: 'good' as const, text: `+${x.amount} ${x.stat === 'ca' ? 'CA' : x.stat} · ${Math.max(0, x.turns - 1)} turnos` })) }));
+        icons.push(e);
+      }
+      if (u.c.stealth > 0) {
+        const e = h('span', { text: '🌑' });
+        attachHold(e, () => ({ icon: '🌑', name: 'Sigilo', kind: 'Efecto activo', description: 'Tu próximo ataque será con ventaja.', chips: [], lines: [{ tone: 'good', text: 'Ventaja en el próximo ataque' }] }));
+        icons.push(e);
+      }
+      r.st.replaceChildren(...icons);
+      r.turn.textContent = this.activeId === id ? '▶' : '';
       r.el.classList.toggle('active', this.activeId === id);
       r.el.classList.toggle('down', u.dead);
       r.el.classList.toggle('pick', this.targeting?.valid.has(id) ?? false);
@@ -1448,6 +1665,8 @@ export class BattleScene {
     window.clearTimeout(this.msgTimer);
     window.clearTimeout(this.infoTimer);
     this.clearPress();
+    document.removeEventListener('keydown', this.keyFn);
+    hideCard();
     this.el.remove();
   }
 }

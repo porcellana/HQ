@@ -19,6 +19,9 @@ import { derive } from '@/game/rules/derived';
 import { PORTRAIT_COUNT, heroColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { h } from './dom';
+import { describeSkill } from '@/game/battle/describe';
+import type { PlayerState } from '@/game/state';
+import { attachHold } from './propCard';
 
 export interface CreationResult {
   name: string;
@@ -175,19 +178,21 @@ function derived(label: string, value: string): HTMLElement {
 }
 
 /** Lista de habilidades de una clase marcando las bloqueadas por nivel. */
-export function skillList(cls: ClassDef, level: number): HTMLElement {
+export function skillList(cls: ClassDef, level: number, player?: PlayerState): HTMLElement {
   return h(
     'ul',
     { class: 'skills' },
-    cls.skills.map((sk) =>
-      h('li', { class: sk.unlockLevel <= level ? 'unlocked' : 'locked' }, [
+    cls.skills.map((sk) => {
+      const li = h('li', { class: sk.unlockLevel <= level ? 'unlocked' : 'locked' }, [
         h('span', { class: 'skill-icon', text: sk.unlockLevel <= level ? sk.icon : '🔒' }),
         h('div', {}, [
           h('b', { text: sk.name }),
           h('small', { text: ` · Nv ${sk.unlockLevel} · ${sk.cost} ${cls.resource.short}` }),
           h('p', { text: sk.description }),
         ]),
-      ]),
-    ),
+      ]);
+      if (player) attachHold(li, () => describeSkill(player, sk, sk.unlockLevel > level ? { reason: `Se desbloquea a nivel ${sk.unlockLevel}.` } : {}));
+      return li;
+    }),
   );
 }

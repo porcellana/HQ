@@ -13,6 +13,7 @@ import { heroColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { skillList } from './creation';
 import { h } from './dom';
+import { attachHold } from './propCard';
 
 export function characterSheet(p: PlayerState, onClose: () => void, onChanged: () => void, onTalents?: () => void, onPets?: () => void): HTMLElement {
   const root = h('div', { class: 'screen sheet' });
@@ -74,7 +75,7 @@ export function characterSheet(p: PlayerState, onClose: () => void, onChanged: (
       identityPanel(p, onTalents),
       h('div', { class: 'panel' }, [
         h('h3', { text: 'Habilidades' }),
-        skillList(cls, p.level),
+        skillList(cls, p.level, p),
       ]),
       h('div', { class: 'menu-buttons' }, [
         onPets ? h('button', { text: '🐾 Mascotas y bestiario', onClick: onPets }) : null,
@@ -101,7 +102,11 @@ function identityPanel(p: PlayerState, onTalents?: () => void): HTMLElement {
     h('h3', { text: 'Talentos' }),
     pending > 0 && onTalents ? h('button', { class: 'primary', text: `✦ Tienes ${pending} talento${pending > 1 ? 's' : ''} por elegir`, onClick: onTalents }) : null,
     ...(talents.length
-      ? talents.map((t) => h('div', { class: 'talent-owned' }, [h('span', { class: 'ico', text: t.icon }), h('div', {}, [h('b', { text: `${t.name} ` }), h('small', { class: 'muted', text: t.branch }), h('div', { text: t.description })])]))
+      ? talents.map((t) => {
+          const el = h('div', { class: 'talent-owned' }, [h('span', { class: 'ico', text: t.icon }), h('div', {}, [h('b', { text: `${t.name} ` }), h('small', { class: 'muted', text: t.branch }), h('div', { text: t.description })])]);
+          attachHold(el, () => ({ icon: t.icon, name: t.name, kind: `Talento · ${t.branch}`, description: t.description, chips: [], lines: [] }));
+          return el;
+        })
       : [h('small', { class: 'muted', text: 'Aún no tienes talentos. Ganarás uno cada vez que subas de nivel.' })]),
     h('h3', { text: 'Habilidades sociales' }),
     h('div', { class: 'skill-rows' }, (Object.keys(SKILLS) as SkillKey[]).map((k) =>

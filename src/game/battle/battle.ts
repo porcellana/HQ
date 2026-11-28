@@ -30,6 +30,7 @@ import { derive, type Derived } from '../rules/derived';
 import { abilityModifier, roll } from '../rules/dice';
 import { emptyRecord, type GameState } from '../state';
 import { skillMods, talentEffects } from '../talents';
+import { skillTargetOf } from './describe';
 import { getClass, getBackground } from '@/data/registry';
 
 export type Side = 'party' | 'foe';
@@ -659,13 +660,7 @@ export class Battle {
 
   /** Qué hay que tocar para usar la habilidad. */
   skillTarget(skill: SkillDef): TargetKind {
-    const mods = skillMods(this.state.player, skill.id);
-    const fx = skill.effects;
-    const radius = (e: SkillEffect) => (e.type === 'spell' ? (e.radius ?? 0) + mods.reduce((a, m) => a + (m.radiusDelta ?? 0), 0) : 0);
-    if (fx.some((e) => (e.type === 'spell' && radius(e) > 0) || (e.type === 'attack' && e.allAdjacent))) return 'allEnemies';
-    if (fx.some((e) => e.type === 'heal' || e.type === 'buff' || e.type === 'cleanse')) return 'ally';
-    if (fx.some((e) => e.type === 'stealth')) return 'self';
-    return 'enemy';
+    return skillTargetOf(this.state.player, skill);
   }
 
   /** Usa una habilidad de clase. `targetId`: enemigo o aliado según su tipo. */

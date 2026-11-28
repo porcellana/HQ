@@ -164,6 +164,7 @@ Otros comandos:
 - **Esperar**: pasa un turno sin moverte.
 - **Interfaz «Pergamino y cristal» (v0.11)**: paneles de cristal redondeados con transparencias, iconos sobre fichas, animaciones de entrada, **hojas inferiores deslizables** (Mochila, Ficha, Misiones, Mascotas, Tienda, Ajustes: arrastra el asa hacia abajo o toca fuera para cerrar), barra inferior compacta de una línea y menú de batalla con selector de objetivo (nombre y nivel sobre cada enemigo elegible). Estilos en `src/ui/styles.css` (tokens en `:root`).
 - **Menú**: pausa, guardar, ajustes y salir. En Android, el botón *Atrás* abre/cierra la pausa.
+- **Menú de batalla y propiedades (v0.17.1)**: la hoja de Habilidad/Objeto/Mascota se ancla sobre los botones (máx. ~38 % de pantalla, 2 columnas, pestañas por categoría, scroll con desvanecido, cierre tocando fuera/arrastrando). **Mantén pulsado ~350 ms** cualquier habilidad, objeto, orden, estado o combatiente (también en Mochila, Ficha y Tienda) para ver su tarjeta con efecto numérico (`describeEffect` → `game/battle/describe.ts`, pura y testeada). Decisiones: «ultimate» = coste ≥ 10 o recarga ≥ 5; el estado del grupo se oculta mientras la hoja está abierta; Huir pide confirmación con probabilidad (no en jefes); nivel visible en etiquetas.
 - **Batalla por turnos estilo Final Fantasy (v0.7.0)**: cuando un enemigo te ve (aparece un
   «!» sobre él) o lo embistes con el joystick, se entra en una **escena aparte** (transición
   breve). Tu grupo —jugador, compañero y mascota— a la **derecha** y los enemigos a la

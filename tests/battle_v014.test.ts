@@ -58,7 +58,7 @@ describe('información de combatientes', () => {
     expect(i.statuses).toEqual([{ id: 'veneno', turns: 3 }]);
     expect(i.weak).toEqual((withWeak.vulnerable ?? []).map((t) => DAMAGE_LABEL[t]));
     const me = unitInfo(b, b.player);
-    expect(me.subtitle).toBe('Tú');
+    expect(me.subtitle).toBe('Nv 1 · Tú');
     expect(me.hp).toBe(g.state.player.hp);
   });
 });
