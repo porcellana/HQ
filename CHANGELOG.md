@@ -2,6 +2,10 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.18.1 · 2026-11-28 — Sin espíritu guía
+
+- Quitado el destello/luciérnaga que flotaba por delante guiando al objetivo (y su ajuste). El cristal violeta y el anillo de runas siguen marcando la meta de la misión.
+
 ## v0.18.0 · 2026-11-28 — Mapas de pergamino y viaje rápido
 
 - **Mapa de zona cartográfico** (`gfx/carto.ts`, `ui/zoneMap.ts`): el terreno real dibujado como mapa de fantasía sobre pergamino: relieve sombreado, agua con orilla y olas, caminos con borde, puentes con tablones, copas redondeadas con sombra, pinos, palmeras, cactus, picos de montaña, tejados con cumbrera y muros de roca con rayado en cuevas y mazmorras. Niebla integrada: lo no explorado queda como pergamino en blanco, lo recordado en sepia. Marco ornamental, rosa de los vientos, barra de escala, insignias vectoriales (`gfx/mapIcons.ts`) para gente, tiendas, cofres, minerales, misiones, salidas, mascotas y peligro con **leyenda y filtros de capas** (se recuerdan), etiquetas con fondo que no se cortan ni se pisan, zoom y arrastre con inercia, marcador del jugador animado, **ruta de misión punteada** y vista previa de la ruta al tocar un punto.

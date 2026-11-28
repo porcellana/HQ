@@ -135,7 +135,6 @@ export function settingsScreen(
       ]),
       inGame?.onRecenter ? h('button', { text: '🧭 Recentrar cámara', onClick: inGame.onRecenter }) : null,
       row('Día y noche', 'dayNight', onOff),
-      row('Espíritu guía de misión', 'questGuide', onOff),
       inGame ? h('button', { text: '💾 Guardar partida', onClick: inGame.onSave }) : null,
       inGame ? h('button', { text: '❓ Cómo se juega', onClick: inGame.onHelp }) : null,
       transfer ? h('button', { text: '📤 Exportar partida', onClick: transfer.onExport }) : null,

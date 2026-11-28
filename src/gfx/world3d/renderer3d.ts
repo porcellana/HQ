@@ -7,7 +7,6 @@
  */
 import { PET_SPECIES } from '@/data/registry';
 import { lookOf } from '@/game/pets/pets';
-import { findPath } from '@/engine/pathfinding';
 import type { NpcDef } from '@/data/schema';
 import type { Point } from '@/engine/pathfinding';
 import { dangerLevel } from '@/game/combat/rules';
@@ -20,7 +19,7 @@ import { PLAYER_SIGHT, lungeOffset, type RenderOptions } from '../viewconst';
 import { hexRgb } from './mesh';
 import { beastRig, chestModel, humanoidRig, lootModel, oreModel, staticModel, type Rig } from './models';
 import { rigMatrices, rigPose, type AnimState } from './anim';
-import { crystalMotion, gemModel, npcHasShop, npcSignal, pathAhead, runeRingModel, SIGNAL_COLOR, type SignalKind } from './signals';
+import { crystalMotion, gemModel, npcHasShop, npcSignal, runeRingModel, SIGNAL_COLOR, type SignalKind } from './signals';
 import { initWorldSamplers, makeProg, SpriteBatch, type Prog } from './glutil';
 import { applyTwoFinger, decayVelocity, Momentum, PITCH_MAX, PITCH_MIN, ZOOM_STEP_MAX, ZOOM_STEP_MIN, type TwoFingerDelta } from '@/engine/gestures';
 import { AdaptiveQuality, camDistance, QUALITY, remapDir, type AdaptStep, type Quality } from './quality';
@@ -59,7 +58,6 @@ export class Renderer3D {
   private gl: WebGL2RenderingContext;
   private progs!: { world: Prog; water: Prog; blob: Prog; part: Prog; sky: Prog; mist: Prog; shadow: Prog; bright: Prog; blur: Prog; compose: Prog };
   private spr!: SpriteBatch;
-  private guide: { path: Point[]; key: string; t: number; pos: { x: number; z: number } | null } = { path: [], key: '', t: 0, pos: null };
   private quality: Quality = 'media';
   private step = 0;
   private zoomCur = 0;
@@ -662,7 +660,7 @@ export class Renderer3D {
     gl.useProgram(P.p);
     this.drawXray(ents[0], P);
     for (const e of ents) this.drawEnt(e, P);
-    this.drawSignals(game, geo, ents, P, px, py, pz, opts.questGuide !== false);
+    this.drawSignals(game, geo, ents, P, px, pz, opts.questGuide !== false);
     gl.uniformMatrix4fv(P.u.uModel!, false, I);
 
     // Agua (translúcida) y partículas.
@@ -1215,7 +1213,7 @@ export class Renderer3D {
   }
 
   /** Señalización diegética: runas en el suelo, cristales flotantes, chispas y el espíritu guía. */
-  private drawSignals(game: Game, geo: Geo, ents: Ent[], P: Prog, px: number, py: number, pz: number, showGuide: boolean): void {
+  private drawSignals(game: Game, geo: Geo, ents: Ent[], P: Prog, px: number, pz: number, showGuide: boolean): void {
     const gl = this.gl;
     const t = this.time;
     gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
@@ -1277,40 +1275,10 @@ export class Renderer3D {
       draw(gem('goal'), gp.x + 0.5, gy + 1.15 + mo.y, gp.y + 0.5, mo.yaw, 1.15);
       spr.add(gp.x + 0.5, gy + 1.35 + mo.y, gp.y + 0.5, 1.3, 0.36 * mo.glow, gc[0], gc[1], gc[2]);
       sparkle('goal', gp.x + 0.5, gy + 0.05, gp.y + 0.5, 1.6, 0.9, 5);
-      this.guideSpirit(game, geo, gp, px, py, pz);
     }
     gl.uniformMatrix4fv(P.u.uModel!, false, ident());
   }
 
-  /** Luciérnaga que flota por delante del jugador siguiendo el camino y deja un rastro de luz. */
-  private guideSpirit(game: Game, geo: Geo, gp: Point, px: number, py: number, pz: number): void {
-    const t = this.time;
-    const from = game.playerPos;
-    const far = Math.hypot(gp.x - from.x, gp.y - from.y);
-    if (far < 2.5) return;
-    const key = `${game.zone.id}|${gp.x},${gp.y}|${from.x >> 1},${from.y >> 1}`;
-    if (this.guide.key !== key) {
-      const path = findPath(game.zone.width, game.zone.height, from, gp, (x, y) => game.playerCanWalk(x, y), { allowGoalBlocked: true, maxNodes: 2500 });
-      this.guide = { ...this.guide, key, path: path ?? [] };
-    }
-    const g = this.guide;
-    const pts = g.path.length ? pathAhead(g.path, from, 3, 6, 0.9) : (() => {
-      const dx = gp.x - from.x, dz = gp.y - from.y, d = Math.hypot(dx, dz) || 1;
-      return [3, 4.5, 6, 7.5, 9].map((s, i) => ({ x: from.x + 0.5 + (dx / d) * s, z: from.y + 0.5 + (dz / d) * s, k: i / 4 }));
-    })();
-    const c = hexRgb('#c8e8ff'), gc = hexRgb(SIGNAL_COLOR.goal);
-    pts.forEach((p, i) => {
-      const hy = geo.heightAt(p.x, p.z) + 0.55 + Math.sin(t * 3 + i) * 0.06;
-      const lead = i === 0;
-      if (lead) {
-        const wob = Math.sin(t * 2.2) * 0.12;
-        this.spr.add(p.x + wob, hy + 0.15, p.z - wob, 0.5, 0.95, c[0], c[1], c[2]);
-        this.spr.add(p.x + wob, hy + 0.15, p.z - wob, 1.4, 0.3, gc[0], gc[1], gc[2]);
-        g.pos = { x: p.x + wob, z: p.z - wob };
-      } else this.spr.add(p.x, hy - 0.08, p.z, 0.3 * (1 - p.k * 0.5), 0.5 * (1 - p.k * 0.7), gc[0], gc[1], gc[2]);
-    });
-    void px; void py; void pz;
-  }
 
   private drawSky(env: Env, style: ZoneStyle, warm: number): void {
     const gl = this.gl, P = this.progs.sky;
