@@ -15,6 +15,8 @@ export interface QuestProgress {
   lastCompletedTurn?: number;
   /** Misión fallida (escolta cuyo protegido cayó): no se puede volver a coger. */
   failed?: boolean;
+  /** Final elegido al entregarla (QuestDef.endings). */
+  ending?: string;
 }
 
 export type QuestStatus = 'bloqueada' | 'disponible' | 'activa' | 'lista' | 'completada';
@@ -163,10 +165,11 @@ export function collectNotes(h: QuestHolder, itemId: string): string[] {
  * Entrega una misión lista: consume los objetos pedidos y la marca completada.
  * Devuelve las recompensas para que el juego las aplique (XP, oro, objetos).
  */
-export function turnIn(h: QuestHolder, id: string, npcId: string): { error: string } | { quest: QuestDef } {
+export function turnIn(h: QuestHolder, id: string, npcId: string, endingId?: string): { error: string } | { quest: QuestDef } {
   const q = getQuest(id);
   if ((q.turnIn ?? q.giver) !== npcId) return { error: 'Esta misión se entrega a otra persona.' };
   if (questStatus(h, id) !== 'lista') return { error: 'Todavía no has cumplido los objetivos.' };
+  if (q.endings?.length && !q.endings.some((e) => e.id === endingId)) return { error: 'Elige cómo terminar la misión.' };
   for (const o of q.objectives) {
     if (o.type !== 'collect') continue;
     let left = o.count;
@@ -183,6 +186,7 @@ export function turnIn(h: QuestHolder, id: string, npcId: string): { error: stri
   st.status = 'completada';
   st.completions++;
   st.lastCompletedTurn = h.turn;
+  if (endingId) st.ending = endingId;
   if (q.rewards.flag) h.flags[q.rewards.flag] = true;
   return { quest: q };
 }
@@ -274,3 +278,25 @@ export function validateQuest(q: QuestDef, itemExists: (id: string) => boolean):
   return errs;
 }
 
+
+/** Pasos de la cadena de una misión, en orden (vacío si no es parte de una). */
+export function chainSteps(q: QuestDef): QuestDef[] {
+  if (!q.chain) return [];
+  return [...QUESTS.values()].filter((x) => x.chain?.id === q.chain!.id).sort((a, b) => a.chain!.step - b.chain!.step);
+}
+
+/** Diario de una misión: historia de los pasos hechos, el actual y el final elegido. */
+export function diaryOf(h: QuestHolder, q: QuestDef): string[] {
+  const out: string[] = [];
+  const steps = q.chain ? chainSteps(q) : [q];
+  for (const s of steps) {
+    const st = h.quests[s.id];
+    if (st?.status === 'completada' && !st.failed) {
+      out.push(s.completeText ? `✓ ${s.name}: ${s.completeText}` : `✓ ${s.name}`);
+      const e = s.endings?.find((x) => x.id === st.ending);
+      if (e) out.push(`➜ ${e.text}`);
+    } else if (st?.status === 'activa') out.push(`▶ ${s.name}: ${s.description}`);
+    else if (s.id === q.id) out.push(s.description);
+  }
+  return out;
+}

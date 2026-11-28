@@ -52,7 +52,7 @@ export function maxResourceFor(cls: ClassDef, level: number, stats: StatBlock): 
 
 /** Habilidades desbloqueadas a cierto nivel. */
 export function unlockedSkills(cls: ClassDef, level: number): SkillDef[] {
-  return cls.skills.filter((s) => s.unlockLevel <= level);
+  return cls.skills.filter((s) => s.unlockLevel <= level).sort((a, b) => a.unlockLevel - b.unlockLevel);
 }
 
 /** Puntos de característica que da subir AL nivel `level` (1 normal, 2 en niveles de mejora 5e). */

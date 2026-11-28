@@ -982,3 +982,14 @@ Decisiones (sin preguntar, como pide el proyecto):
 ### Movimiento y HUD (v0.15.0)
 - **Movimiento fluido** (`src/engine/motion.ts`, puro, con tests): cada paso sigue un perfil trapezoidal (arranque suave desde el reposo, velocidad constante al encadenar pasos con joystick o ruta, frenado suave al parar); el tiempo sobrante de un paso se arrastra al siguiente (sin parones) y la posición visual persigue a la lógica con amortiguación exponencial, lo que redondea las esquinas de las rutas. Giro del modelo, cámara y animación de caminar usan suavizado independiente de los fps y la cadencia sigue la velocidad real. Ajustes → **Velocidad de movimiento**: Lenta (defecto, 0,225 s/casilla ≈ 62 % de la antigua), Normal (0,17) o Rápida (0,12). Decisión: quien tenía guardado «Normal» conserva ese valor (ahora algo más lento que antes).
 - **HUD**: retrato circular con insignia de nivel, barras con brillo y borde fino, estela al perder, destello al ganar y pulso rojo con ≤30 % de vida; minimapa enmarcado con «N»; barra inferior con iconos SVG (`ui/icons.ts`), ondas táctiles globales (`installRipple`), joystick con marcas y estado activo; márgenes seguros laterales y modo compacto en pantallas bajas.
+
+## v0.15.1 — Conversaciones, misiones con giro, mascotas y poderes
+
+Decisiones (sin preguntar al usuario):
+- **8 clases** existen hoy (no 12): se ampliaron esas 8 (5 habilidades nuevas c/u, hasta nivel 20).
+- **Memoria de diálogo** en `state.flags` (`charla:<npc>`, `charla_t:<npc>`): no cambia el formato de guardado (sigue v12). Las misiones guardan `ending` opcional en su progreso.
+- **Cadenas de misiones** = varias `QuestDef` unidas por `requires` y `chain {id,title,step,of}`; el contacto es el alcalde de otro asentamiento real (`ctx.ensure`). Un asentamiento cuenta una cadena como un hueco de misión.
+- **Variantes raras (shiny)**: `PetInstance.shiny` y `EnemyDef.pet.shiny` opcionales; el color se calcula girando el tono (`Pets.shinyColor`), sin ficheros.
+- **Evolución 3D**: transformación CSS 3D sobre los retratos 3D (`.evo3d` en `ui/v015.css`); los estilos nuevos van en `src/ui/v015.css` (importado por los módulos de UI) para no tocar `styles.css`.
+- **Armas con efecto**: `weapon.onHit {dice,type,status}` (sólo el jugador). **Combos**: `SkillEffect.combo`.
+- Añadir una habilidad = una entrada en `skills` de la clase; un arma con efecto = `weapon.onHit` en `data/items/poderes.ts`; una plantilla de misión = `data/worldgen/misiones.ts`; un saludo = `data/worldgen/dialogos.ts`.

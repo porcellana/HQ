@@ -10,7 +10,10 @@ import type { Game } from '@/game/game';
 import * as Quests from '@/game/quests/quests';
 import { DEFAULT_HERO_COLORS } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
+import { MOOD_ICON, type Mood } from '@/data/worldgen/dialogos';
+import { personalityOf } from '@/game/dialog/greeting';
 import { h } from './dom';
+import './v015.css';
 
 export interface DialogHandlers {
   openShop(shopId: string): void;
@@ -34,15 +37,60 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
     true,
   );
   const close = () => {
+    stopTyping();
     back.remove();
     handlers.close();
   };
 
-  const header = (text: string) =>
-    h('div', { class: 'dialog-head' }, [
-      portrait,
-      h('div', {}, [h('b', { text: npc.name }), npc.title ? h('small', { class: 'muted', text: ` · ${npc.title}` }) : null, h('p', { text })]),
+  const personality = personalityOf(npc.id, npc.title);
+  let typer: number | null = null;
+  let skipTyping: (() => void) | null = null;
+  const stopTyping = () => {
+    if (typer !== null) window.clearInterval(typer);
+    typer = null;
+    skipTyping = null;
+  };
+  /** Máquina de escribir: se salta tocando el texto. */
+  const typeInto = (el: HTMLElement, text: string) => {
+    stopTyping();
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || text.length < 3) {
+      el.textContent = text;
+      return;
+    }
+    el.textContent = '';
+    el.classList.add('dlg-typing');
+    let i = 0;
+    const step = Math.max(1, Math.ceil(text.length / 110));
+    const done = () => {
+      stopTyping();
+      el.textContent = text;
+      el.classList.remove('dlg-typing');
+    };
+    skipTyping = done;
+    typer = window.setInterval(() => {
+      i += step;
+      if (i >= text.length) return done();
+      el.textContent = text.slice(0, i);
+    }, 20);
+  };
+  const header = (text: string, mood: Mood = 'neutral') => {
+    const p = h('p', { class: 'dlg-text' });
+    const box = h('div', { class: `dialog-head dlg-mood-${mood} dlg-pers-${personality}`, onClick: () => skipTyping?.() }, [
+      h('div', { class: 'dlg-face' }, [portrait, h('span', { class: 'dlg-mood', text: MOOD_ICON[mood], attrs: { title: mood } })]),
+      h('div', {}, [h('b', { text: npc.name }), npc.title ? h('small', { class: 'muted', text: ` · ${npc.title}` }) : null, p]),
     ]);
+    typeInto(p, text);
+    return box;
+  };
+  const inferMood = (text: string, fallback: Mood): Mood => {
+    if (/(corre|cuidado|peligro|socorro|monstruo)/i.test(text)) return 'asustado';
+    if (/(\.\.\.\s*$|lo siento|por desgracia|perdi|murió|muri[óo])/i.test(text)) return 'triste';
+    if (/(¡fuera|largo de|cómo te atreves|insolente)/i.test(text)) return 'enfadado';
+    if (/(gracias|enhorabuena|excelente|bien hecho|¡sabía)/i.test(text)) return 'feliz';
+    return fallback;
+  };
+  let greeted = false;
 
   const visible = (o: DialogOption): boolean => {
     if (o.ifFlag) {
@@ -65,43 +113,64 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
     return true;
   };
 
-  /** Etiqueta con la tirada y la probabilidad, o el trasfondo/clase que la desbloquea. */
-  const decorate = (o: DialogOption, base: string): string => {
-    const tags: string[] = [];
-    if (o.ifBackground) {
-      const bg = BACKGROUNDS.get(([] as string[]).concat(o.ifBackground).find((b) => b === game.state.player.background) ?? '');
-      if (bg) tags.push(`${bg.icon} ${bg.name}`);
-    }
-    if (o.ifClass) {
-      const c = CLASSES.get(game.state.player.classId);
-      if (c) tags.push(c.name);
-    }
-    if (o.ifCompanion) tags.push(COMPANIONS.get(o.ifCompanion)?.name ?? '');
-    if (o.check) {
-      const bonus = game.skillBonusOf(o.check.skill);
-      const pct = Math.round(successChance(bonus, o.check.dc) * 100);
-      tags.push(`🎲 ${SKILLS[o.check.skill].name} CD ${o.check.dc} · ${pct} %`);
-    }
-    return tags.length ? `[${tags.join(' · ')}] ${base}` : base;
-  };
-
   const showNode = (id: string, override?: string, banner?: { ok: boolean; text: string }) => {
     const node = npc.dialog[id] ?? npc.dialog['inicio'];
     if (!node) return close();
-    const text = override ?? (Array.isArray(node.text) ? node.text[Math.floor(Math.random() * node.text.length)]! : node.text);
+    let text = override ?? (Array.isArray(node.text) ? node.text[Math.floor(Math.random() * node.text.length)]! : node.text);
+    let mood: Mood = node.mood ?? inferMood(text, 'neutral');
+    if (id === 'inicio' && !greeted && !override) {
+      greeted = true;
+      const g = game.greeting(npc);
+      text = `${g.text}\n${text}`;
+      if (!node.mood) mood = g.mood;
+    }
     // Consecuencias del nodo (oro, objetos, banderas, peleas...)
     const fight = game.applyDialogEffects(node);
     if (node.effects?.length) handlers.afterService();
     const opts = node.options.filter(visible);
     sheet.replaceChildren(
       ...(banner ? [h('div', { class: `check-banner ${banner.ok ? 'ok' : 'ko'}`, text: banner.text })] : []),
-      header(text),
+      header(text, mood),
       h('div', { class: 'dialog-options' }, fight
         ? [h('button', { class: 'danger', text: '⚔️ ¡A las armas!', onClick: close })]
         : (opts.length ? opts : [{ label: 'Adiós', action: { type: 'end' } } as DialogOption]).map((o) =>
-            h('button', { class: o.check ? 'check' : o.ifBackground || o.ifClass ? 'special' : '', text: optionLabel(o), onClick: () => choose(o) }),
+            optionButton(o),
           )),
     );
+  };
+
+  const SKILL_ICON: Record<string, string> = { persuasion: '🗣️', intimidacion: '💢', engano: '🎭', perspicacia: '👁️', arcanos: '🔮', atletismo: '💪', sigilo: '🥷', juego_manos: '🤏' };
+  /** Botón de opción: icono de la tirada, texto y chips (CD, probabilidad, trasfondo/clase). */
+  const optionButton = (o: DialogOption): HTMLElement => {
+    const chips: HTMLElement[] = [];
+    let cls = '';
+    if (o.check) {
+      const pct = Math.round(successChance(game.skillBonusOf(o.check.skill), o.check.dc) * 100);
+      cls = `check chance-${pct >= 65 ? 'alta' : pct >= 35 ? 'media' : 'baja'}`;
+      chips.push(h('span', { class: 'dlg-chip dlg-roll', text: `🎲 ${SKILLS[o.check.skill].name} · CD ${o.check.dc} · ${pct} %` }));
+    }
+    if (o.ifBackground) {
+      const bg = BACKGROUNDS.get(([] as string[]).concat(o.ifBackground).find((b) => b === game.state.player.background) ?? '');
+      if (bg) chips.push(h('span', { class: 'dlg-chip', text: `${bg.icon} ${bg.name}` }));
+      cls ||= 'special';
+    }
+    if (o.ifClass) {
+      const c = CLASSES.get(game.state.player.classId);
+      if (c) chips.push(h('span', { class: 'dlg-chip', text: c.name }));
+      cls ||= 'special';
+    }
+    if (o.ifCompanion) chips.push(h('span', { class: 'dlg-chip', text: COMPANIONS.get(o.ifCompanion)?.name ?? '' }));
+    if (o.ifGold) chips.push(h('span', { class: 'dlg-chip', text: `🪙 ${o.ifGold}` }));
+    const icon = o.check ? (SKILL_ICON[o.check.skill] ?? '🎲') : o.action?.type === 'shop' ? '🛒' : o.action?.type === 'quests' ? '📜' : o.action?.type === 'inn' ? '🛏️' : o.action?.type === 'temple' ? '⛪' : o.action?.type === 'end' ? '👋' : '💬';
+    const hasEmoji = /^\p{Extended_Pictographic}/u.test(optionBase(o).trim());
+    return h('button', { class: `dlg-opt ${cls}`, onClick: () => choose(o) }, [
+      hasEmoji && !o.check ? null : h('span', { class: 'dlg-ico', text: icon }),
+      h('span', { class: 'dlg-lbl' }, [h('span', { text: optionBase(o) }), ...(chips.length ? [h('span', { class: 'dlg-chips' }, chips)] : [])]),
+    ]);
+  };
+  const optionBase = (o: DialogOption): string => {
+    const t = optionLabel(o);
+    return o.check || o.ifBackground || o.ifClass ? o.label : t;
   };
 
   const optionLabel = (o: DialogOption): string => {
@@ -111,7 +180,7 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
       if (list.some((q) => q.status === 'disponible')) return '📜 Misiones (nueva)';
     }
     if (o.action?.type === 'temple') return `${o.label} (${o.action.pricePerLevel * game.state.player.level} oro)`;
-    return decorate(o, o.label);
+    return o.label;
   };
 
   const choose = (o: DialogOption) => {
@@ -179,8 +248,17 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
           return h('li', { class: done ? 'done' : '', text: `${done ? '✔' : '•'} ${o.label}${p.need > 1 ? ` (${status === 'disponible' ? 0 : p.have}/${p.need})` : ''}` });
         });
         const rw = q.rewards;
-        const btn =
-          status === 'disponible'
+        const needEnding = status === 'lista' && (q.turnIn ?? q.giver) === npc.id && !!q.endings?.length;
+        const btn = needEnding
+          ? h('div', { class: 'dlg-endings' }, [
+              h('small', { class: 'muted', text: '¿Cómo quieres cerrar este asunto?' }),
+              ...q.endings!.map((e) => h('button', { class: 'primary', text: e.label, onClick: () => {
+                const err = game.turnInQuest(q.id, npc.id, e.id);
+                handlers.afterService();
+                showQuests(err ?? `${q.completeText ?? '¡Gracias!'} ${e.text}`);
+              } })),
+            ])
+          : status === 'disponible'
             ? h('button', { class: 'primary', text: 'Aceptar', onClick: () => { game.acceptQuest(q.id); handlers.afterService(); showQuests('Cuento contigo.'); } })
             : status === 'lista' && (q.turnIn ?? q.giver) === npc.id
               ? h('button', { class: 'primary', text: 'Entregar', onClick: () => {
@@ -191,7 +269,9 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
               : h('small', { class: 'muted', text: status === 'lista' ? `Entrégala a ${NPCS.get(q.turnIn ?? q.giver)?.name ?? '?'}` : 'En curso' });
         return h('div', { class: 'quest-card' }, [
           h('div', { class: 'quest-title' }, [h('b', { text: q.name }), h('small', { class: `tag ${q.kind}`, text: KIND_TAG[q.kind] ?? q.kind })]),
+          q.chain ? h('small', { class: 'dlg-chain', text: `🔗 ${q.chain.title} · paso ${q.chain.step} de ${q.chain.of}` }) : null,
           h('p', { text: q.description }),
+          q.clue && status !== 'disponible' ? h('small', { class: 'dlg-clue', text: `🧭 ${q.clue}` }) : null,
           h('ul', {}, objectives),
           h('small', { class: 'reward', text: `Recompensa: ${rw.xp} XP · ${rw.gold} oro${rw.items?.length ? ' · objetos' : ''}` }),
           btn,

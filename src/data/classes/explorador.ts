@@ -46,5 +46,30 @@ export default {
       target: 'enemy', range: 6, description: 'Dos flechas seguidas con 1d8 extra cada una.',
       effects: [{ type: 'attack', extraDice: '1d8', hits: 2 }],
     },
+    {
+      id: 'flecha_fuego', name: 'Flecha de fuego', icon: '🔥', unlockLevel: 5, cost: 3, cooldown: 2,
+      target: 'enemy', range: 7, description: 'Disparo con 1d8 extra que quema (60%).',
+      effects: [{ type: 'attack', extraDice: '1d8', applyStatus: { id: 'quemado', chance: 0.6, turns: 3 } }],
+    },
+    {
+      id: 'flecha_veneno', name: 'Flecha envenenada', icon: '🧪', unlockLevel: 8, cost: 3, cooldown: 3,
+      target: 'enemy', range: 7, description: 'Disparo con 1d6 extra y veneno. Combo: +2d8 si ya sangra.',
+      effects: [{ type: 'attack', extraDice: '1d6', applyStatus: { id: 'veneno', turns: 4 }, combo: { status: 'sangrado', dice: '2d8' } }],
+    },
+    {
+      id: 'tirador_nato', name: 'Tirador nato', icon: '👁️', unlockLevel: 12, cost: 3, cooldown: 8,
+      target: 'self', range: 0, description: '+4 al ataque y +3 al daño durante 4 turnos.',
+      effects: [{ type: 'buff', stat: 'ataque', amount: 4, turns: 4 }, { type: 'buff', stat: 'daño', amount: 3, turns: 4 }],
+    },
+    {
+      id: 'diluvio_acero', name: 'Diluvio de acero', icon: '🌧️', unlockLevel: 18, cost: 10, cooldown: 5,
+      target: 'self', range: 7, description: 'Ultimate: dos andanadas a todos los enemigos con 1d8 extra.',
+      effects: [{ type: 'attack', allAdjacent: true, extraDice: '1d8', hits: 2 }],
+    },
+    {
+      id: 'disparo_mortal', name: 'Disparo mortal', icon: '🎯', unlockLevel: 20, cost: 9, cooldown: 8,
+      target: 'enemy', range: 7, description: 'Ultimate: 6d8 extra, crítico 17 y +4 al ataque.',
+      effects: [{ type: 'attack', extraDice: '6d8', critRange: 17, toHitBonus: 4 }],
+    },
   ],
 } satisfies ClassDef;

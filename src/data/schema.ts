@@ -272,9 +272,12 @@ export interface StatusApply {
  *  - stealth: el lanzador se oculta (ventaja en el siguiente ataque, los enemigos lo pierden).
  *  - cleanse: elimina estados alterados.
  */
+/** Combo: si el objetivo ya sufre `status`, suma `dice` de daño extra (y consume el estado si `consume`). */
+export interface SkillCombo { status: StatusId; dice: string; consume?: boolean }
+
 export type SkillEffect =
-  | { type: 'attack'; extraDice?: string; toHitBonus?: number; critRange?: number; hits?: number; allAdjacent?: boolean; applyStatus?: StatusApply }
-  | { type: 'spell'; dice: string; stat: AbilityKey; damageType: DamageType; save?: AbilityKey; radius?: number; hits?: number; applyStatus?: StatusApply }
+  | { type: 'attack'; extraDice?: string; toHitBonus?: number; critRange?: number; hits?: number; allAdjacent?: boolean; applyStatus?: StatusApply; combo?: SkillCombo }
+  | { type: 'spell'; dice: string; stat: AbilityKey; damageType: DamageType; save?: AbilityKey; radius?: number; hits?: number; applyStatus?: StatusApply; combo?: SkillCombo }
   | { type: 'heal'; dice: string; stat?: AbilityKey; perLevel?: number }
   | { type: 'buff'; stat: 'ataque' | 'daño' | 'ca'; amount: number; turns: number }
   | { type: 'stealth'; turns: number }
@@ -446,7 +449,7 @@ export interface EnemyDef {
   /** Tabla de botín (Hito 4). */
   lootTable?: string;
   /** Criatura salvaje que se puede vincular como mascota (v0.3; lo rellena el motor). */
-  pet?: { species: string; level: number };
+  pet?: { species: string; level: number; shiny?: boolean };
 }
 
 /** Encuentros aleatorios de una zona salvaje. */
@@ -489,6 +492,9 @@ export interface ItemIcon {
   color?: string;
 }
 
+/** Efecto de un arma al golpear. */
+export interface WeaponOnHit { dice?: string; type?: DamageType; status?: StatusApply }
+
 export interface ItemDef {
   id: string;
   name: string;
@@ -512,6 +518,8 @@ export interface ItemDef {
     range: number;
     twoHanded?: boolean;
     critRange?: number;
+    /** Efecto al golpear: daño elemental extra y/o estado (con probabilidad). */
+    onHit?: WeaponOnHit;
   };
   /** Armadura o escudo: suma a la CA; `maxDex` limita el bono de DES (pecho). */
   armor?: { ac: number; maxDex?: number };
@@ -525,6 +533,10 @@ export interface ItemDef {
     buff?: { stat: 'ataque' | 'daño' | 'ca'; amount: number; turns: number };
     /** No se puede usar en combate (comida). */
     outOfCombatOnly?: boolean;
+    /** Caramelo de experiencia: sube un nivel a una mascota. */
+    candy?: boolean;
+    /** Huevo: eclosiona una mascota del lugar donde estés (cría, nivel bajo). */
+    egg?: boolean;
     /** Runa de vínculo: intenta vincular a la criatura salvaje más debilitada cerca. */
     bind?: boolean;
     /** Bomba: daño a un enemigo (sólo en batalla) con un estado opcional. */
@@ -680,10 +692,14 @@ export type DialogEffect =
   | { type: 'ambush' }
   /** Aparece botín (de la tabla de cofres del bioma, al nivel del evento) junto a ti. `rolls` tiradas extra. */
   | { type: 'treasure'; rolls?: number }
+  /** Una criatura del lugar se une a ti (o a tu establo). `egg`: llega como huevo (objeto). `nearEvo`: ya cerca de evolucionar. */
+  | { type: 'pet'; egg?: boolean; nearEvo?: boolean; shinyChance?: number }
   /** El PNJ del evento te pide escolta hasta el asentamiento más cercano (crea la misión y la acepta). */
   | { type: 'escort' };
 
 export interface DialogNode {
+  /** Emoción del PNJ en este nodo (si falta se deduce del texto y su personalidad). */
+  mood?: 'neutral' | 'feliz' | 'serio' | 'triste' | 'enfadado' | 'asustado' | 'astuto';
   /** Texto del PNJ. Si es una lista, se elige uno al azar (rumores). */
   text: string | string[];
   options: DialogOption[];
@@ -766,6 +782,29 @@ export type QuestObjective =
   /** Escolta (v0.14): el PNJ te sigue hasta `zone`; si cae en batalla, la misión falla. */
   | { type: 'escort'; zone: string; name: string; look: NpcLook; label: string };
 
+/** Final alternativo al entregar una misión (se elige al entregar; cambia recompensa y actitud). */
+export interface QuestEnding {
+  id: string;
+  /** Texto del botón. */
+  label: string;
+  /** Lo que se cuenta en el diario al elegirlo. */
+  text: string;
+  xpMult?: number;
+  goldMult?: number;
+  items?: Array<{ item: string; qty?: number }>;
+  /** Cambio de actitud de quien recibe la entrega. */
+  attitude?: number;
+  flag?: string;
+}
+
+/** Paso de una cadena de misiones (generadas): «Paso 2 de 3 · El rastro del lobo». */
+export interface QuestChain {
+  id: string;
+  title: string;
+  step: number;
+  of: number;
+}
+
 export interface QuestDef {
   id: string;
   name: string;
@@ -784,7 +823,7 @@ export interface QuestDef {
     items?: Array<{ item: string; qty?: number }>;
     flag?: string;
     /** Mascota de regalo (va al establo si ya llevas una). */
-    pet?: { species: string; level: number };
+    pet?: { species: string; level: number; shiny?: boolean };
   };
   /** Misiones que hay que haber completado antes. */
   requires?: string[];
@@ -795,6 +834,12 @@ export interface QuestDef {
   cooldownTurns?: number;
   /** Misiones generadas: zona donde se cumple el objetivo (para la guía). */
   zoneHint?: string;
+  /** Pista de dónde ir o a quién preguntar (se muestra en el diario). */
+  clue?: string;
+  /** Si pertenece a una cadena de pasos. */
+  chain?: QuestChain;
+  /** Finales alternativos al entregarla. */
+  endings?: QuestEnding[];
 }
 
 // ===========================================================================

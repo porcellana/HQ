@@ -284,6 +284,7 @@ describe('mundo procedural: niveles, guardado y misiones', () => {
           const s = testState('guerrero', seed);
           s.player.level = 6;
           s.turn = 0;
+          for (const r of q.requires ?? []) s.quests[r] = { status: 'completada', progress: [], completions: 1 };
           expect(Quests.questStatus(s, q.id)).toBe('disponible');
           expect(Quests.accept(s, q.id)).toBeNull();
           for (const ob of q.objectives) {
@@ -294,9 +295,9 @@ describe('mundo procedural: niveles, guardado y misiones', () => {
             if (ob.type === 'collect') s.player.inventory.push({ uid: 'u1', id: ob.item, qty: ob.count, rarity: 'comun', level: 1, affixes: [] } as never);
           }
           expect(Quests.questStatus(s, q.id), q.id).toBe('lista');
-          const res = Quests.turnIn(s, q.id, q.turnIn ?? q.giver);
+          const res = Quests.turnIn(s, q.id, q.turnIn ?? q.giver, q.endings?.[0]?.id);
           expect('quest' in res, q.id).toBe(true);
-          expect(NPCS.get(q.giver)!.zone.split('.')[0]).toBe(id);
+          if (!q.chain) expect(NPCS.get(q.giver)!.zone.split('.')[0]).toBe(id);
           tested++;
         }
       }

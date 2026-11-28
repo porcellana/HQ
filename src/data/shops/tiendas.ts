@@ -55,6 +55,8 @@ export default [
       { item: 'bomba_fuego', qty: [1, 3], chance: 0.7 },
       { item: 'bomba_acida', qty: [1, 2], chance: 0.5 },
       { item: 'pergamino_escudo', chance: 0.5 },
+      { item: 'caramelo_experiencia', qty: [1, 2], chance: 0.6 },
+      { item: 'runa_filo', chance: 0.4 },
     ],
   },
   {

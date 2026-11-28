@@ -273,12 +273,12 @@ export class BattleScene {
     }
     if (c.kind === 'pet') {
       const sp = g.petInstance ? PET_SPECIES.get(g.petInstance.species) : undefined;
-      return sp ? { rig: beastRig(sp.look.shape, sp.look), key: `pet:${sp.id}` } : { rig: hero(this.d.heroColors), key: 'player' };
+      return sp ? { rig: beastRig(sp.look.shape, Pets.lookOf(sp, g.petInstance?.shiny)), key: `pet:${sp.id}${g.petInstance?.shiny ? '*' : ''}` } : { rig: hero(this.d.heroColors), key: 'player' };
     }
     const def = c.enemy!.def;
     const wild = def.pet ? PET_SPECIES.get(def.pet.species) : undefined;
-    const look = wild ? wild.look : def.look;
-    return { rig: beastRig(look.shape, look, wild ? undefined : def.look.overlay), key: `e:${wild ? 'w' + wild.id : def.id}` };
+    const look = wild ? Pets.lookOf(wild, def.pet?.shiny) : def.look;
+    return { rig: beastRig(look.shape, look, wild ? undefined : def.look.overlay), key: `e:${wild ? 'w' + wild.id + (def.pet?.shiny ? '*' : '') : def.id}` };
   }
 
   private addUnit(c: Combatant, entering = false): Unit {

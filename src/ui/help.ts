@@ -44,6 +44,8 @@ const SECTIONS: Array<[string, string[]]> = [
     'Las criaturas salvajes llevan 🐾. Debilítalas y usa 🎒 Objeto → Runa de vínculo en batalla: cuanta menos vida les quede, más fácil.',
     'Solo llevas una; las demás entrenan en el establo aunque no juegues.',
     'Hay 42 especies de 8 tipos (❄ hielo y ⚡ rayo incluidos); cada bioma tiene las suyas. Sus movimientos salen en ✨ Habilidad → Órdenes a la mascota.',
+    'Hay más criaturas por el mundo: cada bioma y hora tiene las suyas (de noche salen más las de sombra y hielo), con un aviso discreto 🐾 al acercarte. Algunas son variantes raras ✨ (otros colores, +8 % de estadísticas). También hay huevos 🥚 (úsalos para criar una cría) y crías en eventos del camino.',
+    '🍬 Caramelo de experiencia: sube un nivel a una mascota (tiendas, cofres, eventos). En Mascotas → 🧬 Evoluciones ves el árbol de cada especie, qué necesita cada rama y qué tan cerca están tus mascotas de evolucionar.',
     'Evolucionan por nivel, vínculo, naturaleza o piedra (se compran en el establo). Si hay varias ramas, tú eliges. Acaricia a tu mascota (cada 30 min) para subir el vínculo: a 50 se recarga antes y a 80 resiste un golpe mortal.',
   ]],
   ['🎒 Botín y equipo', [
@@ -52,11 +54,12 @@ const SECTIONS: Array<[string, string[]]> = [
     'Vende lo que no uses en las tiendas; el Carisma mejora los precios. «Vender basura» vende de golpe el equipo común y los materiales que ninguna misión pide. Lo vendido se puede Recomprar (+10 %).',
     'Rarezas: común, poco común, raro, épico y legendario. Raro o mejor lleva afijos en el nombre («Hacha del Oso»). Los jefes sueltan equipo raro o mejor y objetos únicos; hay conjuntos de 4 piezas (Alba, Ónix, Cometa, Vigilia) con bonos a 2 y 4 piezas.',
     'Algunos objetos exigen clase o nivel (🔒 en la tienda). Los herreros mejoran equipo hasta +3 y el mercado negro vende equipo raro y bolsas misteriosas 🎲. Comprar mucho en una tienda te da hasta un 10 % de descuento.',
-    'Las bombas (🧨) se lanzan a un enemigo en batalla; los pergaminos y elixires dan bonos temporales.',
+    'Las bombas (🧨) y los pergaminos de ataque se lanzan a un enemigo en batalla; las runas (filo, guardia, acierto) y los elixires dan bonos temporales. Cada clase tiene armas con efecto al golpear (fuego, veneno, sangrado...) y habilidades hasta nivel 20 con ultimates y combos (p. ej. «Ejecución» pega más si el enemigo sangra). Tu compañero usa pociones y bombas de tu mochila si hace falta.',
   ]],
   ['📜 Misiones', [
     'Las señales son cristales flotantes: dorado, el PNJ tiene una misión; verde, puedes entregarla; azul, vende cosas; rojo, peligro. Los anillos de runas en el suelo marcan salidas y destinos.',
     'Abajo, sobre la barra, ves una línea con la misión que sigues (qué hacer y dónde). Tócala para abrir el menú de misiones.',
+    'Algunos encargos son cadenas de 2-3 pasos (🔗 encargo → pista → confrontación, rastros de bestias, recados entre pueblos, rescates, recolección con riesgo). El diario muestra el paso actual y una 🧭 pista de dónde ir; al terminar muchas te dejan elegir cómo cerrar el asunto, y eso cambia la recompensa y cómo te trata la gente (📖 Historia). Los PNJ tienen personalidad, te saludan según la hora, tu reputación y tu clase, y recuerdan que has hablado. Toca el texto del diálogo para saltar la animación.',
     '📖 Misiones (barra de abajo): para cada misión ves qué te falta (▶), lo que ya llevas (✓ y «Tienes 2 de 5»), a dónde ir con la ruta y la recompensa. Con ❗ en el botón hay una lista para entregar.',
   ]],
   ['🏰 Mazmorras', [

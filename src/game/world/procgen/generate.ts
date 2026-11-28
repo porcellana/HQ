@@ -137,6 +137,9 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
         { item: 'elixir_defensa', chance: 0.6 }, { item: 'elixir_punteria', chance: 0.6 }, { item: 'elixir_fuerza_mayor', chance: level >= 8 ? 0.6 : 0 },
         { item: 'bomba_fuego', qty: [1, 3], chance: 0.7 }, { item: 'bomba_hielo', qty: [1, 2], chance: level >= 4 ? 0.6 : 0 }, { item: 'bomba_trueno', qty: [1, 2], chance: level >= 7 ? 0.6 : 0 },
         { item: 'panacea', chance: level >= 8 ? 0.6 : 0 }, { item: 'pocion_curacion_suprema', chance: level >= 10 ? 0.7 : 0 },
+        { item: 'pocion_regeneracion', qty: [1, 2], chance: level >= 4 ? 0.6 : 0 }, { item: 'bomba_humo', qty: [1, 2], chance: 0.4 }, { item: 'bomba_sagrada', qty: [1, 2], chance: level >= 6 ? 0.5 : 0 }, { item: 'bomba_napalm', chance: level >= 9 ? 0.5 : 0 },
+        { item: 'runa_filo', chance: level >= 4 ? 0.5 : 0 }, { item: 'runa_guardia', chance: level >= 4 ? 0.5 : 0 }, { item: 'runa_acierto', chance: level >= 4 ? 0.5 : 0 }, { item: 'elixir_dragon', chance: level >= 14 ? 0.5 : 0 },
+        { item: 'caramelo_experiencia', qty: [1, 3], chance: 0.7 },
         { pool: 'consumibles', count: [1, 2] },
       ],
     },
@@ -152,6 +155,7 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
         { pool: 'magia', count: [4, 6] }, { pool: 'accesorios', count: [1, 3] }, { item: 'pocion_mana', qty: [2, 5] },
         { item: 'pergamino_escudo', qty: [1, 2], chance: 0.8 }, { item: 'pergamino_bendicion', chance: level >= 4 ? 0.7 : 0.1 }, { item: 'pergamino_furia', chance: level >= 4 ? 0.7 : 0.1 },
         { item: 'esencia_arcana', chance: level >= 8 ? 0.5 : 0 },
+        { item: 'pergamino_bola_fuego', chance: level >= 5 ? 0.6 : 0 }, { item: 'pergamino_luz_sagrada', chance: level >= 7 ? 0.5 : 0 }, { item: 'pergamino_rayo', chance: level >= 8 ? 0.5 : 0 }, { item: 'pergamino_ventisca', chance: level >= 10 ? 0.4 : 0 },
       ],
     },
     black: {

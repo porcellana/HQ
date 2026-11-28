@@ -14,6 +14,7 @@ import type { Game } from '@/game/game';
 import { questGoalZone, routeNames, zoneName } from '@/game/quests/guide';
 import * as Quests from '@/game/quests/quests';
 import { h } from './dom';
+import './v015.css';
 
 const KIND_LABEL: Record<QuestDef['kind'], string> = { principal: 'Principal', secundaria: 'Secundaria', repetible: 'Encargo' };
 const KIND_ORDER: Record<QuestDef['kind'], number> = { principal: 0, secundaria: 1, repetible: 2 };
@@ -91,6 +92,7 @@ export function journalScreen(game: Game, onClose: () => void, initialOpen: stri
         body.push(h('div', { class: 'qj-done' }, [
           h('b', { text: `${d.failed ? '✗' : '✓'} ${d.q.name}${d.n > 1 ? ` ×${d.n}` : ''}${d.failed ? ' (fallida)' : ''}` }),
           h('small', { class: `tag ${d.q.kind}`, text: KIND_LABEL[d.q.kind] }),
+          endingLine(game, d.q),
         ]));
       }
     }
@@ -147,6 +149,7 @@ function activeCard(game: Game, q: QuestDef, isTracked: boolean, story: Set<stri
       h('b', { text: `${isTracked ? '★ ' : ''}${q.name}` }),
       h('small', { class: `tag ${q.kind}`, text: KIND_LABEL[q.kind] }),
     ]),
+    q.chain ? chainBar(game, q) : null,
     // Sólo la entrega destaca arriba; mientras no esté lista, la tarea actual va resaltada en la lista.
     ready ? h('div', { class: 'qj-todo', text: todo }) : null,
     h('ul', { class: 'qj-tasks' }, q.objectives.map((o, i) => {
@@ -163,8 +166,9 @@ function activeCard(game: Game, q: QuestDef, isTracked: boolean, story: Set<stri
       ]);
     })),
     where,
+    q.clue && !ready ? h('div', { class: 'qj-clue', text: `🧭 Pista: ${q.clue}` }) : null,
     h('div', { class: 'qj-reward', text: `🎁 ${rewardText(q) || '—'}` }),
-    showStory ? h('p', { class: 'quest-story', text: q.description }) : null,
+    showStory ? diaryList(game, q) : null,
     h('div', { class: 'qj-buttons' }, [
       h('button', {
         class: isTracked ? '' : 'primary', text: isTracked ? '★ Siguiendo' : '☆ Seguir', disabled: isTracked,
@@ -177,4 +181,26 @@ function activeCard(game: Game, q: QuestDef, isTracked: boolean, story: Set<stri
       h('button', { text: showStory ? '📖 Ocultar historia' : '📖 Historia', onClick: () => { if (showStory) story.delete(q.id); else story.add(q.id); rerender(); } }),
     ]),
   ]);
+}
+
+/** «🔗 El rastro del lobo · paso 2 de 3» con una barra de pasos. */
+function chainBar(game: Game, q: QuestDef): HTMLElement {
+  const steps = Quests.chainSteps(q);
+  return h('div', { class: 'qj-chain' }, [
+    h('div', { text: `🔗 ${q.chain!.title} · paso ${q.chain!.step} de ${q.chain!.of}` }),
+    h('div', { class: 'qj-steps' }, steps.map((s) => h('i', { class: s.id === q.id ? 'now' : game.state.quests[s.id]?.status === 'completada' ? 'ok' : '' }))),
+  ]);
+}
+
+/** Historia de la misión: pasos hechos, el actual y el final elegido. */
+function diaryList(game: Game, q: QuestDef): HTMLElement {
+  const lines = Quests.diaryOf(game.state, q);
+  return h('ul', { class: 'qj-diary quest-story' }, lines.map((t) => h('li', { class: t.startsWith('➜') ? 'end' : '', text: t })));
+}
+
+/** Final elegido (si lo hubo) de una misión terminada. */
+function endingLine(game: Game, q: QuestDef): HTMLElement | null {
+  const id = game.state.quests[q.id]?.ending;
+  const e = q.endings?.find((x) => x.id === id);
+  return e ? h('small', { class: 'muted', text: `➜ ${e.text}` }) : null;
 }

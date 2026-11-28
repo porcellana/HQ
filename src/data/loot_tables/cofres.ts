@@ -16,6 +16,8 @@ export default [
       { pool: 'consumibles', weight: 8 },
       { pool: 'sets', weight: 3 },
       { item: 'llave_vieja', weight: 1 },
+      { item: 'caramelo_experiencia', weight: 3 },
+      { item: 'huevo_misterioso', weight: 2 },
       { nothing: true, weight: 8 },
     ],
   },

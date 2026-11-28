@@ -46,5 +46,30 @@ export default {
       target: 'area', range: 7, description: '6d6 de rayo en radio 3. Salvación de DES: mitad.',
       effects: [{ type: 'spell', dice: '6d6', stat: 'SAB', damageType: 'rayo', save: 'DES', radius: 3 }],
     },
+    {
+      id: 'piel_corteza', name: 'Piel de corteza', icon: '🌳', unlockLevel: 5, cost: 3, cooldown: 6,
+      target: 'self', range: 0, description: '+3 a la CA durante 4 turnos.',
+      effects: [{ type: 'buff', stat: 'ca', amount: 3, turns: 4 }],
+    },
+    {
+      id: 'llamarada_solar', name: 'Llamarada solar', icon: '🌞', unlockLevel: 8, cost: 5, cooldown: 2,
+      target: 'enemy', range: 7, description: '4d6 de fuego y quema. Salvación de DES: mitad.',
+      effects: [{ type: 'spell', dice: '4d6', stat: 'SAB', damageType: 'fuego', save: 'DES', applyStatus: { id: 'quemado', turns: 3 } }],
+    },
+    {
+      id: 'espinas_venenosas', name: 'Espinas venenosas', icon: '🌵', unlockLevel: 12, cost: 5, cooldown: 3,
+      target: 'enemy', range: 7, description: '3d8 de veneno; +3d8 si ya está envenenado (combo).',
+      effects: [{ type: 'spell', dice: '3d8', stat: 'SAB', damageType: 'veneno', save: 'CON', applyStatus: { id: 'veneno', turns: 4 }, combo: { status: 'veneno', dice: '3d8' } }],
+    },
+    {
+      id: 'cataclismo_natural', name: 'Cataclismo natural', icon: '🌋', unlockLevel: 18, cost: 11, cooldown: 5,
+      target: 'area', range: 7, description: 'Ultimate: 8d8 de rayo a todos los enemigos. Salvación de DES: mitad.',
+      effects: [{ type: 'spell', dice: '8d8', stat: 'SAB', damageType: 'rayo', save: 'DES', radius: 3 }],
+    },
+    {
+      id: 'renacer_bosque', name: 'Renacer del bosque', icon: '🌲', unlockLevel: 20, cost: 12, cooldown: 12,
+      target: 'self', range: 0, description: 'Ultimate: curas 6d10, purificas y +3 a la CA durante 5 turnos.',
+      effects: [{ type: 'heal', dice: '6d10', perLevel: 2 }, { type: 'cleanse' }, { type: 'buff', stat: 'ca', amount: 3, turns: 5 }],
+    },
   ],
 } satisfies ClassDef;

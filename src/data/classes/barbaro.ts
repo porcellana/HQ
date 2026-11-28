@@ -46,5 +46,30 @@ export default {
       target: 'enemy', range: 1, description: 'Un golpe aplastante con 3d8 extra que puede aturdir.',
       effects: [{ type: 'attack', extraDice: '3d8', applyStatus: { id: 'aturdido', chance: 0.4, turns: 1 } }],
     },
+    {
+      id: 'mordisco_salvaje', name: 'Mordisco salvaje', icon: '🦷', unlockLevel: 5, cost: 3, cooldown: 2,
+      target: 'enemy', range: 1, description: 'Desgarras con 1d8 extra y provocas sangrado (70%).',
+      effects: [{ type: 'attack', extraDice: '1d8', applyStatus: { id: 'sangrado', chance: 0.7, turns: 3 } }],
+    },
+    {
+      id: 'piel_roca', name: 'Piel de roca', icon: '🪨', unlockLevel: 8, cost: 3, cooldown: 6,
+      target: 'self', range: 0, description: '+3 a la CA durante 4 turnos.',
+      effects: [{ type: 'buff', stat: 'ca', amount: 3, turns: 4 }],
+    },
+    {
+      id: 'rugido_sanguinario', name: 'Rugido sanguinario', icon: '👹', unlockLevel: 12, cost: 5, cooldown: 3,
+      target: 'enemy', range: 1, description: 'Hachazo con 1d8 extra; +3d8 si el objetivo sangra.',
+      effects: [{ type: 'attack', extraDice: '1d8', combo: { status: 'sangrado', dice: '3d8', consume: true } }],
+    },
+    {
+      id: 'tormenta_acero', name: 'Tormenta de acero', icon: '🌪️', unlockLevel: 18, cost: 9, cooldown: 5,
+      target: 'self', range: 1, description: 'Ultimate: dos giros de hacha a todos los adyacentes.',
+      effects: [{ type: 'attack', allAdjacent: true, extraDice: '1d8', hits: 2 }],
+    },
+    {
+      id: 'ira_ancestral', name: 'Ira ancestral', icon: '🔥', unlockLevel: 20, cost: 10, cooldown: 12,
+      target: 'self', range: 0, description: 'Ultimate: +5 al daño, +3 al ataque y cura 3d10 durante 5 turnos.',
+      effects: [{ type: 'heal', dice: '3d10', perLevel: 1 }, { type: 'buff', stat: 'daño', amount: 5, turns: 5 }, { type: 'buff', stat: 'ataque', amount: 3, turns: 5 }],
+    },
   ],
 } satisfies ClassDef;

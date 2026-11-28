@@ -46,5 +46,30 @@ export default {
       target: 'enemy', range: 1, description: 'Golpe con 2d8 extra que aturde 1 turno (60%).',
       effects: [{ type: 'attack', extraDice: '2d8', applyStatus: { id: 'aturdido', chance: 0.6, turns: 1 } }],
     },
+    {
+      id: 'tajo_flanco', name: 'Tajo en el flanco', icon: '🩸', unlockLevel: 5, cost: 3, cooldown: 2,
+      target: 'enemy', range: 1, description: 'Golpe con 1d6 extra que hace sangrar (70%).',
+      effects: [{ type: 'attack', extraDice: '1d6', applyStatus: { id: 'sangrado', chance: 0.7, turns: 3 } }],
+    },
+    {
+      id: 'muro_acero', name: 'Muro de acero', icon: '🛡️', unlockLevel: 8, cost: 3, cooldown: 6,
+      target: 'self', range: 0, description: '+3 a la CA durante 4 turnos.',
+      effects: [{ type: 'buff', stat: 'ca', amount: 3, turns: 4 }],
+    },
+    {
+      id: 'ejecucion', name: 'Ejecución', icon: '⚰️', unlockLevel: 12, cost: 5, cooldown: 3,
+      target: 'enemy', range: 1, description: 'Golpe con 1d8 extra; +3d8 si el objetivo sangra o arde.',
+      effects: [{ type: 'attack', extraDice: '1d8', combo: { status: 'sangrado', dice: '3d8', consume: true } }],
+    },
+    {
+      id: 'furia_acero', name: 'Furia de acero', icon: '⚡', unlockLevel: 18, cost: 9, cooldown: 6,
+      target: 'enemy', range: 1, description: 'Ultimate: tres tajos seguidos con 1d8 extra cada uno.',
+      effects: [{ type: 'attack', extraDice: '1d8', hits: 3, toHitBonus: 2 }],
+    },
+    {
+      id: 'ultimo_bastion', name: 'Último bastión', icon: '🏰', unlockLevel: 20, cost: 10, cooldown: 12,
+      target: 'self', range: 0, description: 'Ultimate: curas 4d10, +4 a la CA y +3 al daño durante 5 turnos.',
+      effects: [{ type: 'heal', dice: '4d10', perLevel: 1 }, { type: 'buff', stat: 'ca', amount: 4, turns: 5 }, { type: 'buff', stat: 'daño', amount: 3, turns: 5 }],
+    },
   ],
 } satisfies ClassDef;

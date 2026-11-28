@@ -4,14 +4,15 @@
  */
 import { PET_SPECIES } from '@/data/registry';
 import type { DamageType, EnemyDef, PetType } from '@/data/schema';
-import { getMove, getSpecies, statsAt } from './pets';
+import type { Rng } from '@/engine/rng';
+import { getMove, getSpecies, lookOf, nearEvolutionLevel, statsAt } from './pets';
 
 export const PET_DAMAGE_TYPE: Record<PetType, DamageType> = {
   fuego: 'fuego', agua: 'frio', planta: 'veneno', tierra: 'contundente', sombra: 'necrotico', luz: 'sagrado', hielo: 'frio', rayo: 'rayo',
 };
 
 /** Ficha de enemigo para una criatura salvaje de cierta especie y nivel. */
-export function wildEnemyDef(speciesId: string, level: number): EnemyDef {
+export function wildEnemyDef(speciesId: string, level: number, shiny = false): EnemyDef {
   const sp = getSpecies(speciesId);
   const st = statsAt(sp, level);
   const moves = sp.learnset.filter((l) => l.level <= level).map((l) => getMove(l.move)).filter((m) => m?.kind === 'daño');
@@ -19,7 +20,7 @@ export function wildEnemyDef(speciesId: string, level: number): EnemyDef {
   const rarityXp = sp.rarity === 'comun' ? 1 : sp.rarity === 'raro' ? 1.5 : 2.2;
   return {
     id: `mascota_${sp.id}`,
-    name: `${sp.name} salvaje`,
+    name: `${shiny ? '✨ ' : ''}${sp.name} salvaje`,
     family: 'bestia',
     level,
     hp: `${st.hp}`,
@@ -33,8 +34,8 @@ export function wildEnemyDef(speciesId: string, level: number): EnemyDef {
     },
     xp: Math.round(12 * level * rarityXp),
     description: sp.description,
-    look: { shape: 'goblin', main: sp.look.main, dark: sp.look.dark, accent: sp.look.accent },
-    pet: { species: sp.id, level },
+    look: { shape: 'goblin', ...(({ main, dark, accent }) => ({ main, dark, accent }))(lookOf(sp, shiny)) },
+    pet: { species: sp.id, level, ...(shiny ? { shiny: true } : {}) },
   };
 }
 
@@ -46,4 +47,35 @@ export function wildSpeciesIn(zoneOrDungeonId: string, biome?: string, place?: s
   return [...PET_SPECIES.values()].filter((s) => s.catchable
     && (level === undefined || level >= (s.stage - 1) * 8)
     && (s.habitats.includes(zoneOrDungeonId) || (!!biome && s.habitats.includes(`bioma:${biome}`)) || (!!place && s.habitats.includes(`lugar:${place}`)))).map((s) => s.id);
+}
+
+/** Probabilidad de que una criatura salvaje sea una variante rara. */
+export const SHINY_CHANCE = 1 / 40;
+
+/** ¿Es de día? (primera mitad del ciclo; coincide con `dayClock`). */
+export function isNight(night: number): boolean {
+  return night > 0.5;
+}
+
+/**
+ * Elige una especie salvaje con pesos: comunes frecuentes, raras y épicas esporádicas;
+ * de noche favorece sombra/hielo y de día luz/fuego/planta.
+ */
+export function pickWildSpecies(ids: string[], rng: Pick<Rng, 'weighted'>, night: number): string {
+  const nightly = isNight(night);
+  const w = (id: string): number => {
+    const sp = getSpecies(id);
+    const base = sp.rarity === 'comun' ? 10 : sp.rarity === 'raro' ? 3.5 : 1.2;
+    const dark = sp.type === 'sombra' || sp.type === 'hielo';
+    const bright = sp.type === 'luz' || sp.type === 'fuego' || sp.type === 'planta';
+    return base * (nightly ? (dark ? 2.2 : bright ? 0.6 : 1) : (bright ? 1.5 : dark ? 0.5 : 1));
+  };
+  return rng.weighted(ids, w);
+}
+
+/** Nivel de una criatura salvaje: a veces justo antes de evolucionar (si no se pasa mucho del nivel de la zona). */
+export function wildLevel(speciesId: string, zoneLevel: number, roll: number, jitter: number): number {
+  const near = nearEvolutionLevel(getSpecies(speciesId));
+  if (near !== null && roll < 0.3 && near <= zoneLevel + 6) return Math.max(1, near);
+  return Math.max(1, zoneLevel + jitter);
 }

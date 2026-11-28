@@ -6,7 +6,7 @@
  *  - Ataque = modificador de la característica del arma + competencia + bonos.
  */
 import { getClass } from '@/data/registry';
-import { ABILITY_KEYS, type AbilityKey, type BonusStat, type DamageType, type StatBlock } from '@/data/schema';
+import { ABILITY_KEYS, type AbilityKey, type BonusStat, type DamageType, type StatBlock, type WeaponOnHit } from '@/data/schema';
 import { abilityModifier } from './dice';
 import { maxHpFor, maxResourceFor, proficiencyBonus } from './character';
 import { equippedItems, type Carrier } from '../items/inventory';
@@ -20,6 +20,7 @@ export interface WeaponInfo {
   damageType: DamageType;
   range: number;
   critRange: number;
+  onHit?: WeaponOnHit;
 }
 
 export interface Derived {
@@ -69,7 +70,7 @@ export function derive(p: DerivableCharacter): Derived {
   const wd = w ? itemDef(w) : undefined;
   const unarmed = cls.unarmed ?? { name: 'Puños', dice: '1d3', stat: 'FUE' as AbilityKey, damageType: 'contundente' as DamageType };
   const weapon: WeaponInfo = wd?.weapon
-    ? { name: wd.name, dice: wd.weapon.dice, stat: wd.weapon.stat, damageType: wd.weapon.damageType, range: wd.weapon.range, critRange: Math.min(cls.critRange, wd.weapon.critRange ?? 20) }
+    ? { name: wd.name, dice: wd.weapon.dice, stat: wd.weapon.stat, damageType: wd.weapon.damageType, range: wd.weapon.range, critRange: Math.min(cls.critRange, wd.weapon.critRange ?? 20), ...(wd.weapon.onHit ? { onHit: wd.weapon.onHit } : {}) }
     : { ...unarmed, range: 1, critRange: cls.critRange };
   weapon.critRange = Math.max(15, weapon.critRange - critBonus);
   const weaponPower = w && wd?.weapon ? rarityOf(w).powerBonus : 0;

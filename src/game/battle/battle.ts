@@ -710,7 +710,10 @@ export class Battle {
         this.emit({ t: 'attack', from: me.id, to: targets.map((t) => t.id), style: this.derived.weapon.range > 1 ? 'ranged' : 'melee', dmgType: this.derived.weapon.damageType });
         for (const t of targets) {
           for (let i = 0; i < (eff.hits ?? 1) && !t.dead; i++) {
+            const combo = eff.combo && hasStatus(t.statuses, eff.combo.status) ? eff.combo : null;
+            if (combo) this.emit({ t: 'info', text: '¡Combo!', kind: 'good' });
             this.weaponAttack(me, t, {
+              ...(combo ? { comboDice: combo.dice } : {}),
               ...(eff.extraDice ? { extraDice: eff.extraDice } : {}),
               ...(eff.toHitBonus ? { toHitBonus: eff.toHitBonus } : {}),
               ...(eff.critRange ? { critRange: eff.critRange } : {}),
@@ -743,6 +746,11 @@ export class Battle {
           for (let i = 0; i < hits && !t.dead; i++) {
             let dmg = roll(this.rng, eff.dice).total + (hits > 1 ? 0 : Math.max(0, mod)) + power;
             for (const extra of modDice) dmg += roll(this.rng, extra).total;
+            if (eff.combo && hasStatus(t.statuses, eff.combo.status)) {
+              dmg += roll(this.rng, eff.combo.dice).total;
+              this.emit({ t: 'info', text: '¡Combo!', kind: 'good' });
+              if (eff.combo.consume) t.statuses = t.statuses.filter((s) => s.id !== eff.combo!.status);
+            }
             let saved = false;
             if (eff.save && t.enemy) {
               saved = savingThrow(this.rng, enemySave(t.enemy, eff.save), dc).success;
@@ -810,7 +818,7 @@ export class Battle {
 
   private weaponAttack(
     me: Combatant, t: Combatant,
-    opt: { extraDice?: string; moreDice?: string[]; toHitBonus?: number; critRange?: number; applyStatus?: StatusApply; moreStatus?: StatusApply[]; noAnim?: boolean },
+    opt: { comboDice?: string; extraDice?: string; moreDice?: string[]; toHitBonus?: number; critRange?: number; applyStatus?: StatusApply; moreStatus?: StatusApply[]; noAnim?: boolean },
   ): void {
     const d = this.derived;
     const weapon = d.weapon;
@@ -833,11 +841,18 @@ export class Battle {
     for (const b of talentEffects(p, 'berserk')) if (p.hp <= (p.maxHp * b.threshold) / 100) bonus += b.damage;
     let dmg = damageRoll(this.rng, weapon.dice, bonus, r.crit).total;
     if (opt.extraDice) dmg += damageRoll(this.rng, opt.extraDice, 0, r.crit).total;
+    if (opt.comboDice) dmg += damageRoll(this.rng, opt.comboDice, 0, r.crit).total;
     for (const extra of opt.moreDice ?? []) dmg += damageRoll(this.rng, extra, 0, r.crit).total;
     const dealt = this.damage(t, dmg, weapon.damageType, { crit: r.crit, src: me, ctx: 'weapon' });
     const steal = talentEffects(p, 'lifesteal').reduce((a, x) => a + x.pct, 0);
     if (steal > 0) this.heal(me, Math.max(1, Math.round((dealt * steal) / 100)), true);
     if (t.dead) return;
+    const oh = me === this.player ? weapon.onHit : undefined;
+    if (oh) {
+      if (oh.dice) this.damage(t, roll(this.rng, oh.dice).total, oh.type ?? weapon.damageType, { src: me, ctx: 'weapon' });
+      if (!t.dead && oh.status) this.applyStatus(t, oh.status);
+      if (t.dead) return;
+    }
     if (opt.applyStatus) this.applyStatus(t, opt.applyStatus);
     for (const st of opt.moreStatus ?? []) this.applyStatus(t, st);
     if (r.crit) for (const c of talentEffects(p, 'onCrit')) this.applyStatus(t, c.status);
@@ -958,7 +973,7 @@ export class Battle {
     t.dead = true;
     this.emit({ t: 'death', id: t.id });
     this.result.removed.push(e);
-    const pet = Pets.createPet(sp.id, e.def.pet!.level);
+    const pet = Pets.createPet(sp.id, e.def.pet!.level, !!e.def.pet!.shiny);
     pet.hp = Math.max(1, Math.round(Pets.petStats(pet).hp * Math.max(0.3, e.hp / e.maxHp)));
     const where = Pets.addPet(this.state.pets, pet, Date.now());
     this.emit({
@@ -1102,10 +1117,37 @@ export class Battle {
     return this.rng.pick(foes);
   }
 
+  /** El compañero usa de tu mochila una poción si estás muy herido, o una bomba si tiene ocasión (v0.15.1). */
+  private allyUsesItem(c: Combatant, foe: Combatant): boolean {
+    const p = this.state.player;
+    const pick = (f: (u: NonNullable<ReturnType<typeof itemDef>['use']>) => boolean) => p.inventory.find((x) => { const u = itemDef(x).use; return !!u && !u.outOfCombatOnly && f(u); });
+    const potion = p.hp < p.maxHp * 0.3 && !this.player.dead ? pick((u) => !!u.heal) : undefined;
+    if (potion) {
+      const u = itemDef(potion).use!;
+      this.emit({ t: 'say', text: itemDef(potion).name });
+      this.emit({ t: 'attack', from: c.id, to: ['player'], style: 'self', color: '#60e070' });
+      this.heal(this.player, roll(this.rng, u.heal!).total);
+      removeQty(p, potion.uid, 1);
+      return true;
+    }
+    const bomb = this.foes().length > 0 && this.rng.chance(0.3) ? pick((u) => !!u.damage) : undefined;
+    if (bomb) {
+      const u = itemDef(bomb).use!.damage!;
+      this.emit({ t: 'say', text: itemDef(bomb).name });
+      this.emit({ t: 'attack', from: c.id, to: [foe.id], style: 'cast', color: '#ffb050', dmgType: u.type });
+      this.damage(foe, roll(this.rng, u.dice).total, u.type, { src: c, ctx: 'ally' });
+      if (!foe.dead && u.status) this.applyStatus(foe, u.status);
+      removeQty(p, bomb.uid, 1);
+      return true;
+    }
+    return false;
+  }
+
   private allyAct(c: Combatant): void {
     const def = this.companionDef;
     const t = this.pickFoe();
     if (!def || !t) return;
+    if (this.allyUsesItem(c, t)) return;
     const st = allyStatsFor(def, this.state.player.level);
     this.emit({ t: 'say', text: def.attack.name });
     this.emit({ t: 'attack', from: c.id, to: [t.id], style: def.attack.range > 1 ? 'ranged' : 'melee', dmgType: def.attack.damageType });

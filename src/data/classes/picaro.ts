@@ -46,5 +46,30 @@ export default {
       target: 'enemy', range: 1, description: 'Dos cuchilladas rápidas que hacen sangrar.',
       effects: [{ type: 'attack', extraDice: '1d6', hits: 2, applyStatus: { id: 'sangrado', chance: 0.7, turns: 3 } }],
     },
+    {
+      id: 'zancadilla', name: 'Zancadilla', icon: '🦶', unlockLevel: 5, cost: 3, cooldown: 3,
+      target: 'enemy', range: 1, description: 'Golpe con 1d6 extra que ralentiza (70%).',
+      effects: [{ type: 'attack', extraDice: '1d6', applyStatus: { id: 'ralentizado', chance: 0.7, turns: 3 } }],
+    },
+    {
+      id: 'punalada_trapera', name: 'Puñalada trapera', icon: '🔪', unlockLevel: 8, cost: 4, cooldown: 3,
+      target: 'enemy', range: 1, description: '3d6 extra si el objetivo está envenenado.',
+      effects: [{ type: 'attack', extraDice: '1d6', combo: { status: 'veneno', dice: '3d6', consume: false } }],
+    },
+    {
+      id: 'humo_bomba', name: 'Bomba de humo', icon: '💨', unlockLevel: 12, cost: 4, cooldown: 8,
+      target: 'self', range: 0, description: 'Te ocultas 2 turnos y +3 a la CA.',
+      effects: [{ type: 'stealth', turns: 2 }, { type: 'buff', stat: 'ca', amount: 3, turns: 3 }],
+    },
+    {
+      id: 'danza_cuchillas', name: 'Danza de cuchillas', icon: '⚔️', unlockLevel: 18, cost: 7, cooldown: 4,
+      target: 'enemy', range: 1, description: 'Ultimate: cuatro cuchilladas con 1d6 extra y sangrado.',
+      effects: [{ type: 'attack', extraDice: '1d6', hits: 4, critRange: 18, applyStatus: { id: 'sangrado', chance: 0.5, turns: 3 } }],
+    },
+    {
+      id: 'muerte_silenciosa', name: 'Muerte silenciosa', icon: '☠️', unlockLevel: 20, cost: 8, cooldown: 10,
+      target: 'enemy', range: 1, description: 'Ultimate: ocultas y golpeas con 6d6 extra (crítico 17).',
+      effects: [{ type: 'stealth', turns: 1 }, { type: 'attack', extraDice: '6d6', critRange: 17, toHitBonus: 4 }],
+    },
   ],
 } satisfies ClassDef;

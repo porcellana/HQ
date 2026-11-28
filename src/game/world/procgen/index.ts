@@ -85,7 +85,7 @@ export function assignQuests(id: string, playerLevel: number): QuestDef[] {
   const quests = makeQuests({ seed: active.seed, zone, giver: giverId, count, ensure: (zid) => ensureZone(zid, playerLevel) });
   // v0.14: el vecino con un favor (en su casa) reparte las misiones pares.
   const neighbor = `${id}:vecino`;
-  if (NPCS.has(neighbor)) quests.forEach((q, i) => { if (i % 2 === 1) q.giver = neighbor; });
+  if (NPCS.has(neighbor)) quests.filter((q) => !q.chain && q.giver === giverId).forEach((q, i) => { if (i % 2 === 1) q.giver = neighbor; });
   for (const q of quests) active.gen.quests[q.id] = q;
   registerGenerated({ quests });
   return quests;

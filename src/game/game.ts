@@ -9,7 +9,7 @@
  */
 import { stepCurve, followK } from '@/engine/motion';
 import { stepSfxFor } from '@/data/music';
-import { BIOMES, COMPANIONS, NPCS, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
+import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
 import type { CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
 import { Emitter } from '@/engine/events';
 import { Battle, allyStatsFor, type BattleResult } from './battle/battle';
@@ -24,7 +24,8 @@ import { abilityModifier, roll, rollD20 } from './rules/dice';
 import { levelForXp } from './rules/progression';
 import { emptyParty, emptyRecord, recalcPlayer, type GameState } from './state';
 import * as Pets from './pets/pets';
-import { wildEnemyDef, wildSpeciesIn } from './pets/wild';
+import { greet, questMoodFor, type Greeting } from './dialog/greeting';
+import { SHINY_CHANCE, pickWildSpecies, wildEnemyDef, wildLevel, wildSpeciesIn } from './pets/wild';
 import { SKILLS, skillBonus } from './rules/skills';
 import { enemiesDropping, enemyMatches, nextHop, questGoalZone, questStep, zoneName, type GoalKind } from './quests/guide';
 import { addItem, countItem, equip, removeQty, unequip } from './items/inventory';
@@ -201,9 +202,11 @@ export interface PlayerView {
 /** Turnos sin ser detectado tras huir de una batalla. */
 const FLEE_IMMUNITY = 8;
 /** Probabilidad de que un encuentro sea una criatura salvaje (si la zona tiene). */
-const WILD_PET_CHANCE = 0.25;
+const WILD_PET_CHANCE = 0.4;
 /** Máximo de criaturas salvajes a la vez en una zona. */
-const WILD_PET_MAX = 3;
+const WILD_PET_MAX = 4;
+/** Distancia (casillas) a la que se avisa discretamente de una criatura salvaje. */
+const WILD_NOTICE_DIST = 9;
 /** Distingue partidas creadas en el mismo milisegundo (semillas distintas). */
 let gameCounter = 0;
 
@@ -477,6 +480,7 @@ export class Game {
     }
     if (this.battle || this.phase !== 'player') return;
     const v = this.view;
+    // Posición lógica del paso (curva con aceleración/frenado) y persecución suave de la visual.
     if (v.stepT >= 0) {
       v.stepT += dt / this.stepDuration;
       let guard = 0;
@@ -758,6 +762,7 @@ export class Game {
     if (this.state.turn % 5 === 0 && p.hp < p.maxHp) p.hp++;
     if (this.state.turn % 3 === 0 && p.mp < p.maxMp) p.mp++;
     this.maybeSpawnEncounter();
+    this.noticeWild();
     this.scanTraps();
   }
 
@@ -1061,7 +1066,13 @@ export class Game {
     for (let i = 0; i < enc.initial; i++) this.spawnGroup();
     // Siempre hay al menos una criatura salvaje si la zona es su hábitat.
     const wild = this.wildHere(this.zone.def.dungeon?.id ?? this.zone.id);
-    if (wild.length && !this.enemies.some((e) => e.def.pet)) this.spawnWildPet(this.rng.pick(wild));
+    if (wild.length && !this.enemies.some((e) => e.def.pet)) this.spawnWildPet(this.pickWild(wild));
+    if (wild.length > 1 && this.rng.chance(0.5)) this.spawnWildPet(this.pickWild(wild));
+  }
+
+  private pickWild(ids: string[]): string {
+    const night = this.zone.def.kind === 'dungeon' ? 0.8 : nightAmount(this.state.turn);
+    return pickWildSpecies(ids, this.rng, night);
   }
 
   private maybeSpawnEncounter(): void {
@@ -1078,7 +1089,7 @@ export class Game {
     const habitat = this.zone.def.dungeon?.id ?? this.zone.id;
     const wild = this.wildHere(habitat);
     if (wild.length && this.enemies.filter((e) => e.def.pet).length < WILD_PET_MAX && this.rng.chance(WILD_PET_CHANCE)) {
-      const w = this.spawnWildPet(this.rng.pick(wild));
+      const w = this.spawnWildPet(this.pickWild(wild));
       if (w) return [w];
     }
     const g = this.rng.weighted(enc.groups, (x) => x.weight);
@@ -1193,6 +1204,15 @@ export class Game {
     if (!use) return 'Eso no se puede usar.';
     if (use.bind) return 'La Runa de vínculo se usa en batalla, sobre una criatura salvaje.';
     if (use.damage) return 'Las bombas se lanzan en batalla.';
+    if (use.candy) {
+      const pi = this.state.pets.active;
+      return pi ? this.candyPet(pi.uid) : 'Necesitas una mascota activa (o dáselo desde la pantalla de mascotas).';
+    }
+    if (use.egg) {
+      const err = this.rewardPet({ egg: true, shinyChance: 0.08 });
+      if (!err) removeQty(p, uid, 1);
+      return err;
+    }
     const pos = this.playerPos;
     if (use.heal) {
       const before = p.hp;
@@ -1604,24 +1624,32 @@ export class Game {
   }
 
   /** Entrega una misión y aplica sus recompensas. */
-  turnInQuest(id: string, npcId: string): string | null {
-    const res = Quests.turnIn(this.state, id, npcId);
+  turnInQuest(id: string, npcId: string, endingId?: string): string | null {
+    const res = Quests.turnIn(this.state, id, npcId, endingId);
     if ('error' in res) return res.error;
     const q = res.quest;
     const p = this.state.player;
+    const end = q.endings?.find((e) => e.id === endingId);
     this.msg(`¡Misión completada: ${q.name}!`, 'good');
-    if (q.rewards.gold) {
-      p.gold += q.rewards.gold;
-      this.msg(`+${q.rewards.gold} de oro.`, 'good');
+    const gold = Math.round(q.rewards.gold * (end?.goldMult ?? 1));
+    if (gold) {
+      p.gold += gold;
+      this.msg(`+${gold} de oro.`, 'good');
     }
-    for (const r of q.rewards.items ?? []) {
+    if (end) {
+      if (end.attitude) this.state.flags[`actitud:${npcId}`] = Number(this.state.flags[`actitud:${npcId}`] ?? 0) + end.attitude;
+      if (end.flag) this.state.flags[end.flag] = true;
+      this.msg(end.text, 'info');
+    }
+    for (const r of [...(q.rewards.items ?? []), ...(end?.items ?? [])]) {
       const it = createItem(r.item, 'comun', this.rng, { qty: r.qty ?? 1, level: p.level });
       const left = addItem(p, it);
       if (left > 0) this.dropLoot(this.playerPos.x, this.playerPos.y, [{ ...it, qty: left }], 0);
       this.msg(`Recibes: ${itemDef(it).name}${(r.qty ?? 1) > 1 ? ` ×${r.qty}` : ''}${left > 0 ? ' (en el suelo: mochila llena)' : ''}.`, 'good');
     }
     if (q.rewards.pet) this.givePet(q.rewards.pet.species, q.rewards.pet.level, q.name);
-    if (q.rewards.xp) this.gainXp(q.rewards.xp, q.name);
+    const xp = Math.round(q.rewards.xp * (end?.xpMult ?? 1));
+    if (xp) this.gainXp(xp, q.name);
     this.events.emit('questsChanged', {});
     this.sfx('mision');
     if (q.rewards.flag === 'victoria') {
@@ -1973,10 +2001,68 @@ export class Game {
       spot = { x, y };
     }
     if (!spot || !this.freeForEnemy(spot.x, spot.y)) return null;
-    const lvl = Math.max(1, this.zone.def.level + this.rng.int(-1, 1));
-    const e = createEnemy(wildEnemyDef(speciesId, lvl), spot.x, spot.y, this.rng);
+    const lvl = wildLevel(speciesId, this.zone.def.level, this.rng.next(), this.rng.int(-1, 1));
+    const e = createEnemy(wildEnemyDef(speciesId, lvl, this.rng.chance(SHINY_CHANCE)), spot.x, spot.y, this.rng);
     this.enemies.push(e);
     return e;
+  }
+
+  private noticedWild = new WeakSet<Enemy>();
+
+  /** Aviso discreto al acercarte a una criatura salvaje vinculable (una vez por criatura). */
+  private noticeWild(): void {
+    const p = this.playerPos;
+    for (const e of this.enemies) {
+      if (!e.def.pet || this.noticedWild.has(e) || dist(e.x, e.y, p.x, p.y) > WILD_NOTICE_DIST) continue;
+      this.noticedWild.add(e);
+      const sp = Pets.getSpecies(e.def.pet.species);
+      const rare = e.def.pet.shiny ? '✨ ¡Variante rara! ' : sp.rarity !== 'comun' ? '(rara) ' : '';
+      this.msg(`🐾 ${rare}${sp.name} salvaje cerca.`, e.def.pet.shiny ? 'good' : 'info');
+      Pets.markSeen(this.state.pets, sp.id);
+      break;
+    }
+  }
+
+  /** Mascota de una criatura del lugar: cría de nivel bajo (huevo) o ya cerca de evolucionar. */
+  rewardPet(opts: { egg?: boolean; nearEvo?: boolean; shinyChance?: number } = {}): string | null {
+    const gen = this.zone.def.generated;
+    const ids = wildSpeciesIn(this.zone.def.dungeon?.id ?? this.zone.id, gen?.biome, gen?.place, 99).filter((id) => Pets.getSpecies(id).stage === 1);
+    const pool = ids.length ? ids : [...PET_SPECIES.values()].filter((s) => s.catchable && s.stage === 1).map((s) => s.id);
+    const id = this.pickWild(pool);
+    const sp = Pets.getSpecies(id);
+    const near = Pets.nearEvolutionLevel(sp);
+    const level = opts.egg ? 1 : opts.nearEvo && near ? near : Math.max(2, Math.min(this.state.player.level, 6));
+    const shiny = this.rng.chance(opts.shinyChance ?? SHINY_CHANCE);
+    const pet = Pets.createPet(sp.id, level, shiny);
+    Pets.markSeen(this.state.pets, sp.id);
+    const where = Pets.addPet(this.state.pets, pet, Date.now());
+    if (where === 'lleno') return 'Tu establo está lleno: la criatura se marcha.';
+    const text = `¡${shiny ? '✨ ' : ''}${sp.name} se une a ti!${where === 'establo' ? ' Te espera en el establo.' : ''}`;
+    this.msg(text, 'good');
+    this.events.emit('petEvent', { kind: 'vinculo', text: `🐾 ${text}` });
+    if (where === 'activa') this.spawnPet();
+    return null;
+  }
+
+  /** Da un caramelo de experiencia a una mascota (activa o del establo). */
+  candyPet(uid: string): string | null {
+    const p = this.state.player;
+    const it = p.inventory.find((x) => itemDef(x).use?.candy);
+    if (!it) return 'No tienes caramelos de experiencia.';
+    const pets = this.state.pets;
+    const pi = pets.active?.uid === uid ? pets.active : pets.stable.find((x) => x.uid === uid);
+    if (!pi) return 'Esa mascota no está aquí.';
+    const gain = Pets.candyLevel(pi);
+    if (!gain) return `${Pets.petName(pi)} ya está al máximo.`;
+    removeQty(p, it.uid, 1);
+    const name = Pets.petName(pi);
+    this.msg(`🍬 ${name} sube al nivel ${pi.level}.`, 'good');
+    for (const m of gain.learned) this.msg(`${name} aprende ${Pets.getMove(m)?.name ?? m}.`, 'good');
+    if (pets.active === pi) {
+      if (pi.pendingMoves.length) this.events.emit('petEvent', { kind: 'movimiento', text: `${name} quiere aprender un movimiento nuevo.` });
+      if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `¡${name} está evolucionando!` });
+    }
+    return null;
   }
 
   /** Regala una mascota (recompensa de misión): activa si no llevas ninguna; si no, al establo. */
@@ -2126,6 +2212,27 @@ export class Game {
     return Math.max(0, Math.min(50, Number(this.state.flags[`descuento:${shopId}`] ?? 0) + rep));
   }
 
+  /** Memoria de conversaciones con un PNJ (guardada en las banderas, sin cambiar el formato de guardado). */
+  talkMemory(npcId: string): { talks: number; since: number | null } {
+    const t = this.state.flags[`charla_t:${npcId}`];
+    return { talks: Number(this.state.flags[`charla:${npcId}`] ?? 0), since: t === undefined ? null : this.state.turn - Number(t) };
+  }
+
+  /** Saludo del PNJ según hora, reputación, memoria, misión activa y quién eres. Anota la charla. */
+  greeting(npc: { id: string; title?: string }): Greeting {
+    const mem = this.talkMemory(npc.id);
+    const entries = Quests.questsForNpc(this.state, npc.id).map((x) => ({ status: x.status, turnIn: x.quest.turnIn ?? x.quest.giver, giver: x.quest.giver }));
+    const p = this.state.player;
+    const g = greet({
+      npcId: npc.id, ...(npc.title ? { title: npc.title } : {}), night: this.zone.def.kind === 'dungeon' ? 0.8 : nightAmount(this.state.turn),
+      attitude: this.attitude(npc.id), talks: mem.talks, since: mem.since, level: p.level, classId: p.classId,
+      ...(p.background ? { background: p.background } : {}), quest: questMoodFor(entries, npc.id),
+    }, this.state.turn);
+    this.state.flags[`charla:${npc.id}`] = mem.talks + 1;
+    this.state.flags[`charla_t:${npc.id}`] = this.state.turn;
+    return g;
+  }
+
   /** Actitud de un PNJ hacia ti (por defecto 0). */
   attitude(npcId: string): number {
     return Number(this.state.flags[`actitud:${npcId}`] ?? 0);
@@ -2229,6 +2336,11 @@ export class Game {
             this.dropLoot(spot.x, spot.y, loot.items, loot.gold);
           }
           this.msg('💎 Hay un botín a tus pies.', 'good');
+          break;
+        }
+        case 'pet': {
+          const err = this.rewardPet({ ...(ef.egg ? { egg: true } : {}), ...(ef.nearEvo ? { nearEvo: true } : {}), ...(ef.shinyChance !== undefined ? { shinyChance: ef.shinyChance } : {}) });
+          if (err) this.msg(err, 'warn');
           break;
         }
         case 'escort':

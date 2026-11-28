@@ -40,6 +40,8 @@ export interface PetInstance {
   lastPetted?: number;
   /** Instante (ms) desde el que entrena en el establo. */
   restSince?: number;
+  /** Variante rara de colores distintos (+8 % a las estadísticas). */
+  shiny?: boolean;
 }
 
 export interface PetsState {
@@ -92,7 +94,46 @@ export function statsAt(sp: PetSpeciesDef, level: number, bond = 0, nature?: str
 }
 
 export function petStats(p: PetInstance): PetStats {
-  return statsAt(getSpecies(p.species), p.level, p.bond, p.nature);
+  const st = statsAt(getSpecies(p.species), p.level, p.bond, p.nature);
+  if (!p.shiny) return st;
+  return { hp: Math.floor(st.hp * 1.08), atk: Math.floor(st.atk * 1.08), def: Math.floor(st.def * 1.08), spd: Math.floor(st.spd * 1.08), mag: Math.floor(st.mag * 1.08) };
+}
+
+/** Colores alternativos de una variante rara: gira el tono (~150º) y aclara un poco. */
+export function shinyColor(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1]!, 16);
+  let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let hh = 0;
+  if (d > 0) hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hh = (hh * 60 + 150 + 360) % 360;
+  const l = Math.min(0.9, (mx + mn) / 2 + 0.06), sat = Math.max(0.45, d === 0 ? 0 : d / (1 - Math.abs(2 * ((mx + mn) / 2) - 1) || 1));
+  const c = (1 - Math.abs(2 * l - 1)) * sat, x = c * (1 - Math.abs(((hh / 60) % 2) - 1)), mm = l - c / 2;
+  const seg = Math.floor(hh / 60);
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg] as [number, number, number];
+  [r, g, b] = rgb;
+  const h2 = (v: number) => Math.round((v + mm) * 255).toString(16).padStart(2, '0');
+  return `#${h2(r)}${h2(g)}${h2(b)}`;
+}
+
+/** Aspecto de una especie, con la variante rara si procede. */
+export function lookOf(sp: PetSpeciesDef, shiny?: boolean): PetSpeciesDef['look'] {
+  if (!shiny) return sp.look;
+  return { ...sp.look, main: shinyColor(sp.look.main), dark: shinyColor(sp.look.dark), accent: shinyColor(sp.look.accent) };
+}
+
+/** Nivel justo antes de la primera evolución por nivel (o null si no evoluciona). */
+export function nearEvolutionLevel(sp: PetSpeciesDef): number | null {
+  const lv = (sp.evolutions ?? []).filter((e) => !e.item).map((e) => e.level);
+  return lv.length ? Math.max(1, Math.min(...lv) - 1) : null;
+}
+
+/** Sube un nivel de golpe (caramelo de experiencia). */
+export function candyLevel(p: PetInstance): PetGain | null {
+  if (p.level >= PET_MAX_LEVEL) return null;
+  return gainPetXp(p, petXpToNext(p.level) - p.xp);
 }
 
 // ------------------------------------------------------------------- vínculo
@@ -136,13 +177,13 @@ export function newPetUid(): string {
 }
 
 /** Crea una mascota de una especie y nivel (con la vida al máximo). */
-export function createPet(speciesId: string, level = 1): PetInstance {
+export function createPet(speciesId: string, level = 1, shiny = false): PetInstance {
   const sp = getSpecies(speciesId);
   const lv = Math.max(1, Math.min(PET_MAX_LEVEL, level));
   const nature = PET_NATURES[Math.floor(Math.random() * PET_NATURES.length)]!.id;
   return {
     uid: newPetUid(), species: sp.id, nature, level: lv, xp: 0, hp: statsAt(sp, lv).hp, moves: movesUpTo(sp, lv),
-    bond: 0, down: false, pendingMoves: [], pendingEvolution: false,
+    bond: 0, down: false, pendingMoves: [], pendingEvolution: false, ...(shiny ? { shiny: true } : {}),
   };
 }
 

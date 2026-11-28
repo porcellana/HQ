@@ -51,5 +51,30 @@ export default {
       target: 'enemy', range: 6, description: '6d8 sagrado y aturde 1 turno (50%). Salvación de SAB: mitad.',
       effects: [{ type: 'spell', dice: '6d8', stat: 'SAB', damageType: 'sagrado', save: 'SAB', applyStatus: { id: 'aturdido', chance: 0.5, turns: 1 } }],
     },
+    {
+      id: 'castigar', name: 'Castigar', icon: '🔱', unlockLevel: 5, cost: 3, cooldown: 1,
+      target: 'enemy', range: 1, description: 'Golpe con 2d6 extra de daño sagrado.',
+      effects: [{ type: 'spell', dice: '2d6', stat: 'SAB', damageType: 'sagrado' }],
+    },
+    {
+      id: 'escudo_fe', name: 'Escudo de fe', icon: '🛡️', unlockLevel: 8, cost: 4, cooldown: 6,
+      target: 'self', range: 0, description: '+3 a la CA de un aliado durante 5 turnos.',
+      effects: [{ type: 'buff', stat: 'ca', amount: 3, turns: 5 }],
+    },
+    {
+      id: 'purificar', name: 'Purificar', icon: '💧', unlockLevel: 12, cost: 4, cooldown: 5,
+      target: 'self', range: 0, description: 'Elimina estados y cura 3d8.',
+      effects: [{ type: 'cleanse' }, { type: 'heal', dice: '3d8', stat: 'SAB' }],
+    },
+    {
+      id: 'columna_luz', name: 'Columna de luz', icon: '☀️', unlockLevel: 18, cost: 10, cooldown: 4,
+      target: 'area', range: 7, description: 'Ultimate: 8d6 sagrado a todos los enemigos. Salvación de CON: mitad.',
+      effects: [{ type: 'spell', dice: '8d6', stat: 'SAB', damageType: 'sagrado', save: 'CON', radius: 3 }],
+    },
+    {
+      id: 'milagro', name: 'Milagro', icon: '✨', unlockLevel: 20, cost: 14, cooldown: 12,
+      target: 'self', range: 0, description: 'Ultimate: curas 8d10, purificas y +3 a ataque y CA.',
+      effects: [{ type: 'heal', dice: '8d10', perLevel: 2 }, { type: 'cleanse' }, { type: 'buff', stat: 'ataque', amount: 3, turns: 5 }, { type: 'buff', stat: 'ca', amount: 3, turns: 5 }],
+    },
   ],
 } satisfies ClassDef;
