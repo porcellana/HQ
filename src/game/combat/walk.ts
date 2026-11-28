@@ -14,7 +14,11 @@ export interface Walker {
 }
 
 /** Casillas por segundo al animar un recorrido. */
-const WALK_SPEED = 7;
+let WALK_SPEED = 7;
+/** Ajusta la velocidad de los seguidores (casillas/s). */
+export function setWalkSpeed(v: number): void {
+  WALK_SPEED = v;
+}
 
 /** Apunta un paso para animarlo. */
 export function pushStep(w: Walker, p: Point): void {

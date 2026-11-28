@@ -37,3 +37,22 @@ export function buzz(enabled: boolean, ms = 12): void {
     }
   }
 }
+
+/** Ondas táctiles: círculo que se expande desde el punto de pulsación de cualquier botón. */
+export function installRipple(root: Document = document): void {
+  root.addEventListener(
+    'pointerdown',
+    (e) => {
+      const b = (e.target as Element | null)?.closest?.('button');
+      if (!b || (b as HTMLButtonElement).disabled || b.classList.contains('no-ripple')) return;
+      const r = b.getBoundingClientRect();
+      const d = Math.max(r.width, r.height) * 1.6;
+      const s = document.createElement('span');
+      s.className = 'ripple';
+      s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+      b.append(s);
+      window.setTimeout(() => s.remove(), 520);
+    },
+    { passive: true },
+  );
+}

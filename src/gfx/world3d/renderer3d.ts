@@ -6,6 +6,7 @@
  * siendo por casillas.
  */
 import { PET_SPECIES } from '@/data/registry';
+import { lookOf } from '@/game/pets/pets';
 import { findPath } from '@/engine/pathfinding';
 import type { NpcDef } from '@/data/schema';
 import type { Point } from '@/engine/pathfinding';
@@ -474,7 +475,7 @@ export class Renderer3D {
     const v = game.view;
     const px = v.rx + 0.5, pz = v.ry + 0.5;
     const py = geo.heightAt(px, pz);
-    const k = Math.min(1, dt * 7);
+    const k = 1 - Math.exp(-Math.min(dt, 0.05) * 5.5);
     // Casas pequeñas: la cámara se inclina hacia el centro de la sala para que se vea entera.
     const small = zone.def.kind === 'interior';
     const camX = small ? px + (zone.width / 2 - px) * 0.6 : px;
@@ -966,17 +967,17 @@ export class Renderer3D {
     const dx = x - a.x, dz = z - a.z;
     const d = Math.hypot(dx, dz);
     const spd = dt > 0 ? d / dt : 0;
-    a.sp += (Math.min(spd, 8) - a.sp) * Math.min(1, dt * 12);
+    a.sp += (Math.min(spd, 8) - a.sp) * (1 - Math.exp(-Math.min(dt, 0.05) * 10));
     let target = a.yaw;
     if (d > 0.002) target = Math.atan2(dx, dz);
     else if (face) target = Math.atan2(face.x - x, face.z - z);
     let diff = target - a.yaw;
     while (diff > Math.PI) diff -= 6.2832;
     while (diff < -Math.PI) diff += 6.2832;
-    a.yaw += diff * Math.min(1, dt * 12);
+    a.yaw += diff * (1 - Math.exp(-Math.min(dt, 0.05) * 9));
     a.x = x;
     a.z = z;
-    if (a.sp > 0.3) a.t += dt * (6 + Math.min(a.sp, 5) * 1.4);
+    if (a.sp > 0.25) a.t += dt * (2.5 + Math.min(a.sp, 6) * 2.2);
     else a.t += dt * 1.5;
     return a;
   }
@@ -1039,7 +1040,7 @@ export class Renderer3D {
     if (pu && pi) {
       const sp = PET_SPECIES.get(pi.species);
       if (sp) {
-        const r = this.rig(`p:${sp.id}`, () => beastRig(sp.look.shape, sp.look));
+        const r = this.rig(`p:${sp.id}${pi.shiny ? '*' : ''}`, () => beastRig(sp.look.shape, lookOf(sp, pi.shiny)));
         const an = this.animOf(pu, pu.rx + 0.5, pu.ry + 0.5, dt, face);
         const bump = lungeOffset(pu.bumpT) / 16 * 2.2;
         const e: Ent = { gx: pu.rx + 0.5 + pu.bumpDx * bump, gz: pu.ry + 0.5 + pu.bumpDy * bump, gy: gy(pu.rx + 0.5, pu.ry + 0.5), yaw: an.yaw, scale: 1, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: pu.flashT, alpha: pi.down ? 0.45 : 1, hover: 0, tile: { x: pu.x, y: pu.y }, kind: 'pet' };
@@ -1067,9 +1068,9 @@ export class Renderer3D {
     for (const en of game.enemies) {
       if (Math.hypot(en.x - p.x, en.y - p.y) > PLAYER_SIGHT || !game.isVisible(en.x, en.y)) continue;
       const wild = en.def.pet ? PET_SPECIES.get(en.def.pet.species) : undefined;
-      const look = wild ? wild.look : en.def.look;
+      const look = wild ? lookOf(wild, en.def.pet?.shiny) : en.def.look;
       const ov = wild ? undefined : en.def.look.overlay;
-      const r = this.rig(`e:${wild ? 'w' + wild.id : en.def.id}`, () => beastRig(look.shape, look, ov));
+      const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov));
       const an = this.animOf(en, en.rx + 0.5, en.ry + 0.5, dt, en.alerted ? face : undefined);
       const bump = lungeOffset(en.bumpT) / 16 * 2.2;
       const sc = en.def.boss ? 1.55 : 1;

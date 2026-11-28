@@ -14,6 +14,7 @@ export class Joystick {
       e.preventDefault();
       e.stopPropagation();
       this.pointer = e.pointerId;
+      this.el.classList.add('active');
       try {
         this.el.setPointerCapture(e.pointerId);
       } catch {
@@ -27,6 +28,7 @@ export class Joystick {
     const end = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return;
       this.pointer = null;
+      this.el.classList.remove('active');
       this.knob.style.transform = '';
       this.emit(null);
     };

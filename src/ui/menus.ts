@@ -108,7 +108,8 @@ export function settingsScreen(
         { value: 'derecha', label: 'Derecha' },
         { value: 'izquierda', label: 'Izquierda' },
       ]),
-      row('Velocidad al caminar', 'moveSpeed', [
+      row('Velocidad de movimiento', 'moveSpeed', [
+        { value: 'lenta', label: 'Lenta' },
         { value: 'normal', label: 'Normal' },
         { value: 'rapida', label: 'Rápida' },
       ]),

@@ -2,6 +2,11 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.15.0 · 2026-11-28 — Movimiento fluido y HUD pulido
+
+- Movimiento: pasos continuos con aceleración/frenado suaves y velocidad constante al encadenar (sin parones con joystick ni rutas), visual con seguimiento amortiguado (esquinas redondeadas), giro del modelo y cámara amortiguados, animación de caminar ligada a la velocidad real, seguidores a la misma cadencia. Ajuste «Velocidad de movimiento»: Lenta (por defecto, ≈62 % de la anterior) / Normal / Rápida.
+- HUD: retrato circular con insignia de nivel, barras con brillo, estela de daño, destello al curar y alerta con poca vida; minimapa con marco y «N»; barra inferior con iconos vectoriales, estado activo, insignia y ondas táctiles en todos los botones; joystick, botón Interactuar y zoom refinados; safe areas laterales; encabezados y menú más cuidados.
+
 ## v0.14.0 · 2026-11-28 — Casas con interior, escoltas, eventos al viajar y batalla más viva
 
 - **Interiores de casas**: cada edificio de las aldeas, pueblos y ciudades generados tiene puerta (un carácter de salida extra, letras griegas α-ο) y un interior entrable, generado por semilla (`procgen/interiors.ts`, puro y con tests): habitaciones con muebles 3D (cama, mesa, chimenea con fuego, estanterías, barriles, mostrador, yunque, altar, alfombras), cofres con botín por nivel y siempre alcanzables. Las tiendas, la posada, la herrería, el alquimista, el templo, el gremio, la torre de magos y la trastienda están **dentro** de su edificio, con su residente (a veces un cliente); las casas corrientes tienen un vecino con su oficio y un vecino con un favor que reparte misiones. Datos en `src/data/worldgen/casas.ts`. Las casas fijas de Brumaroja y Puerto Ceniza ya eran entrables; la casa del alcalde y la taberna tienen ahora un cofre.

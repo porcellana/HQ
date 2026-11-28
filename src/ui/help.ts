@@ -25,6 +25,7 @@ const SECTIONS: Array<[string, string[]]> = [
     'Roja: puntos de vida (PV). Si llega a 0, caes.',
     'Azul/naranja/verde/amarilla: tu recurso para habilidades (maná, vigor, energía o fe).',
     'Fina dorada: experiencia hasta el siguiente nivel.',
+    'Ajustes: Velocidad de movimiento (Lenta, Normal o Rápida) cambia lo deprisa que caminas por el mapa.',
     'Fuera de combate recuperas vida y recurso poco a poco al caminar.',
   ]],
   ['⚔️ Batalla por turnos', [

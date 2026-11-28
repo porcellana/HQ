@@ -7,6 +7,7 @@
  * src/game/battle (lógica pura) y se reproduce en una escena aparte; al acabar,
  * `finishBattle` aplica el resultado (XP, mapa, muerte).
  */
+import { stepCurve, followK } from '@/engine/motion';
 import { stepSfxFor } from '@/data/music';
 import { BIOMES, COMPANIONS, NPCS, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
 import type { CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
@@ -239,7 +240,9 @@ export class Game {
   escort: PetUnit | null = null;
   fx: Fx[] = [];
   heldDir: { dx: number; dy: number } | null = null;
-  stepDuration = 0.14;
+  stepDuration = 0.225;
+  /** El paso en curso continúa a otro sin detenerse. */
+  private stepChained = false;
   phase: 'player' | 'enemies' | 'dead' = 'player';
   rng: Rng;
   /** Batalla en curso (la escena la reproduce; mientras exista, el mapa está en pausa). */
@@ -476,14 +479,38 @@ export class Game {
     const v = this.view;
     if (v.stepT >= 0) {
       v.stepT += dt / this.stepDuration;
-      if (v.stepT >= 1) this.finishStep();
-      else {
-        v.rx = v.from.x + (v.to.x - v.from.x) * v.stepT;
-        v.ry = v.from.y + (v.to.y - v.from.y) * v.stepT;
+      let guard = 0;
+      while (v.stepT >= 1 && guard++ < 3) {
+        const extra = (v.stepT - 1) * this.stepDuration;
+        this.finishStep();
+        if (this.phase !== 'player' || this.battle || this.pendingBattle) return;
+        // Encadena el siguiente paso sin parón y le descuenta el tiempo sobrante.
+        if (v.stepT < 0) this.tryStartStep();
+        if (v.stepT >= 0) {
+          this.stepChained = true;
+          v.stepT = extra / this.stepDuration;
+        }
       }
     }
-    if (v.stepT < 0 && this.phase === 'player' && !this.pendingBattle) this.tryStartStep();
   }
+    } else if (this.phase === 'player' && !this.pendingBattle) {
+      this.stepChained = false;
+      this.tryStartStep();
+    }
+    let lx = this.playerPos.x, ly = this.playerPos.y;
+    if (v.stepT >= 0) {
+      const rampOut = v.path.length === 0 && !this.heldDir;
+      const f = stepCurve(v.stepT, !this.stepChained, rampOut);
+      lx = v.from.x + (v.to.x - v.from.x) * f;
+      ly = v.from.y + (v.to.y - v.from.y) * f;
+    }
+    if (Math.hypot(lx - v.rx, ly - v.ry) > 1.6) {
+      v.rx = lx;
+      v.ry = ly;
+    } else {
+      const k = followK(dt, 0.05);
+      v.rx += (lx - v.rx) * k;
+      v.ry += (ly - v.ry) * k;
 
   private updateAnimations(dt: number): void {
     for (const g of this.ground) if (g.age !== undefined) g.age += dt;
@@ -617,8 +644,6 @@ export class Game {
     this.state.player.pos.y = v.to.y;
     this.sfx(stepSfxFor(this.zone.tileAt(v.to.x, v.to.y)?.id));
     this.markExplored();
-    v.rx = v.to.x;
-    v.ry = v.to.y;
     v.stepT = -1;
     if (v.path.length === 0) v.target = null;
     if (this.stepOnTrap(v.to.x, v.to.y)) {

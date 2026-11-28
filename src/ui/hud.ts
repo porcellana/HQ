@@ -8,6 +8,7 @@ import type { Settings } from '@/game/settings';
 import type { HumanoidColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { h } from './dom';
+import { iconEl, type IconName } from './icons';
 import * as Pets from '@/game/pets/pets';
 import { petName } from '@/game/pets/pets';
 import type { SkillDef } from '@/data/schema';
@@ -41,11 +42,28 @@ export interface HudActions {
   onZoom(dir: -1 | 0 | 1): void;
 }
 
-function bar(kind: string, thin = false): { el: HTMLDivElement; fill: HTMLElement; label: HTMLElement } {
+function bar(kind: string, thin = false): { el: HTMLDivElement; fill: HTMLElement; ghost: HTMLElement; label: HTMLElement } {
+  const ghost = h('u');
   const fill = h('i');
   const label = h('em');
-  const el = h('div', { class: `bar ${kind}${thin ? ' thin' : ''}` }, [fill, thin ? null : label]);
-  return { el, fill, label };
+  const el = h('div', { class: `bar ${kind}${thin ? ' thin' : ''}` }, [ghost, fill, thin ? null : label]);
+  return { el, fill, ghost, label };
+}
+
+/** Fija el ancho de una barra y anima el cambio (destello al curar, estela al perder). */
+function setBar(b: { el: HTMLElement; fill: HTMLElement; ghost: HTMLElement }, pct: number, prev: number): void {
+  const w = Math.max(0, Math.min(100, pct));
+  b.fill.style.width = `${w}%`;
+  b.ghost.style.width = `${Math.max(w, prev)}%`;
+  if (prev >= 0 && Math.abs(w - prev) > 0.5) {
+    const cls = w > prev ? 'gain' : 'loss';
+    b.el.classList.remove('gain', 'loss');
+    void b.el.offsetWidth;
+    b.el.classList.add(cls);
+    window.setTimeout(() => {
+      b.ghost.style.width = `${w}%`;
+    }, 350);
+  } else b.ghost.style.width = `${w}%`;
 }
 
 export class Hud {
@@ -58,6 +76,8 @@ export class Hud {
   private readonly hp = bar('hp');
   private readonly mp = bar('mp');
   private readonly xp = bar('xp', true);
+  private readonly lvlEl: HTMLElement;
+  private pct = { hp: -1, mp: -1, xp: -1 };
   private readonly banner: HTMLDivElement;
   private readonly log: HTMLDivElement;
   private readonly actionBar: HTMLDivElement;
@@ -95,12 +115,13 @@ export class Hud {
     this.portrait.height = 96;
     this.portrait.addEventListener('click', () => actions.onSheet());
     this.nameEl = h('b');
+    this.lvlEl = h('span', { class: 'hud-lvl' });
     this.goldEl = h('span', { class: 'hud-gold' });
     this.allyEl = h('div', { class: 'hud-ally' });
     this.petEl = h('div', { class: 'hud-ally hud-pet', attrs: { role: 'button', 'aria-label': 'Órdenes de la mascota' } });
     this.petEl.addEventListener('click', () => actions.onPetOrders());
     const panel = h('div', { class: 'hud-panel' }, [
-      this.portrait,
+      h('div', { class: 'hud-face' }, [this.portrait, this.lvlEl]),
       h('div', { class: 'hud-name' }, [this.nameEl, this.goldEl]),
       this.hp.el,
       this.mp.el,
@@ -112,20 +133,20 @@ export class Hud {
     this.log = h('div', { class: 'log' });
     this.joystick = new Joystick(actions.onJoystick);
 
-    const btn = (ico: string, label: string, fn: () => void) =>
-      h('button', { onClick: fn, attrs: { 'aria-label': label } }, [h('span', { class: 'ico', text: ico }), h('span', { text: label })]);
+    const btn = (ico: IconName, label: string, fn: () => void) =>
+      h('button', { onClick: fn, attrs: { 'aria-label': label } }, [iconEl(ico), h('span', { class: 'lbl', text: label })]);
     // Barra inferior de exploración (una sola línea): accesos directos a todo.
-    this.drawerBtn = btn('✨', 'Habilidad', () => {
+    this.drawerBtn = btn('skills', 'Habilidad', () => {
       this.skillsOpen = !this.skillsOpen;
     });
-    this.questsBtn = btn('📖', 'Misiones', actions.onJournal);
+    this.questsBtn = btn('quests', 'Misiones', actions.onJournal);
     this.actionBar = h('div', { class: 'action-bar' }, [
-      btn('⏳', 'Esperar', actions.onWait),
+      btn('wait', 'Esperar', actions.onWait),
       this.drawerBtn,
-      btn('🎒', 'Mochila', actions.onInventory),
-      btn('📜', 'Ficha', actions.onSheet),
+      btn('bag', 'Mochila', actions.onInventory),
+      btn('sheet', 'Ficha', actions.onSheet),
       this.questsBtn,
-      btn('⚙', 'Ajustes', actions.onSettings),
+      btn('gear', 'Ajustes', actions.onSettings),
     ]);
 
     // El desplegable de habilidades se cierra al elegir cualquier opción.
@@ -145,7 +166,7 @@ export class Hud {
     this.tracker = new QuestTracker(actions.onOpenQuest, () => void 0);
     this.leftCol = h('div', { class: 'hud-left' }, []);
     this.root = h('div', { class: 'hud passthrough' }, [
-      h('div', { class: 'hud-top' }, [panel, this.minimap.el]),
+      h('div', { class: 'hud-top' }, [panel, h('div', { class: 'mini-frame' }, [this.minimap.el, h('span', { class: 'mini-n', text: 'N' })])]),
       this.leftCol,
       this.banner,
       this.log,
@@ -227,15 +248,23 @@ export class Hud {
     if (sig !== this.lastSig) {
       this.lastSig = sig;
       this.nameEl.replaceChildren(
-        `${p.name} · Nv ${p.level}`,
+        p.name,
         ...(p.attributePoints > 0 ? [h('span', { class: 'hud-points', text: ' ✚' })] : []),
       );
+      this.lvlEl.textContent = String(p.level);
+      this.lvlEl.title = `Nivel ${p.level}`;
       this.goldEl.textContent = `● ${p.gold} oro`;
-      this.hp.fill.style.width = `${(100 * hpNow) / Math.max(1, p.maxHp)}%`;
+      const hpP = (100 * hpNow) / Math.max(1, p.maxHp);
+      setBar(this.hp, hpP, this.pct.hp);
+      this.pct.hp = hpP;
+      this.hp.el.classList.toggle('low', hpP <= 30 && hpNow > 0);
       this.hp.label.textContent = `PV ${hpNow}/${p.maxHp}`;
-      this.mp.fill.style.width = `${(100 * p.mp) / Math.max(1, p.maxMp)}%`;
+      const mpP = (100 * p.mp) / Math.max(1, p.maxMp);
+      setBar(this.mp, mpP, this.pct.mp);
+      this.pct.mp = mpP;
       this.mp.label.textContent = `${this.resourceShort} ${p.mp}/${p.maxMp}`;
-      this.xp.fill.style.width = `${prog.ratio * 100}%`;
+      setBar(this.xp, prog.ratio * 100, this.pct.xp);
+      this.pct.xp = prog.ratio * 100;
       this.xp.el.title = prog.needed ? `XP ${prog.current}/${prog.needed}` : 'Nivel máximo';
     }
     this.ctxT -= dt;

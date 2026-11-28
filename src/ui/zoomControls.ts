@@ -4,6 +4,7 @@
  * las teclas +/− hacen lo mismo.
  */
 import { h } from './dom';
+import { ICONS } from './icons';
 
 export class ZoomControls {
   readonly el: HTMLDivElement;
@@ -14,10 +15,10 @@ export class ZoomControls {
   private readonly rot: HTMLButtonElement;
 
   constructor(onZoom: (dir: -1 | 0 | 1) => void, onRotate?: (dir: 1 | -1) => void) {
-    this.plus = h('button', { class: 'zoom-btn', text: '+', onClick: () => onZoom(1), attrs: { 'aria-label': 'Acercar mapa' } });
-    this.minus = h('button', { class: 'zoom-btn', text: '−', onClick: () => onZoom(-1), attrs: { 'aria-label': 'Alejar mapa' } });
-    this.reset = h('button', { class: 'zoom-btn small', text: '⟲', onClick: () => onZoom(0), attrs: { 'aria-label': 'Zoom por defecto' } });
-    this.rot = h('button', { class: 'zoom-btn small', text: '↻', onClick: () => onRotate?.(1), attrs: { 'aria-label': 'Girar cámara' } });
+    this.plus = h('button', { class: 'zoom-btn', html: ICONS.plus, onClick: () => onZoom(1), attrs: { 'aria-label': 'Acercar mapa' } });
+    this.minus = h('button', { class: 'zoom-btn', html: ICONS.minus, onClick: () => onZoom(-1), attrs: { 'aria-label': 'Alejar mapa' } });
+    this.reset = h('button', { class: 'zoom-btn small', html: ICONS.reset, onClick: () => onZoom(0), attrs: { 'aria-label': 'Zoom por defecto' } });
+    this.rot = h('button', { class: 'zoom-btn small', html: ICONS.rotate, onClick: () => onRotate?.(1), attrs: { 'aria-label': 'Girar cámara' } });
     this.rot.style.display = 'none';
     this.el = h('div', { class: 'zoom-ctl' }, [this.plus, this.minus, this.rot, this.reset]);
   }

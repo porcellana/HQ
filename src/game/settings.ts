@@ -12,7 +12,7 @@ export interface Settings {
   /** Mano dominante: coloca el joystick/botones del lado cómodo. */
   hand: 'derecha' | 'izquierda';
   /** Velocidad de animación de movimiento. */
-  moveSpeed: 'normal' | 'rapida';
+  moveSpeed: 'lenta' | 'normal' | 'rapida';
   /** Vibración háptica en acciones importantes. */
   vibration: boolean;
   /** Dibujar la cuadrícula del mapa. */
@@ -54,7 +54,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   joystick: true,
   hand: 'derecha',
-  moveSpeed: 'normal',
+  moveSpeed: 'lenta',
   vibration: true,
   grid: false,
   uiScale: 'normal',

@@ -4,6 +4,8 @@
  * Une motor, partida, interfaz y guardado: menú principal, inicio/carga de
  * partida, menú de pausa, autoguardado y ciclo de vida de Android.
  */
+import { STEP_SECONDS } from '@/engine/motion';
+import { setWalkSpeed } from '@/game/combat/walk';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { getClass, getZoneDef } from '@/data/registry';
@@ -314,7 +316,8 @@ export class App {
     document.documentElement.classList.toggle('ui-grande', this.settings.uiScale === 'grande');
     this.hud?.applySettings(this.settings);
     if (this.game) {
-      this.game.stepDuration = this.settings.moveSpeed === 'rapida' ? 0.08 : 0.14;
+      this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.lenta;
+      setWalkSpeed(1.15 / this.game.stepDuration);
     }
     this.audio.applySettings(this.settings);
     this.renderer.setQuality(this.settings.quality);
