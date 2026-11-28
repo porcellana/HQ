@@ -8,7 +8,9 @@ import { STEP_SECONDS } from '@/engine/motion';
 import { setWalkSpeed } from '@/game/combat/walk';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { getClass, getZoneDef } from '@/data/registry';
+import { getClass, getZoneDef, PET_SPECIES } from '@/data/registry';
+import * as Pets from '@/game/pets/pets';
+import { petPortrait } from '@/gfx/world3d/studio';
 import { zoneIcons } from '@/game/zoneInfo';
 import { GameLoop } from '@/engine/loop';
 import { Input } from '@/engine/input';
@@ -129,6 +131,20 @@ export class App {
     if (import.meta.env.DEV) {
       // Ayuda de desarrollo para pruebas visuales (no existe en producción).
       (window as unknown as Record<string, unknown>).__dev = {
+        gallery: (ids: string[], shiny = false) => {
+          const box = document.createElement('div');
+          box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:6px';
+          for (const id of ids) {
+            const sp = PET_SPECIES.get(id);
+            if (!sp) continue;
+            const cell = document.createElement('div');
+            cell.style.cssText = 'width:33%;color:#fff;font:11px sans-serif;text-align:center';
+            cell.append(petPortrait(Pets.lookOf(sp, shiny), sp.stage, ''), `${sp.name} (${sp.stage})`);
+            (cell.firstChild as HTMLElement).style.width = '100%';
+            box.append(cell);
+          }
+          document.body.append(box);
+        },
         newGame: (classId = 'guerrero', zone?: string, x?: number, y?: number) => {
           const st = createNewGame({ name: 'Test', classId, portrait: 3, seed: 1234, stats: { FUE: 15, DES: 13, CON: 14, INT: 10, SAB: 12, CAR: 8 }, background: 'aventurero' });
           if (zone) st.player.pos = { zone, x: x ?? st.player.pos.x, y: y ?? st.player.pos.y };

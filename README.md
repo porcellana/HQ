@@ -993,3 +993,14 @@ Decisiones (sin preguntar al usuario):
 - **Evolución 3D**: transformación CSS 3D sobre los retratos 3D (`.evo3d` en `ui/v015.css`); los estilos nuevos van en `src/ui/v015.css` (importado por los módulos de UI) para no tocar `styles.css`.
 - **Armas con efecto**: `weapon.onHit {dice,type,status}` (sólo el jugador). **Combos**: `SkillEffect.combo`.
 - Añadir una habilidad = una entrada en `skills` de la clase; un arma con efecto = `weapon.onHit` en `data/items/poderes.ts`; una plantilla de misión = `data/worldgen/misiones.ts`; un saludo = `data/worldgen/dialogos.ts`.
+
+## v0.16.0 — Batalla limpia, etiquetas y criaturas distintas
+
+Decisiones (sin preguntar al usuario):
+- **Escenario de batalla propio**: `Geo(grid, battle=true)` y `buildChunk(..., {battle:true})` dan suelo plano, ruido suave y detalles pequeños; las instancias de fuego (`torch/brazier/campfire/lamp/streetlamp/hearth/altar`) se descartan y sólo se conservan luces `crystal` atenuadas. Los biomas exteriores usan `kind:'town'` (antes `'dungeon'`, que añadía braseros y roca). Luces: contraluces fríos + relleno (`addStageLights`) y `battleEnv` (cuevas frías sin caer a negro).
+- **Zona de combate** x∈[5,31), y≥8 sin objetos (test lo garantiza). Variante de suelo por `generated.biome` (nieve, desierto, pantano, costa).
+- **Etiquetas**: canvas 2D sobre el 3D (nunca ocultas por la escena), `separateLabels` puro. Se muestran también para aliados.
+- **Formas de criatura**: `look.traits` se rellena al cargar el registro (`applyPetTraits`) salvo que la especie lo defina; `beastRig` añade piezas (cuernos, lomo, cola, alas, armadura, aura) y proporciones (`sx/sy/sz`) al rig base. Para ajustar una especie concreta, escribe `look.traits` completo en su ficha.
+- **Retratos**: encuadre por tamaño real del modelo (`studio.extent`), así alas o astas no se recortan.
+- Dev: `__dev.gallery(ids, shiny)` muestra una rejilla de retratos de especies.
+

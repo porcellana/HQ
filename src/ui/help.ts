@@ -37,6 +37,8 @@ const SECTIONS: Array<[string, string[]]> = [
     'No hay casillas ni alcance: todo objetivo vale. Compañero y mascota actúan solos; a la mascota le puedes dar una orden para su turno.',
     'Ataque = d20 + bonificador contra la CA. Un 20 natural es crítico; un 1, pifia. Huir es una tirada de DES contra 10 + el nivel del enemigo más fuerte; de un jefe no se huye. Al huir vuelves al mapa con unos pasos de inmunidad.',
     'Al ganar: XP (repartida si llevas compañero o mascota), oro y botín directo a la mochila, y el enemigo desaparece del mapa. Si caes, despiertas en el templo.',
+    'El escenario de batalla es limpio: suelo liso con detalles pequeños (hierba, guijarros, flores, setas) y el decorado sólo al fondo; sin fogatas ni rocas que tapen. Sobre la cabeza de cada combatiente ves su nombre, su barra de PV (cambia de color según la vida) y sus estados; los objetivos elegibles se resaltan.',
+    'Cada especie de mascota y cada forma evolucionada tiene su propio aspecto: las crías son pequeñas y redondeadas; las formas jóvenes ganan cuernos, aletas, hojas, cristales o llamas según su elemento; las finales son imponentes (alas, armadura, aura). Las ramas de una evolución se distinguen a simple vista y las raras ✨ tienen otra paleta.',
     'Ajustes: Velocidad de batalla (Normal o Rápida) y Efectos de batalla (Completos, Reducidos o Mínimos).',
   ]],
   ['🐾 Mascotas', [

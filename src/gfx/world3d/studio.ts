@@ -134,12 +134,25 @@ export function heroPortrait(colors: HumanoidColors = DEFAULT_HERO_COLORS, class
   return shot(key, rig, { yaw: 0.45, bust, dim: false, scale: 1, pose }, className);
 }
 
+/** Mayor alcance del modelo (altura, mitad de ancho o de largo) para encuadrarlo entero. */
+function extent(rig: Rig): number {
+  let h = 0.2, w = 0.2, l = 0.2;
+  for (const p of rig.parts) {
+    for (let i = 0; i < p.mesh.length; i += 10) {
+      w = Math.max(w, Math.abs(p.mesh[i]! + p.pivot[0]));
+      h = Math.max(h, p.mesh[i + 1]! + p.pivot[1]);
+      l = Math.max(l, Math.abs(p.mesh[i + 2]! + p.pivot[2]));
+    }
+  }
+  return Math.max(h, w * 1.05, l * 0.6);
+}
+
 /** Retrato 3D de una mascota (silueta oscura si aún no se ha visto). */
-export function petPortrait(look: PetLook, stage: number, className = '', dim = false): HTMLCanvasElement {
-  const key = `p|${JSON.stringify(look)}|${stage}|${dim}`;
+export function petPortrait(look: PetLook, _stage: number, className = '', dim = false): HTMLCanvasElement {
+  const key = `p|${JSON.stringify(look)}|${_stage}|${dim}`;
   const rig = rigs.get(key) ?? beastRig(look.shape, look);
   rigs.set(key, rig);
-  return shot(key, rig, { yaw: 0.6, bust: false, dim, scale: 0.8 + stage * 0.14, pose: 'idle' }, className);
+  return shot(key, rig, { yaw: 0.6, bust: false, dim, scale: Math.min(2.2, 1.3 / Math.pow(extent(rig), 0.75)), pose: 'idle' }, className);
 }
 
 /** Retrato de una especie por id (para evoluciones y listas). */

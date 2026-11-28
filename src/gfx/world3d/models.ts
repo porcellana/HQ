@@ -4,6 +4,8 @@
  * sólidos de revolución) y normales por vértice: nada de aristas ni bloques.
  */
 import { MeshBuilder, STRIDE, hexRgb, mix, shade, type RGB } from './mesh';
+import type { PetTraits } from '@/data/schema';
+import { buildForm, headFactor } from './petform';
 
 const c = hexRgb;
 const EMIS = 2;
@@ -475,10 +477,10 @@ export function humanoidRig(l: HumanLook): Rig {
   return { parts, height: 1.08 * sc, flyer: false, shadow: 0.3 * sc, style, restR: hasR ? -0.55 : 0, restL: 0 };
 }
 
-export interface BeastLook { main: string; dark: string; accent: string; eye?: string | undefined; boss?: boolean }
+export interface BeastLook { main: string; dark: string; accent: string; eye?: string | undefined; boss?: boolean; traits?: PetTraits | undefined }
 
 /** Cuadrúpedo con variantes por forma. */
-function quadruped(shape: string, l: BeastLook): Rig {
+function quadruped(shape: string, l: BeastLook, hk = 1): Rig {
   const main = c(l.main), dk = c(l.dark), ac = c(l.accent), eye = c(l.eye ?? '#2a2024');
   const long = shape === 'lobo' || shape === 'zorro' || shape === 'nutria' || shape === 'lagarto' || shape === 'rata';
   const sc = shape === 'rata' ? 0.6 : shape === 'lobo' ? 1.05 : shape === 'armadillo' ? 0.85 : shape === 'zorro' ? 0.88 : shape === 'lagarto' ? 0.9 : 0.8;
@@ -491,12 +493,13 @@ function quadruped(shape: string, l: BeastLook): Rig {
   body.ball(0, ly - 0.07, 0.04, bh * 0.82, bh * 0.6, bl * 0.8, ac, { seg: 10, ring: 6 });
   if (shape !== 'armadillo') body.ball(0, ly + 0.07, -0.02, bh * 0.9, bh * 0.5, bl * 0.85, dk, { seg: 10, ring: 5 });
   const hz = bl + 0.06;
-  body.ball(0, ly + 0.1, hz, 0.15, 0.14, 0.14, main, { seg: 12, ring: 8 });
-  body.ball(0, ly + 0.05, hz + 0.13, 0.075, 0.06, 0.09, shade(main, 1.12), { seg: 9, ring: 6 });
-  body.ball(0, ly + 0.08, hz + 0.21, 0.025, 0.02, 0.018, c('#1a1418'), { seg: 6, ring: 4, lo: 1, hi: 1 });
+  body.ball(0, ly + 0.1, hz, 0.15 * hk, 0.14 * hk, 0.14 * hk, main, { seg: 12, ring: 8 });
+  body.ball(0, ly + 0.05 * hk, hz + 0.13 * hk, 0.075 * hk, 0.06 * hk, 0.09 * hk, shade(main, 1.12), { seg: 9, ring: 6 });
+  body.ball(0, ly + 0.08, hz + 0.21 * hk, 0.025, 0.02, 0.018, c('#1a1418'), { seg: 6, ring: 4, lo: 1, hi: 1 });
   for (const s of [-1, 1]) {
-    body.ball(s * 0.07, ly + 0.16, hz + 0.08, 0.026, 0.032, 0.016, eye, { seg: 7, ring: 5, lo: 1, hi: 1.05 });
-    body.ball(s * 0.07 + s * 0.006, ly + 0.17, hz + 0.092, 0.008, 0.01, 0.006, c('#ffffff'), { seg: 4, ring: 3, lo: 1, hi: 1 });
+    const ek = hk > 1.15 ? 1.35 : 1;
+    body.ball(s * 0.07 * hk, ly + 0.14 + 0.02 * hk, hz + 0.08 * hk, 0.026 * ek, 0.032 * ek, 0.016, eye, { seg: 7, ring: 5, lo: 1, hi: 1.05 });
+    body.ball(s * 0.07 * hk + s * 0.006, ly + 0.15 + 0.02 * hk, hz + 0.08 * hk + 0.012, 0.008 * ek, 0.01 * ek, 0.006, c('#ffffff'), { seg: 4, ring: 3, lo: 1, hi: 1 });
   }
   if (shape === 'lobo' || shape === 'zorro') for (const s of [-1, 1]) { const f = body.count; body.lathe(0, 0, [[0.055, 0], [0.04, 0.1], [0, 0.18]], dk, { seg: 6 }); body.rotate(f, 0, 0, s * 0.2, 0, 0, s * 0.08, ly + 0.2, hz - 0.03); }
   else if (shape === 'rata' || shape === 'nutria') for (const s of [-1, 1]) body.ball(s * 0.1, ly + 0.2, hz - 0.03, 0.055, 0.06, 0.02, ac, { seg: 8, ring: 5 });
@@ -550,13 +553,13 @@ function serpent(l: BeastLook): Rig {
   return { parts: [part(body, [0, 0, 0], 'body'), part(tail, [0, 0.07, -0.9], 'tail')], height: 0.34, flyer: false, shadow: 0.38, style: 'beast' };
 }
 
-function flyer(shape: string, l: BeastLook): Rig {
+function flyer(shape: string, l: BeastLook, hk = 1): Rig {
   const main = c(l.main), dk = c(l.dark), ac = c(l.accent), eye = c(l.eye ?? '#2a2024');
   const body = new MeshBuilder();
   const bat = shape === 'murcielago', fairy = shape === 'hada';
   body.ball(0, 0, 0, 0.14, 0.15, 0.2, main, { seg: 11, ring: 8 });
   body.ball(0, 0.0, 0.04, 0.1, 0.1, 0.15, ac, { seg: 9, ring: 6 });
-  body.ball(0, 0.14, 0.17, 0.12, 0.11, 0.11, shade(main, 1.08), { seg: 11, ring: 8 });
+  body.ball(0, 0.14, 0.17, 0.12 * hk, 0.11 * hk, 0.11 * hk, shade(main, 1.08), { seg: 11, ring: 8 });
   for (const s of [-1, 1]) body.ball(s * 0.05, 0.17, 0.26, 0.022, 0.026, 0.014, eye, { seg: 6, ring: 4, lo: 1, hi: 1.1 });
   if (!fairy) body.limb(0, 0.12, 0.25, 0, 0.1, 0.36, 0.026, 0.008, c('#f0b040'), { seg: 5 });
   if (bat) for (const s of [-1, 1]) { const f = body.count; body.lathe(0, 0, [[0.04, 0], [0.025, 0.1], [0, 0.17]], dk, { seg: 6 }); body.rotate(f, 0, 0, s * 0.2, 0, 0, s * 0.06, 0.22, 0.15); }
@@ -622,8 +625,27 @@ const HUMANOIDS = new Set(['humanoide', 'goblin', 'esqueleto']);
 /** Formas de criatura que el 3D sabe construir. */
 export const BEAST_SHAPES: readonly string[] = ['humanoide', 'goblin', 'esqueleto', 'arana', 'serpiente', 'pajaro', 'murcielago', 'hada', 'medusa', 'escarabajo', 'brote', 'lobo', 'zorro', 'nutria', 'lagarto', 'rata', 'armadillo'];
 
-/** Rig de un enemigo o mascota según su forma. */
+/** Escala todas las piezas con proporciones distintas por eje (y los pivotes). */
+function scaleRigXYZ(parts: RigPart[], kx: number, ky: number, kz: number): void {
+  for (const p of parts) {
+    for (let i = 0; i < p.mesh.length; i += STRIDE) { p.mesh[i]! *= kx; p.mesh[i + 1]! *= ky; p.mesh[i + 2]! *= kz; }
+    p.pivot = [p.pivot[0] * kx, p.pivot[1] * ky, p.pivot[2] * kz];
+  }
+}
+
+/** Rig de un enemigo o mascota según su forma; con `look.traits` (mascotas) añade rasgos y proporciones propias. */
 export function beastRig(shape: string, l: BeastLook, overlay?: string): Rig {
+  const rig = baseBeastRig(shape, l, overlay, headFactor(l.traits));
+  const form = l.traits && !HUMANOIDS.has(shape) ? buildForm(shape, l, headFactor(l.traits)) : null;
+  if (!form) return rig;
+  for (const f of form.parts) rig.parts.push(part(f.m, f.pivot, f.anim));
+  scaleRigXYZ(rig.parts, form.sx, form.sy, form.sz);
+  rig.height *= form.sy;
+  rig.shadow *= Math.max(form.sx, form.sz);
+  return rig;
+}
+
+function baseBeastRig(shape: string, l: BeastLook, overlay: string | undefined, hk: number): Rig {
   if (HUMANOIDS.has(shape)) {
     const g = shape === 'goblin', sk = shape === 'esqueleto';
     return humanoidRig({
@@ -634,11 +656,11 @@ export function beastRig(shape: string, l: BeastLook, overlay?: string): Rig {
   switch (shape) {
     case 'arana': return spider(l);
     case 'serpiente': return serpent(l);
-    case 'pajaro': case 'murcielago': case 'hada': return flyer(shape, l);
+    case 'pajaro': case 'murcielago': case 'hada': return flyer(shape, l, hk);
     case 'medusa': return jelly(l);
     case 'escarabajo': return beetle(l, false);
     case 'brote': return beetle(l, true);
-    default: return quadruped(shape, l);
+    default: return quadruped(shape, l, hk);
   }
 }
 

@@ -20,7 +20,8 @@ import { STATUS_INFO } from '@/game/combat/status';
 import { unitInfo } from '@/game/battle/info';
 import { itemDef } from '@/game/items/items';
 import * as Pets from '@/game/pets/pets';
-import { Battle3D, STAGE_CENTER, type Projectile, type UnitDraw } from '@/gfx/world3d/battle3d';
+import { separateLabels, type LabelBox } from '@/ui/labelLayout';
+import { Battle3D, STAGE_CENTER, type BattleTheme, type Projectile, type UnitDraw } from '@/gfx/world3d/battle3d';
 import { QUALITY, type Quality } from '@/gfx/world3d/quality';
 import { nightAmount } from '@/gfx/viewconst';
 import { clockAt, dayClock } from '@/gfx/world3d/daycycle';
@@ -56,6 +57,25 @@ const IMPACT_SFX: Record<DamageType, SfxId> = {
   cortante: 'imp_tajo', perforante: 'imp_contundente', contundente: 'imp_contundente', fuego: 'imp_fuego', frio: 'imp_hielo',
   rayo: 'imp_rayo', veneno: 'imp_veneno', sagrado: 'imp_sagrado', necrotico: 'imp_sombra', arcano: 'imp_sombra',
 };
+
+/** Variante del suelo de batalla según el bioma del mundo. */
+function themeOf(b: string | undefined): BattleTheme | undefined {
+  return b === 'nieve' || b === 'desierto' || b === 'pantano' || b === 'costa' ? b : undefined;
+}
+
+const tops = new WeakMap<Rig, number>();
+/** Altura real del modelo (punto más alto de sus mallas): ancla de la etiqueta. */
+function topOf(rig: Rig): number {
+  let t = tops.get(rig);
+  if (t === undefined) {
+    t = 0.2;
+    for (const p of rig.parts) for (let i = 1; i < p.mesh.length; i += 10) t = Math.max(t, p.mesh[i]! + p.pivot[1]);
+    // Los cuernos y alas muy altos no deben alejar la etiqueta: se limita a la altura del modelo + 40 %.
+    t = Math.min(t, rig.height * 1.4 + 0.1);
+    tops.set(rig, t);
+  }
+  return t;
+}
 
 interface Unit {
   id: string;
@@ -101,6 +121,8 @@ interface Unit {
   stDur: number;
   /** Familia del enemigo (animaciones propias). */
   variant?: string;
+  /** Posición vertical suavizada de la etiqueta. */
+  ly?: number;
 }
 
 interface FloatText {
@@ -195,7 +217,7 @@ export class BattleScene {
     const gc = h('canvas', { class: 'b-gl' });
     const z = d.game.zone;
     const outdoor = z.def.kind === 'town' || z.def.kind === 'wild' || z.def.kind === 'world';
-    this.b3 = new Battle3D(gc, this.biome, (z.id.length * 7 + d.game.state.turn) & 255, outdoor ? nightAmount(d.game.state.turn) : 0, QUALITY[d.quality], outdoor ? dayClock(d.game.state.turn) : clockAt(0.3, 0));
+    this.b3 = new Battle3D(gc, this.biome, (z.id.length * 7 + d.game.state.turn) & 255, outdoor ? nightAmount(d.game.state.turn) : 0, QUALITY[d.quality], outdoor ? dayClock(d.game.state.turn) : clockAt(0.3, 0), themeOf(z.def.generated?.biome));
     this.glCanvas = gc;
     this.infoBtn = h('button', { class: 'b-info-btn', text: 'ⓘ', onClick: () => this.toggleInfo(), attrs: { 'aria-label': 'Información de combatientes' } });
     this.infoEl = h('div', { class: 'b-info' });
@@ -284,8 +306,9 @@ export class BattleScene {
   private addUnit(c: Combatant, entering = false): Unit {
     const { rig, key } = this.rigOf(c);
     const b = this.d.battle;
+    const foes = b.combatants.filter((x) => x.side === 'foe').length;
     const u: Unit = {
-      id: c.id, c, rig, key, scale: c.boss ? 1.5 : c.side === 'foe' ? 1.08 : 1, wx: 0, wz: 0, twx: 0, twz: 0, hx: 0, hy: 0, x: 0, y: 0, ox: 0, oy: 0, lift: 0, k: 4, big: c.boss,
+      id: c.id, c, rig, key, scale: c.boss ? 1.5 : c.side === 'foe' ? 1.08 * (foes >= 3 ? 0.82 : foes === 2 ? 0.92 : 1) : 1, wx: 0, wz: 0, twx: 0, twz: 0, hx: 0, hy: 0, x: 0, y: 0, ox: 0, oy: 0, lift: 0, k: 4, big: c.boss,
       phase: Math.random() * 6, flash: 0, shake: 0, alpha: entering ? 0 : 1, dissolve: 0,
       hpShown: b.hp(c), maxHp: b.maxHp(c), hpTarget: b.hp(c), dead: false, name: c.name, enter: entering ? 0 : 1, hpGhost: b.hp(c), squash: 0,
       st: 'idle', stT: 0, stDur: 1,
@@ -317,18 +340,28 @@ export class BattleScene {
     });
     // Enemigos: una o dos columnas escalonadas (los grandes, solos, al centro-izquierda).
     const nf = foes.length;
-    const cols = nf > 2 ? 2 : 1;
     foes.forEach((u, i) => {
       if (u.big && nf === 1) {
         u.hx = W * 0.3;
         u.hy = H * 0.8;
         return;
       }
-      const col = cols === 1 ? 0 : i % 2;
-      const row = cols === 1 ? i : Math.floor(i / 2);
-      const rows = cols === 1 ? nf : Math.ceil(nf / 2);
-      u.hx = W * (cols === 1 ? 0.27 + (nf === 2 ? (i % 2) * 0.09 : 0) : 0.36 - col * 0.17 + (row % 2) * 0.02);
-      u.hy = H * (cols === 1 ? 0.6 + (0.26 * (i + 0.5)) / Math.max(1, nf) + 0.03 : 0.58 + (0.3 * (row + 0.5)) / rows + col * 0.035);
+      if (nf === 2) {
+        // Dos enemigos: en diagonal, lo bastante separados para que cada etiqueta quede sobre su cabeza.
+        u.hx = W * (i === 0 ? 0.2 : 0.4);
+        u.hy = H * (i === 0 ? 0.66 : 0.8);
+        return;
+      }
+      if (nf === 1) {
+        u.hx = W * 0.29;
+        u.hy = H * 0.74;
+        return;
+      }
+      // Tres o cuatro enemigos: zigzag escalonado para que ni los cuerpos ni las etiquetas se pisen.
+      const slots: Array<[number, number]> = nf === 3 ? [[0.36, 0.6], [0.17, 0.74], [0.38, 0.88]] : [[0.38, 0.56], [0.16, 0.67], [0.4, 0.78], [0.18, 0.89]];
+      const sl = slots[Math.min(i, slots.length - 1)]!;
+      u.hx = W * sl[0];
+      u.hy = H * sl[1];
     });
     const ppu = this.b3.pixelsPerUnit;
     for (const u of this.units.values()) {
@@ -492,7 +525,7 @@ export class BattleScene {
     ctx.translate(sx, sy);
     for (const f of this.fxs) f.draw(ctx, Math.min(1, f.t / f.life));
     const list = [...this.units.values()].sort((a, b) => a.y - b.y);
-    for (const u of list) this.drawOverlay(u);
+    this.drawLabels(list);
     this.drawFloats();
     ctx.restore();
     if (this.vignette && this.d.fx !== 'minimos') ctx.drawImage(this.vignette, 0, 0, W, H);
@@ -523,80 +556,93 @@ export class BattleScene {
     return u.y + u.oy - u.lift;
   }
 
-  private drawOverlay(u: Unit): void {
-    if (u.alpha < 0.3 || (u.dead && u.c.side === 'foe')) return;
-    const { ctx } = this;
-    const k = u.k;
-    const ux = u.x + u.ox;
-    const top = this.feetY(u) - 16 * k - 4;
+  /** Etiquetas (nombre + barra de PV + estados) ancladas sobre la cabeza de cada combatiente, sin solaparse. */
+  private drawLabels(list: Unit[]): void {
+    const { ctx, W } = this;
     ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    const byId = new Map<string, Unit>();
+    const boxes: LabelBox[] = [];
+    for (const u of list) {
+      if (u.alpha < 0.3 || u.dead) continue;
+      const ppu = this.b3.pixelsPerUnit;
+      const head = this.b3.project(u.wx + u.ox / ppu, u.lift / ppu + topOf(u.rig) * u.scale + 0.08, u.wz + u.oy / this.b3.depthPixels);
+      ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
+      const tw = ctx.measureText(u.name).width;
+      const w = Math.round(Math.min(124, Math.max(u.c.side === 'foe' ? 58 : 48, tw + 8, u.big ? 78 : 0)));
+      const h = u.c.side === 'foe' ? 21 : 19;
+      byId.set(u.id, u);
+      boxes.push({ id: u.id, x: Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, head.x)), top: head.y - h - 3, w, h, depth: u.y });
+    }
+    const labels = separateLabels(boxes);
+    for (const l of labels) {
+      const u = byId.get(l.id)!;
+      // Desplazamiento suave hacia el sitio calculado.
+      u.ly = u.ly === undefined ? l.top : u.ly + (l.top - u.ly) * 0.35;
+      l.top = u.ly;
+    }
+    for (const l of labels) this.drawLabel(byId.get(l.id)!, l.x, l.top, l.w, l.h);
+  }
+
+  private drawLabel(u: Unit, ux: number, top: number, bw: number, lh: number): void {
+    const { ctx } = this;
     const foe = u.c.side === 'foe';
-    let ty = top;
-    if (foe) {
-      // Nombre y barra de vida del enemigo
-      const bw = Math.max(52, 11 * k);
-      ctx.font = `600 ${u.big ? 13 : 11}px system-ui, sans-serif`;
-      ctx.lineWidth = 3;
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(8,6,14,0.85)';
-      ctx.strokeText(u.name, ux, ty);
-      ctx.fillStyle = u.big ? '#e8c0ff' : '#f4efe0';
-      ctx.fillText(u.name, ux, ty);
-      ty += 5;
-      const bh = 6;
-      const rr = (x: number, y: number, w: number, hh: number, c: string) => {
-        ctx.fillStyle = c;
-        ctx.beginPath();
-        ctx.roundRect(x, y, Math.max(0, w), hh, hh / 2);
-        ctx.fill();
-      };
-      rr(ux - bw / 2 - 1.5, ty - 1.5, bw + 3, bh + 3, 'rgba(8,6,14,0.7)');
-      rr(ux - bw / 2, ty, bw, bh, '#2a1018');
-      const mh = Math.max(1, u.maxHp);
-      if (u.hpGhost > u.hpShown) rr(ux - bw / 2, ty, (bw * Math.max(0, u.hpGhost)) / mh, bh, '#fff0c0');
-      rr(ux - bw / 2, ty, (bw * Math.max(0, u.hpShown)) / mh, bh, u.big ? '#a040ff' : hpColor(u.hpShown / mh));
-      rr(ux - bw / 2 + 1, ty + 1, Math.max(0, (bw * Math.max(0, u.hpShown)) / mh - 2), 1.5, 'rgba(255,255,255,0.3)');
-      ty -= 16;
+    const target = this.targeting?.valid.has(u.id) ?? false;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
+    const rr = (x: number, y: number, w: number, hh: number, c: string) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.roundRect(x, y, Math.max(0, w), hh, Math.min(hh / 2, 4));
+      ctx.fill();
+    };
+    // Placa suave tras el texto para que se lea sobre cualquier fondo.
+    const plate = target ? (this.targeting!.kind === 'ally' ? `rgba(40,110,60,${0.55 + 0.25 * pulse})` : `rgba(130,40,34,${0.55 + 0.25 * pulse})`) : 'rgba(10,8,18,0.5)';
+    rr(ux - bw / 2 - 4, top - 1, bw + 8, lh + 2, plate);
+    if (target) {
+      ctx.strokeStyle = this.targeting!.kind === 'ally' ? '#9dffb0' : '#ffb0a0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(ux - bw / 2 - 4, top - 1, bw + 8, lh + 2, 5);
+      ctx.stroke();
     }
-    // Estados (iconos sobre la cabeza)
+    // Nombre (y nivel si es objetivo).
+    const lv = target && u.c.enemy ? ` · Nv ${u.c.enemy.def.level}` : '';
+    let name = `${u.name}${lv}`;
+    ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
+    while (name.length > 4 && ctx.measureText(name).width > bw + 6) name = name.slice(0, -2) + '…';
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(8,6,14,0.9)';
+    ctx.strokeText(name, ux, top + 9);
+    ctx.fillStyle = u.big ? '#e8c0ff' : foe ? '#f4efe0' : '#d6f0ff';
+    ctx.fillText(name, ux, top + 9);
+    // Barra de PV fina con estela de daño.
+    const bh = 5, by = top + 12, bx = ux - bw / 2;
+    const mh = Math.max(1, u.maxHp);
+    rr(bx - 1, by - 1, bw + 2, bh + 2, 'rgba(8,6,14,0.85)');
+    rr(bx, by, bw, bh, '#2a1018');
+    if (u.hpGhost > u.hpShown) rr(bx, by, (bw * Math.max(0, u.hpGhost)) / mh, bh, '#fff0c0');
+    rr(bx, by, (bw * Math.max(0, u.hpShown)) / mh, bh, u.big ? '#a040ff' : hpColor(u.hpShown / mh));
+    rr(bx + 1, by + 0.5, Math.max(0, (bw * Math.max(0, u.hpShown)) / mh - 2), 1.4, 'rgba(255,255,255,0.35)');
+    // Estados como iconos pequeños a la derecha de la barra.
     const st = u.c.statuses.filter((s) => s.turns > 0 || s.id === 'aturdido');
-    if (st.length && !u.dead) {
-      ctx.font = '13px sans-serif';
-      st.forEach((s, i) => ctx.fillText(STATUS_INFO[s.id].icon, ux + (i - (st.length - 1) / 2) * 15, (foe ? ty - 2 : top - 2) + Math.sin(this.time * 4 + i) * 1.5));
+    if (st.length) {
+      ctx.font = '10px sans-serif';
+      st.slice(0, 4).forEach((s, i) => ctx.fillText(STATUS_INFO[s.id].icon, bx + bw + 9 + i * 11, by + 5));
     }
-    // Marca de turno activo: gema flotante dorada
-    if (this.activeId === u.id && !u.dead) {
-      const ay = (foe ? ty - 12 : top - 12) + Math.sin(this.time * 6) * 2.5;
+    // Marca de turno activo: gema flotante dorada sobre la etiqueta.
+    if (this.activeId === u.id) {
+      const ay = top - 6 + Math.sin(this.time * 6) * 2;
       ctx.fillStyle = '#ffe08a';
       ctx.strokeStyle = 'rgba(40,24,6,0.8)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(ux, ay);
-      ctx.lineTo(ux + 7, ay - 9);
-      ctx.lineTo(ux, ay - 18);
-      ctx.lineTo(ux - 7, ay - 9);
+      ctx.lineTo(ux + 5, ay - 6);
+      ctx.lineTo(ux, ay - 12);
+      ctx.lineTo(ux - 5, ay - 6);
       ctx.closePath();
       ctx.stroke();
       ctx.fill();
-    }
-    // Objetivo elegible: nombre, nivel y flecha
-    if (this.targeting?.valid.has(u.id)) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.time * 7);
-      ctx.fillStyle = this.targeting.kind === 'ally' ? `rgba(120,255,150,${0.6 + 0.4 * pulse})` : `rgba(255,110,90,${0.6 + 0.4 * pulse})`;
-      const ay = top - (foe ? 34 : 16) - pulse * 4;
-      ctx.beginPath();
-      ctx.moveTo(ux - 8, ay - 10);
-      ctx.lineTo(ux + 8, ay - 10);
-      ctx.lineTo(ux, ay + 2);
-      ctx.fill();
-      const lv = u.c.enemy ? ` · Nv ${u.c.enemy.def.level}` : '';
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.strokeStyle = 'rgba(8,6,14,0.85)';
-      ctx.lineWidth = 3;
-      const txt = `${u.name}${lv}`;
-      ctx.strokeText(txt, ux, ay - 14);
-      ctx.fillStyle = '#fff';
-      ctx.fillText(txt, ux, ay - 14);
     }
   }
 

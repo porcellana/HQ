@@ -7,6 +7,7 @@
  * (un objeto o una lista de objetos). El motor sólo consulta este registro.
  */
 import type { ItemSetDef, BiomeDef, DungeonDef, OreDef, TrapDef, ClassDef, EnemyDef, ItemDef, LootTableDef, NpcDef, QuestDef, Rarity, RarityDef, ShopDef, TileDef, ZoneDef, BackgroundDef, TalentDef, CompanionDef, TravelEventDef, PetMoveDef, PetSpeciesDef, PetType, PetTypeDef } from './schema';
+import { applyPetTraits } from './petforms';
 import { PET_NATURES } from './config/pet_natures';
 import { FAMILY_TYPE, PET_TYPES } from './config/pet_types';
 import rarityList from './config/rarities';
@@ -190,6 +191,7 @@ export const PET_SPECIES: ReadonlyMap<string, PetSpeciesDef> = collect<PetSpecie
   import.meta.glob('./pets/*.{ts,json}', { eager: true }),
   'especie de mascota',
 );
+applyPetTraits(PET_SPECIES);
 export const PET_MOVES: ReadonlyMap<string, PetMoveDef> = collect<PetMoveDef>(
   import.meta.glob('./pet_moves/*.{ts,json}', { eager: true }),
   'movimiento de mascota',

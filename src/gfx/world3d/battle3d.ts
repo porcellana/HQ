@@ -20,79 +20,75 @@ import { blobMatrix } from './shadow';
 export const BATTLE_W = 36;
 export const BATTLE_H = 22;
 
-/** Cuadrícula del escenario de un bioma (pura y determinista por semilla). */
-export function battleGrid(biome: Biome, seed: number): Grid3D {
+/** Variante del suelo según el bioma del mundo procedural (nieve, desierto, pantano...). */
+export type BattleTheme = 'nieve' | 'desierto' | 'pantano' | 'costa';
+
+/**
+ * Cuadrícula del escenario de un bioma (pura y determinista por semilla). La zona de combate
+ * (x 5..W-5, y >= 9) es suelo liso: el decorado vive sólo al fondo y a los lados, lejos de la cámara.
+ */
+export function battleGrid(biome: Biome, seed: number, theme?: BattleTheme): Grid3D {
   const W = BATTLE_W, H = BATTLE_H;
   const cells: string[] = new Array<string>(W * H);
   const floor: Record<Biome, string> = {
     pradera: 'grass', bosque: 'grass', montana: 'gravel', cueva: 'caveFloor', cripta: 'cryptFloor',
     galerias: 'stoneFloor', puerto: 'dock', aldea: 'dirt', interior: 'woodFloor',
   };
-  const f = floor[biome];
+  let f = floor[biome];
+  if (theme === 'nieve' && (biome === 'pradera' || biome === 'bosque' || biome === 'montana')) f = 'snow';
+  else if (theme === 'desierto' && (biome === 'pradera' || biome === 'montana')) f = 'sand';
+  else if (theme === 'pantano' && (biome === 'bosque' || biome === 'pradera')) f = 'mud';
   const r = (x: number, y: number, s = 0): number => hash2(x, y, seed * 17 + s);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cells[y * W + x] = f;
   const set = (x: number, y: number, s: string): void => {
     if (x >= 0 && y >= 0 && x < W && y < H) cells[y * W + x] = s;
   };
-  // Zona de combate despejada: filas >= 8 salvo bordes laterales.
-  const clear = (x: number, y: number): boolean => y >= 9 && x >= 6 && x < W - 6;
+  const clear = (x: number, y: number): boolean => y >= 8 && x >= 5 && x < W - 5;
+  const tree = theme === 'nieve' ? 'snowPine' : theme === 'desierto' ? 'cactus' : theme === 'pantano' ? 'deadTree' : null;
   switch (biome) {
     case 'pradera':
+    case 'bosque': {
+      const dens = biome === 'bosque' ? 0.5 : 0.22;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (r(x, y, 1) < 0.1) set(x, y, 'flowers');
-        if (!clear(x, y) && y < 8 && r(x, y, 2) < 0.28) set(x, y, r(x, y, 3) < 0.7 ? 'tree' : 'bush');
-        if (!clear(x, y) && y >= 8 && (x < 4 || x >= W - 4) && r(x, y, 4) < 0.22) set(x, y, 'tree');
-        if (clear(x, y) && r(x, y, 5) < 0.04) set(x, y, 'rock');
-      }
-      for (let x = 0; x < W; x++) if (r(x, 7, 6) < 0.5) set(x, 7, 'dirt');
-      break;
-    case 'bosque':
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (!clear(x, y) && r(x, y, 2) < (y < 9 ? 0.6 : 0.3)) set(x, y, r(x, y, 3) < 0.5 ? 'pine' : 'tree');
-        if (clear(x, y) && r(x, y, 5) < 0.03) set(x, y, 'bush');
+        if (clear(x, y) || y >= 8 && x >= 4 && x < W - 4) continue;
+        if (r(x, y, 2) < dens) set(x, y, tree ?? (biome === 'bosque' ? (r(x, y, 3) < 0.5 ? 'pine' : 'tree') : r(x, y, 3) < 0.6 ? 'tree' : 'bush'));
       }
       break;
+    }
     case 'montana':
-      for (let y = 0; y < 9; y++) for (let x = 0; x < W; x++) if (y < 6 || r(x, y, 2) < 0.6) set(x, y, 'crag');
-      for (let y = 9; y < H; y++) for (let x = 0; x < W; x++) {
-        if (!clear(x, y) && r(x, y, 3) < 0.15) set(x, y, 'crag');
-        else if (r(x, y, 4) < 0.07) set(x, y, 'rock');
-      }
+      for (let y = 0; y < 7; y++) for (let x = 0; x < W; x++) if (y < 5 || r(x, y, 2) < 0.5) set(x, y, 'crag');
+      for (let y = 7; y < H; y++) for (let x = 0; x < W; x++) if ((x < 4 || x >= W - 4) && r(x, y, 3) < 0.35) set(x, y, 'crag');
       break;
     case 'cueva':
     case 'galerias':
     case 'cripta': {
-      const wall = biome === 'cueva' ? 'stoneWall' : biome === 'cripta' ? 'cryptWall' : 'stoneWall';
-      void wall;
       const w = biome === 'cueva' ? 'caveWall' : biome === 'cripta' ? 'cryptWall' : 'stoneWall';
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (y < 8 || x < 3 || x >= W - 3) set(x, y, w);
-        else if (biome === 'cripta' && !clear(x, y) && r(x, y, 7) < 0.08) set(x, y, 'grave');
+        if (y < 7 || x < 4 || x >= W - 4) set(x, y, w);
+        else if (biome === 'cripta' && y >= 8 && (x < 6 || x >= W - 6) && !clear(x, y) && r(x, y, 7) < 0.2) set(x, y, 'grave');
       }
       break;
     }
     case 'puerto':
-      for (let y = 0; y < 8; y++) for (let x = 0; x < W; x++) set(x, y, 'water');
-      for (let x = 0; x < W; x += 6) for (let y = 7; y < H; y++) if (y < 10) set(x, y, 'dock');
+      for (let y = 0; y < 7; y++) for (let x = 0; x < W; x++) set(x, y, 'water');
       break;
     case 'aldea':
       for (let y = 0; y < 8; y++) for (let x = 0; x < W; x++) {
         if (y < 3) set(x, y, 'roof');
         else if (y === 3 || y === 4) set(x, y, x % 7 === 3 ? 'door' : 'woodWall');
-        else if (r(x, y, 2) < 0.3) set(x, y, 'cobble');
+        else set(x, y, r(x, y, 2) < 0.25 ? 'cobble' : 'dirt');
       }
-      for (let x = 0; x < W; x += 7) { set(x + 5, 5, 'barrel'); set(x + 1, 6, 'lamp'); }
+      for (let x = 0; x < W; x += 7) set(x + 5, 5, 'barrel');
       break;
     case 'interior':
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (y < 6 || x < 3 || x >= W - 3) set(x, y, 'woodWall');
+        if (y < 6 || x < 4 || x >= W - 4) set(x, y, 'woodWall');
       }
-      for (let x = 4; x < W - 4; x += 5) set(x, 6, x % 10 === 4 ? 'shelf' : 'hearth');
-      for (let x = 6; x < W - 6; x += 8) set(x, 8, 'table');
+      for (let x = 6; x < W - 6; x += 5) set(x, 6, 'shelf');
       break;
   }
   return {
-    width: W, height: H, kind: biome === 'pradera' || biome === 'bosque' || biome === 'montana' ? 'dungeon' : biome === 'aldea' || biome === 'puerto' ? 'town' : 'interior',
+    width: W, height: H, kind: biome === 'pradera' || biome === 'bosque' || biome === 'montana' ? 'town' : biome === 'aldea' || biome === 'puerto' ? 'town' : 'interior',
     seed, sprite: (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? f : cells[y * W + x]!),
   };
 }
@@ -126,6 +122,24 @@ export function heroPixels(w: number, h: number): number {
 /** Distancia de cámara para que 1 unidad mida `ppu` píxeles en el centro de la escena. Pura. */
 export function cameraDistance(h: number, ppu: number): number {
   return h / 2 / (Math.tan(FOV / 2) * ppu);
+}
+
+/** Instancias que dan fuego o luz amarilla: nunca aparecen en el escenario de batalla. */
+const NO_FIRE = new Set(['torch', 'brazier', 'campfire', 'lamp', 'streetlamp', 'hearth', 'altar']);
+
+/** Luz de batalla legible: clave clara, relleno fresco, niebla suave y sin oscuridad total en cuevas. */
+export function battleEnv(e: Env, cave: boolean, cozy: boolean): Env {
+  const mixc = (a: [number, number, number], b: [number, number, number], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  if (cave) {
+    return {
+      ...e,
+      sunCol: [0.62, 0.7, 0.92], ambTop: [0.55, 0.58, 0.7], ambBottom: [0.24, 0.24, 0.3],
+      fog: mixc(e.fog, [0.1, 0.12, 0.2], 0.6), fogDensity: 0.045, shadowStrength: 0.5,
+      sunDir: [-0.35, 0.82, 0.45],
+    };
+  }
+  if (cozy) return { ...e, ambTop: mixc(e.ambTop, [0.78, 0.72, 0.68], 0.5), ambBottom: mixc(e.ambBottom, [0.4, 0.34, 0.3], 0.5), fogDensity: Math.min(e.fogDensity, 0.03) };
+  return { ...e, ambTop: mixc(e.ambTop, [0.7, 0.78, 0.9], 0.25), fogDensity: Math.min(e.fogDensity, 0.04) };
 }
 
 const ringCache = new Map<string, Float32Array>();
@@ -181,7 +195,7 @@ export class Battle3D {
   private lost = false;
   onLost: (() => void) | null = null;
 
-  constructor(canvas: HTMLCanvasElement, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock) {
+  constructor(canvas: HTMLCanvasElement, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme) {
     this.canvas = canvas;
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 no disponible');
@@ -199,15 +213,16 @@ export class Battle3D {
     gl.enable(gl.DEPTH_TEST);
     gl.vertexAttribDivisor(4, 1);
     gl.vertexAttribDivisor(5, 1);
-    const grid = battleGrid(biome, seed);
-    const geo = new Geo(grid);
-    const style = zoneStyle(grid);
-    const dark = biome === 'cueva' || biome === 'cripta' || biome === 'galerias' ? 0.55 : biome === 'interior' ? 0.15 : 0;
-    this.env = envFor(style, night, dark, 0.35, clock);
+    const grid = battleGrid(biome, seed, theme);
+    const geo = new Geo(grid, true);
+    const style = { ...zoneStyle(grid), cozy: biome === 'interior' };
+    const cave = biome === 'cueva' || biome === 'cripta' || biome === 'galerias';
+    this.env = battleEnv(envFor(style, night, cave ? 0.3 : biome === 'interior' ? 0.1 : 0, 0.35, clock), cave, biome === 'interior');
     this.windy = style.wind;
     this.flat = style.enclosed;
     const nc = Math.ceil(BATTLE_W / CHUNK), nz = Math.ceil(BATTLE_H / CHUNK);
-    for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nc; cx++) this.addChunk(buildChunk(geo, cx, cz, { density: q.density }));
+    for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nc; cx++) this.addChunk(buildChunk(geo, cx, cz, { density: q.density, battle: true }));
+    this.addStageLights(cave, biome, night);
     // Disco de sombra.
     const d: number[] = [];
     const N = 18;
@@ -240,6 +255,7 @@ export class Battle3D {
     const gl = this.gl;
     if (d.terrain.length) this.meshes.push(this.up(d.terrain));
     for (const [id, arr] of d.inst) {
+      if (NO_FIRE.has(id)) continue;
       const m = staticModel(id);
       if (!m) continue;
       let model = this.statics.get(id);
@@ -249,7 +265,40 @@ export class Battle3D {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
       this.insts.push({ model, inst, count: arr.length / 8 });
     }
-    this.lights.push(...d.lights);
+    // Sin luces puntuales de fuego ni lámparas: sólo cristales pequeños y fríos.
+    for (const l of d.lights) if (l.k === 'crystal') this.lights.push({ ...l, rad: Math.min(l.rad, 2.6), r: l.r * 0.7, g: l.g * 0.7, b: l.b * 0.7 });
+  }
+
+  /** Iluminación cinematográfica propia: luz clave (sol/luna), relleno ambiental y contraluz frío a ambos lados. */
+  private addStageLights(cave: boolean, biome: Biome, night: number): void {
+    const k = cave ? 0.5 : biome === 'interior' ? 0.28 : 0.16 + night * 0.25;
+    const rim: [number, number, number] = cave ? [0.45, 0.6, 1] : biome === 'interior' ? [1, 0.85, 0.7] : night > 0.4 ? [0.5, 0.6, 1] : [0.8, 0.9, 1];
+    const [sx, , sz] = STAGE_CENTER;
+    for (const dx of [-4.5, 4.5]) this.lights.unshift({ x: sx + dx, y: 2.2, z: sz - 4.5, r: rim[0] * k, g: rim[1] * k, b: rim[2] * k, rad: 11 });
+    // Relleno suave desde la cámara, sin color.
+    this.lights.unshift({ x: sx, y: 3.4, z: sz + 5, r: 0.12, g: 0.12, b: 0.13, rad: 12 });
+    // Cristales pequeños al fondo de las cuevas.
+    if (cave) {
+      for (let i = 0; i < 9; i++) {
+        const x = 7 + ((i * 37 + 11) % 23), z = 7.2 - (i % 3) * 0.5;
+        const hue = i % 3;
+        const tint: [number, number, number] = hue === 0 ? [0.7, 0.95, 1] : hue === 1 ? [1.05, 0.65, 1.1] : [0.65, 1, 0.8];
+        this.addExtra('crystal', x + 0.5, Math.max(0, 0), z, i * 1.7, 0.55 + (i % 4) * 0.12, tint);
+        if (i % 3 === 0) this.lights.push({ x: x + 0.5, y: 0.5, z, r: 0.22 * tint[0], g: 0.5 * tint[1], b: 0.7 * tint[2], rad: 3.4, k: 'crystal' });
+      }
+    }
+  }
+
+  private addExtra(id: string, x: number, y: number, z: number, rot: number, sc: number, c: [number, number, number]): void {
+    const m = staticModel(id);
+    if (!m) return;
+    const gl = this.gl;
+    let model = this.statics.get(id);
+    if (!model) this.statics.set(id, (model = this.up(m)));
+    const inst = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, z, rot, sc, c[0], c[1], c[2]]), gl.STATIC_DRAW);
+    this.insts.push({ model, inst, count: 1 });
   }
 
   /** Ajusta el tamaño (px CSS) y la resolución interna; recalcula cámara base. */
@@ -379,7 +428,7 @@ export class Battle3D {
     gl.uniform1f(P.u.uWin!, env.windows);
     const nl = Math.min(this.lights.length, MAX_LIGHTS);
     const lp = new Float32Array(MAX_LIGHTS * 4), lc = new Float32Array(MAX_LIGHTS * 3);
-    const k = 0.5 + Math.max(env.night, 0.5);
+    const k = 1;
     for (let i = 0; i < nl; i++) {
       const l = this.lights[i]!;
       const fl = l.k === 'fire' ? flicker(this.t, l.x * 7.1 + l.z * 3.3) : l.k === 'window' ? env.windows * 1.1 : 1;
@@ -475,7 +524,7 @@ export class Battle3D {
       this.spr.add(p.x, p.y, p.z, p.size * 2.6, 0.45, c[0], c[1], c[2]);
       this.spr.add(p.x, p.y, p.z, p.size * 1.1, 0.95, 1, 1, 1);
     }
-    for (const l of this.lights.slice(0, nl)) this.spr.add(l.x, l.y, l.z, 0.9 + l.rad * 0.12, 0.2, l.r, l.g, l.b);
+    for (const l of this.lights.slice(0, nl)) if (l.k === 'crystal') this.spr.add(l.x, l.y, l.z, 0.45 + l.rad * 0.06, 0.16, l.r * 1.4, l.g * 1.4, l.b * 1.4);
     this.spr.flush(vp, (this.canvas.height / (2 * Math.tan(FOV / 2))));
   }
 

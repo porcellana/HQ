@@ -84,7 +84,7 @@ export class Geo {
   readonly snowy: boolean;
   static readonly C: TileClass[] = ['ground', 'water', 'wall', 'mount', 'roof', 'deck'];
 
-  constructor(readonly g: Grid3D) {
+  constructor(readonly g: Grid3D, readonly battle = false) {
     this.w = g.width;
     this.h = g.height;
     this.cls = new Uint8Array(this.w * this.h);
@@ -98,7 +98,7 @@ export class Geo {
         if (s === 'snow' || s === 'snowPine' || s === 'ice') snow++;
       }
     this.snowy = snow / (this.w * this.h) > 0.12;
-    this.amp = g.kind === 'wild' || g.kind === 'world' ? 0.5 : g.kind === 'town' ? 0.14 : 0;
+    this.amp = battle ? 0 : g.kind === 'wild' || g.kind === 'world' ? 0.5 : g.kind === 'town' ? 0.14 : 0;
     this.mdepth = new Uint8Array(this.w * this.h);
     for (let y = 0; y < this.h; y++)
       for (let x = 0; x < this.w; x++) {
@@ -131,7 +131,7 @@ export class Geo {
     if (k === 'water') return this.spriteAt(x, y) === 'swampWater' ? -0.4 : WATER_H;
     if (k === 'mount') return 0.7 + 0.62 * this.mdepth[y * this.w + x]! + vnoise(x * 0.8, y * 0.8, 7) * 0.5;
     const s = this.spriteAt(x, y);
-    if (s === 'caveFloor') return (vnoise(x * 0.35, y * 0.35, this.g.seed + 9) - 0.45) * 0.34 + (vnoise(x * 0.9, y * 0.9, this.g.seed + 4) - 0.5) * 0.1;
+    if (s === 'caveFloor' && !this.battle) return (vnoise(x * 0.35, y * 0.35, this.g.seed + 9) - 0.45) * 0.34 + (vnoise(x * 0.9, y * 0.9, this.g.seed + 4) - 0.5) * 0.1;
     const flat = s === 'cobble' || s === 'woodFloor' || s === 'carpet' || s === 'stoneFloor' || s === 'dock' || s === 'bridge';
     if (this.amp === 0 || flat) return flat && this.klass(x, y) !== 'deck' ? 0 : 0.01;
     const n = vnoise(x * 0.11, y * 0.11, this.g.seed) * 0.75 + vnoise(x * 0.3, y * 0.3, this.g.seed + 5) * 0.25;
@@ -250,7 +250,7 @@ function occlusion(geo: Geo, x: number, y: number): number {
   return 0;
 }
 
-export interface BuildOpts { density: number }
+export interface BuildOpts { density: number; /** Escenario de batalla: suelo liso, sin antorchas ni braseros. */ battle?: boolean }
 
 export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = { density: 1 }): ChunkData {
   const T = new MeshBuilder(), Wm = new MeshBuilder();
@@ -309,7 +309,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
               n = [-gx / l, (2 * e) / l, -gz / l];
             }
             const bl = mix(mix(cc[0], cc[1], u), mix(cc[3], cc[2], u), v);
-            const patch = k === 'ground' && geo.amp > 0 ? 0.93 + 0.14 * vnoise(px * 0.45, pz * 0.45, geo.g.seed + 3) : 0.97 + 0.06 * hash2(x, y, 11);
+            const patch = opts.battle ? 0.95 + 0.1 * vnoise(px * 0.32, pz * 0.32, geo.g.seed + 3) : k === 'ground' && geo.amp > 0 ? 0.93 + 0.14 * vnoise(px * 0.45, pz * 0.45, geo.g.seed + 3) : 0.97 + 0.06 * hash2(x, y, 11);
             gv.push({ p: [px, ph, pz], n, c: shade(bl, patch) });
           }
         const gi = (i: number, j: number): { p: number[]; n: number[]; c: RGB } => gv[j * (SUB + 1) + i]!;
@@ -353,7 +353,16 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
         const h1 = hash2(x, y, 21), h2 = hash2(x, y, 22), h3 = hash2(x, y, 23);
         if (k === 'ground') {
           if (def.obj) placeObject(geo, def.obj, x, y, gy, h1, h2, h3, addInst, lights);
-          else {
+          else if (opts.battle) {
+            // Detalles pequeños (hierba, guijarros, flores, setas, juncos): nada que tape a los combatientes.
+            if (sp === 'grass' || sp === 'flowers') {
+              if (h1 < 0.55 * dens) addInst('tuft', x + 0.15 + hash2(x, y, 30) * 0.7, gy, y + 0.15 + hash2(x, y, 40) * 0.7, h3 * 6.28, 0.45 + h2 * 0.4, [0.9 + h3 * 0.2, 0.9 + h1 * 0.2, 0.9]);
+              if (h2 < 0.05 * dens) addInst('flowers', x + 0.5, gy, y + 0.5, h3 * 6.28, 0.8 + h1 * 0.5);
+            } else if (sp === 'mud') {
+              if (h1 < 0.1 * dens) addInst('mushroom', x + h2, gy, y + h3, h2 * 9, 0.7 + h1 * 3);
+              if (h2 < 0.05 * dens && y < 16) addInst('reed', x + h1, gy, y + h3, h1 * 9, 0.4 + h3 * 0.3);
+            } else if (h1 < 0.1 * dens && sp !== 'woodFloor' && sp !== 'dock') addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.5 + h2 * 0.7, sp === 'snow' ? [0.9, 0.95, 1] : [1, 1, 1]);
+          } else {
             if (outdoor && (sp === 'grass' || sp === 'flowers') && h1 < 0.7 * dens) {
               const n = h2 < 0.35 && dens > 0.6 ? 2 : 1;
               for (let i = 0; i < n; i++) addInst('tuft', x + 0.15 + hash2(x, y, 30 + i) * 0.7, gy, y + 0.15 + hash2(x, y, 40 + i) * 0.7, h3 * 6.28, 0.8 + h2 * 0.6, [0.9 + h3 * 0.2, 0.9 + h1 * 0.2, 0.9]);
@@ -385,12 +394,12 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
             if (sp === 'mud' && h2 < 0.06 * dens) addInst('mushroom', x + h1, gy, y + h3, h2 * 9, 0.8 + h1 * 0.5);
           }
         } else if (k === 'water' && hv.every((h) => h < WATER_Y - 0.1) && h1 < 0.08 * dens) addInst('lily', x + 0.5, WATER_Y + 0.01, y + 0.5, h2 * 6, 0.8 + h3 * 0.5);
-        if (k === 'ground' && geo.g.kind !== 'town' && rockTouch(geo, x, y)) rockSkin(geo, x, y, T, inst, lights);
+        if (k === 'ground' && geo.g.kind !== 'town' && rockTouch(geo, x, y)) rockSkin(geo, x, y, T, inst, lights, opts.battle);
         continue;
       }
 
       if (geo.isRock(x, y)) {
-        rockSkin(geo, x, y, T, inst, lights);
+        rockSkin(geo, x, y, T, inst, lights, opts.battle);
         continue;
       }
       // --- bloques: muros y tejados
@@ -512,7 +521,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
       }
       if (sp === 'stoneWall' || sp === 'cryptWall' || sp === 'caveWall') {
         // Antorchas en muros que dan a suelo (mazmorras y cuevas).
-        if (hash2(x, y, 12) < 0.07 && geo.g.kind !== 'town') {
+        if (hash2(x, y, 12) < 0.07 && geo.g.kind !== 'town' && !opts.battle) {
           for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
             if (geo.klass(x + dx!, y + dz!) === 'ground') {
               const ty = tops[0] - 0.7;
@@ -539,7 +548,7 @@ function rockTouch(geo: Geo, x: number, y: number): boolean {
  * de ruido determinista por semilla; redondea el pie de la pared, la corona y deja la roca
  * maciza sin dibujar. Añade estalactitas, cristales y antorchas sobre ella.
  */
-function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<string, number[]>, lights: Light[]): void {
+function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<string, number[]>, lights: Light[], battle = false): void {
   const self = geo.isRock(x, y);
   if (self) {
     let open = false;
@@ -598,7 +607,7 @@ function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<stri
     // Estalactitas colgando de la corona de la pared.
     if (hv < 0.3) add('stalac', px + dx * 0.04 + (hash2(x, y, 82) - 0.5) * 0.5 * (dz !== 0 ? 1 : 0), H(px, pz) - 0.02, pz + dz * 0.04 + (hash2(x, y, 83) - 0.5) * 0.5 * (dx !== 0 ? 1 : 0), hv * 20, 0.7 + hash2(x, y, 84) * 0.8);
     // Cristales brotando de la roca.
-    if (geo.rough > 0.8 && hash2(x + dx, y + dz, 85) < 0.045) {
+    if (geo.rough > 0.8 && hash2(x + dx, y + dz, 85) < (battle ? 0.012 : 0.045)) {
       const hue = hash2(x, y, 86);
       const tint: RGB = hue < 0.6 ? [1, 1, 1] : hue < 0.85 ? [1.05, 0.55, 1.1] : [0.6, 1.05, 0.75];
       const ph = H(px - dx * 0.2, pz - dz * 0.2);
@@ -606,7 +615,7 @@ function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<stri
       lights.push({ x: px, y: ph + 0.4, z: pz, r: 0.3 * tint[0], g: 0.8 * tint[1], b: tint[2], rad: 3.6, k: 'crystal' });
     }
     // Antorchas clavadas en la pared.
-    if (hash2(x, y, 12) < 0.08 && geo.g.kind !== 'town') {
+    if (hash2(x, y, 12) < 0.08 && geo.g.kind !== 'town' && !battle) {
       const ty = H(px - dx * 0.1, pz - dz * 0.1) - 0.55;
       add('torch', px - dx * 0.08, ty, pz - dz * 0.08, Math.atan2(dx, dz), 1);
       lights.push({ x: px + dx * 0.25, y: ty + 0.7, z: pz + dz * 0.25, r: 1, g: 0.62, b: 0.25, rad: 6.2, k: 'fire' });

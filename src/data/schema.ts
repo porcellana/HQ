@@ -986,6 +986,30 @@ export interface PetLook {
   dark: string;
   accent: string;
   eye?: string;
+  /** Rasgos de la forma 3D (cuernos, alas, armadura...). Se deducen de la especie si no se indican. */
+  traits?: PetTraits;
+}
+
+/** Rasgos visuales de una especie: hacen que cada etapa y rama evolutiva tenga silueta propia. */
+export interface PetTraits {
+  /** Elemento de la especie (decide colores de llamas, hielo, rayos...). */
+  element: PetType;
+  /** Tamaño relativo del modelo (la cría es pequeña, la forma final imponente). */
+  size: number;
+  /** Proporciones: cría redondeada de cabeza grande, normal, esbelta o robusta. */
+  build: 'cria' | 'normal' | 'esbelto' | 'robusto';
+  horns: 'none' | 'nubs' | 'curved' | 'antlers' | 'unicorn' | 'crown';
+  /** Adorno del lomo (según el elemento). */
+  back: 'none' | 'spikes' | 'fins' | 'plates' | 'leaves' | 'crystals' | 'flames' | 'bolts';
+  /** Punta de la cola. */
+  tail: 'none' | 'flame' | 'leaf' | 'club' | 'crystal' | 'bolt' | 'fluke' | 'wisp' | 'glow';
+  wings: 'none' | 'small' | 'large';
+  armor: boolean;
+  aura: 'none' | 'orbs' | 'halo' | 'embers' | 'wisps';
+  /** Variante rara: destellos. */
+  shiny?: boolean;
+  /** Semilla para variar detalles. */
+  seed: number;
 }
 
 export interface PetSpeciesDef {

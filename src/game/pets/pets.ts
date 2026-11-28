@@ -121,7 +121,7 @@ export function shinyColor(hex: string): string {
 /** Aspecto de una especie, con la variante rara si procede. */
 export function lookOf(sp: PetSpeciesDef, shiny?: boolean): PetSpeciesDef['look'] {
   if (!shiny) return sp.look;
-  return { ...sp.look, main: shinyColor(sp.look.main), dark: shinyColor(sp.look.dark), accent: shinyColor(sp.look.accent) };
+  return { ...sp.look, main: shinyColor(sp.look.main), dark: shinyColor(sp.look.dark), accent: shinyColor(sp.look.accent), ...(sp.look.traits ? { traits: { ...sp.look.traits, shiny: true } } : {}) };
 }
 
 /** Nivel justo antes de la primera evolución por nivel (o null si no evoluciona). */
