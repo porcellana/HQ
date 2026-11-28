@@ -4,7 +4,7 @@ import { h } from './dom';
 const SECTIONS: Array<[string, string[]]> = [
   ['🕹️ Moverse', [
     'Toca una casilla del mapa y tu personaje camina hasta allí.',
-    'Toca el minimapa (arriba a la derecha) para ir directo a ese punto.',
+    'Toca el minimapa (arriba a la derecha, redondo, con tu zona dibujada como un mapa) para abrir el mapa grande: pellizca o arrastra para moverte, toca un punto para ir allí. Abajo, los filtros muestran u ocultan gente, tiendas, cofres, minerales, misiones, salidas, peligro y mascotas; la línea de puntos verde es el camino a tu misión. En Ajustes, el minimapa puede girar con la cámara.',
     'La brújula verde del borde te lleva a tu objetivo (se puede desactivar en Ajustes → Guía de misión). Las salidas se ven brillar en dorado y en el minimapa.',
     'Barra de abajo (una línea): ⏳ Esperar, ✨ Habilidad (se despliega con tus habilidades y la poción), 🎒 Mochila, 📜 Ficha, 📖 Misiones y ⚙ Ajustes. En Ajustes también están Guardar partida, esta ayuda y Guardar y salir.',
     'Opcional: joystick virtual en Ajustes (sigue a la cámara).',
@@ -17,7 +17,8 @@ const SECTIONS: Array<[string, string[]]> = [
     'Al viajar por zonas salvajes pueden pasar cosas: una bolsa olvidada, un manantial, un frasco… o un suceso con elecciones y tiradas (viajero herido, mercader ambulante, emboscada, tesoro oculto, tormenta, santuario). Las recompensas y las dificultades dependen del nivel de la zona.',
     'Las casas de aldeas, pueblos y ciudades se pueden entrar por la puerta: dentro están las tiendas, la posada, la herrería, el templo y los vecinos, con cofres y muebles. El techo se desvanece al entrar y la luz es cálida.',
     'Misiones de escolta: tu protegido te sigue (con su barra de vida), sale en las batallas y los enemigos pueden atacarle. Si cae, la misión falla; si llega a su destino, cobras con su alcalde.',
-    'El mundo es enorme: al cruzar los bordes de la aldea, el bosque, el paso o el puerto se generan zonas nuevas (praderas, bosques, montañas, nieve, desierto, pantano, costa) con aldeas, pueblos, ciudades, campamentos, ruinas, cuevas y mazmorras. Cada zona nace a tu nivel ±1 y se queda así. En el mapa grande, 🌍 muestra el mundo descubierto.',
+    'El mundo es enorme: al cruzar los bordes de la aldea, el bosque, el paso o el puerto se generan zonas nuevas (praderas, bosques, montañas, nieve, desierto, pantano, costa) con aldeas, pueblos, ciudades, campamentos, ruinas, cuevas y mazmorras. Cada zona nace a tu nivel ±1 y se queda así. El botón «Mundo» del mapa grande abre el atlas: toca un lugar para ver su ficha.',
+    'Viaje rápido: en la ficha de un lugar ya visitado pulsa «Viajar» (cuesta 1 h y 2 monedas por tramo; gratis entre aldeas, pueblos y ciudades). Solo por caminos que ya conoces, nunca en combate ni dentro de cuevas o mazmorras. Tu compañero, mascota y protegido te acompañan.',
     'Al entrar en una zona, el rótulo muestra qué hay: 🛒 tienda, 💬 gente, ❗ misión, ⚔ peligro, ⛏ minerales (es un aviso discreto de la interfaz).',
     'Zoom del mapa: pellizca con dos dedos, o usa los botones + y − bajo el minimapa (⟲ vuelve al normal). En PC: rueda del ratón o teclas + − 0.',
   ]],

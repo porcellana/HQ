@@ -166,7 +166,7 @@ export class Hud {
     this.tracker = new QuestTracker(actions.onOpenQuest, () => void 0);
     this.leftCol = h('div', { class: 'hud-left' }, []);
     this.root = h('div', { class: 'hud passthrough' }, [
-      h('div', { class: 'hud-top' }, [panel, h('div', { class: 'mini-frame' }, [this.minimap.el, h('span', { class: 'mini-n', text: 'N' })])]),
+      h('div', { class: 'hud-top' }, [panel, h('div', { class: 'mini-frame' }, [this.minimap.el])]),
       this.leftCol,
       this.banner,
       this.log,
@@ -185,7 +185,13 @@ export class Hud {
     /* (reservado) */
   }
 
+  /** Giro de la cámara para orientar el minimapa. */
+  setCamYaw(y: number): void {
+    this.minimap.yaw = y;
+  }
+
   applySettings(s: Settings): void {
+    this.minimap.rotate = s.minimapRot;
     this.joystick.el.style.display = s.joystick ? '' : 'none';
     this.joystick.setSide(s.hand);
     this.actionBar.classList.toggle('izquierda', s.hand === 'izquierda');
@@ -279,7 +285,7 @@ export class Hud {
         if (a) this.ctxBtn.replaceChildren(h('span', { class: 'ico', text: a.icon }), h('span', { text: a.label }));
       }
     }
-    this.minimap.draw(game.zone, game.view.rx, game.view.ry, dt, game.fogActive ? { ver: game.fogVersion, is: (x, y) => game.isExplored(x, y) } : null);
+    this.minimap.draw(game, dt);
     this.skillBar.update(game);
     this.tracker.update(game);
     this.actionBar.style.display = game.battle || game.pendingBattle ? 'none' : '';

@@ -49,6 +49,8 @@ export interface Settings {
   bloom: boolean;
   /** Contador de fps y estadísticas de dibujo (oculto por defecto, v0.13). */
   showFps: boolean;
+  /** Minimapa orientado con la cámara (v0.17). */
+  minimapRot: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fog: true,
   bloom: true,
   showFps: false,
+  minimapRot: false,
 };
 
 const KEY = 'ecos.settings';

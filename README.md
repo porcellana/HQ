@@ -1005,3 +1005,14 @@ Decisiones (sin preguntar al usuario):
 - **Retratos**: encuadre por tamaño real del modelo (`studio.extent`), así alas o astas no se recortan.
 - Dev: `__dev.gallery(ids, shiny)` muestra una rejilla de retratos de especies.
 
+
+## v0.18.0 — Mapas de pergamino y viaje rápido
+
+Decisiones (sin preguntar al usuario):
+- **Render de mapas en canvas 2D** (no WebGL aparte): `ZoneCarto` pinta una vez por zona un lienzo de 12-24 px/casilla (según tamaño) con estilo de cartografía; el mapa grande y el minimapa lo reutilizan (`drawImage` de una ventana). La niebla es una capa aparte que solo se repinta al cambiar `Game.fogVersion`. Cero coste por frame salvo copiar y dibujar insignias.
+- **Capas** (`MAP_LAYERS`): gente, tiendas, cofres, minerales, misiones, salidas, peligro, mascotas; el filtro se guarda en `localStorage` (`ecos.maplayers`). Una tienda se detecta por la acción `shop` del diálogo del PNJ. Los enemigos solo se muestran si están a la vista o alerta (no se regalan).
+- **Viaje rápido**: solo entre zonas *exteriores visitadas* unidas por una cadena de zonas visitadas contiguas (`fastTravelRoute`, BFS). Coste por tramo: `TURNS_PER_STEP=25` turnos (1 h) y `GOLD_PER_STEP=2`; entre asentamientos (`waypoint`) gratis y mitad de tiempo. Subzonas y casas cuentan como su zona exterior (la cueva/mazmorra se alcanza por su entrada). No hay cambio de formato de guardado (se usa `visitedZones`).
+- Núcleo fijo: las zonas fijas contiguas de la rejilla (bosque, aldea, paso, puerto) se enlazan en `neighborsOf` porque `plannedNeighbors` solo conoce las generadas.
+- Minimapa: radio 11 casillas; opcional `minimapRot` (gira con la cámara con `rotate(yaw)`).
+- Archivos: `src/gfx/{carto,atlas,mapIcons,mapFrame}.ts`, `src/ui/{zoneMap,worldMap,mapView,minimap}.ts`, `src/game/world/fastTravel.ts`. `gfx/mapImage.ts` queda sin uso.
+- Pendiente: puntos de viaje con santuarios propios dentro de las aldeas (hoy son las propias poblaciones), mostrar la hora de llegada en la ficha, viaje desde la ficha de un lugar con cueva a la entrada exacta de la cueva.

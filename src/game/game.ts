@@ -39,8 +39,9 @@ import * as Shop from './economy/shop';
 import { encounterXpBonus } from './economy/curve';
 import type { EquipSlot } from '@/data/schema';
 import { buildZone, type Zone, type ZoneExit } from './world/zone';
-import { activateGenWorld, assignQuests, createEscortQuest, emptyGen, ensureZone, genZoneDef } from './world/procgen';
+import { activateGenWorld, assignQuests, createEscortQuest, emptyGen, ensureZone, genZoneDef, activeSeed } from './world/procgen';
 import { computeVisible, decodeExplored, encodeExplored, fogApplies, visionRadius } from './fog';
+import { baseZoneId, checkFastTravel, type TravelCheck } from './world/fastTravel';
 import { nightAmount } from '@/gfx/viewconst';
 import { dungeonZoneDef, emptyWorld, featureKey, parseDungeonZone, progressOf } from './world/dungeons';
 
@@ -914,6 +915,34 @@ export class Game {
     }
     if (this.inCombat) this.msg('Escapas de tus perseguidores.', 'good');
     this.enterZone(def.id, exit.arrive);
+  }
+
+  /** ¿Se puede viajar rápido a `to` (zona visitada)? Ruta, coste y motivo si no. */
+  fastTravelCheck(to: string): TravelCheck {
+    return checkFastTravel({
+      seed: activeSeed(), visited: this.state.visitedZones, here: this.zone.id, kind: this.zone.def.kind,
+      inBattle: !!this.battle || !!this.pendingBattle, inCombat: this.inCombat, dead: this.isDead, gold: this.state.player.gold, to,
+    });
+  }
+
+  /**
+   * VIAJE RÁPIDO (v0.17): a una zona ya visitada. Cuesta oro y tiempo según la ruta (gratis entre aldeas,
+   * pueblos y ciudades); llegas al punto seguro de la zona con compañero, mascota y escolta.
+   */
+  fastTravel(to: string): TravelCheck {
+    const chk = this.fastTravelCheck(to);
+    if (!chk.ok || !chk.cost) {
+      if (chk.reason) this.msg(chk.reason, 'warn');
+      return chk;
+    }
+    const dest = baseZoneId(to);
+    const def = ensureZone(dest, this.state.player.level) ?? getZoneDef(dest);
+    if (!def) return { ok: false, reason: 'Ese camino está bloqueado por ahora.' };
+    this.state.player.gold -= chk.cost.gold;
+    this.state.turn += chk.cost.turns;
+    this.enterZone(def.id, null);
+    this.msg(`Viaje rápido a ${def.name}${chk.cost.gold ? ` (−${chk.cost.gold} 🪙)` : ''}.`, 'info');
+    return chk;
   }
 
   enterZone(zoneId: string, arrive: string | null): void {

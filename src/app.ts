@@ -26,7 +26,6 @@ import { Renderer3D } from '@/gfx/world3d/renderer3d';
 import type { DiceEvent } from '@/game/game';
 import { BattleScene } from '@/ui/battleScene';
 import { heroColors, DEFAULT_HERO_COLORS, type HumanoidColors } from '@/gfx/look';
-import { zoneImage } from '@/gfx/mapImage';
 import { creationScreen } from '@/ui/creation';
 import { characterSheet } from '@/ui/sheet';
 import { inventoryScreen } from '@/ui/inventory';
@@ -35,6 +34,7 @@ import { npcDialog } from '@/ui/npcDialog';
 import { shopScreen } from '@/ui/shop';
 import { journalScreen } from '@/ui/journal';
 import { zoneMapScreen } from '@/ui/zoneMap';
+import { worldMapScreen } from '@/ui/worldMap';
 import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen } from '@/ui/pets';
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
@@ -595,9 +595,27 @@ export class App {
     if (!game || this.pauseClose || this.screen) return;
     game.heldDir = null;
     this.setScreen(
-      zoneMapScreen(game, zoneImage(game.zone), this.colors, () => this.setScreen(null), (x, y) => {
+      zoneMapScreen(game, () => this.setScreen(null), (x, y) => {
         this.setScreen(null);
         game.tapTile(x, y);
+      }, () => this.showWorldMap()),
+    );
+  }
+
+  /** Mapa del mundo con ficha de lugar y viaje rápido a zonas visitadas. */
+  private showWorldMap(): void {
+    const game = this.game;
+    if (!game || this.pauseClose) return;
+    game.heldDir = null;
+    this.setScreen(
+      worldMapScreen(game, {
+        onClose: () => this.setScreen(null),
+        onZone: () => { this.setScreen(null); this.showZoneMap(); },
+        onTravel: (id) => {
+          this.setScreen(null);
+          const res = game.fastTravel(id);
+          if (res.ok) { this.zoneFade('rgba(14,10,6,1)'); void this.autosave('viaje'); }
+        },
       }),
     );
   }
@@ -717,6 +735,7 @@ export class App {
     if (this.scene) return;
     this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide });
     if (this.settings.showFps) this.showFps();
+    this.hud?.setCamYaw(this.r3d?.cameraYaw ?? 0);
     this.hud?.update(game, dt);
     this.hud?.zoom.update(this.renderer.zoomStep, this.renderer.zoomLimits, this.renderer.cameraTouched);
   }
