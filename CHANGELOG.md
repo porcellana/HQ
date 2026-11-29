@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.25.1 · 2026-11-29 — Pantalla de Mascotas rediseñada
+
+- Corregido el desbordamiento horizontal de la hoja de Mascotas (texto cortado, segmentado fuera de pantalla, línea sobrante) en todas las pestañas.
+- Nuevo diseño «Pergamino y cristal»: pestañas con iconos, tarjetas de equipo con retrato 3D grande en marco por elemento/rareza (brillo shiny), barras PV/XP numeradas, vínculo en corazones, acciones claras con iconos, hueco vacío punteado, segmentado «Ninguna/Una/Todas» a ancho completo, ficha con mote editable, estadísticas en rejilla, movimientos como tarjetas, granja en rejilla con mensaje de Tobías. Animación de entrada suave.
+- Lógica pura `game/pets/cardView.ts`; tests `v0251`. Sin cambio de guardado.
+
 ## v0.25.0 · 2026-11-29 — Evolucionar es un momento especial
 
 - **Ceremonia 3D** (`ui/evoScene.ts`, `gfx/world3d/evo3d.ts`, escena propia saltable con un toque): el mundo se atenúa y la mascota se eleva; capullo de hélices de luz y anillos de runas del color de su elemento, partículas por elemento (ascienden, remolino, deriva, chispas); su silueta se vuelve luz, crece y gira cada vez más rápido, y en el pico del destello cambia la malla a la forma nueva; destello radial, pose de presentación y ficha compacta «antes → después» (PV/Ataque/Defensa/Velocidad/Magia con flechas verdes, cambio de tipo, movimientos y pasiva nuevos, +PV curados, +vínculo). Variaciones por elemento, rama y rareza (épicas y ✦ especiales: más larga, más anillos, jingle más épico). Sonidos `evo_*` (inicio, crescendo, destello, fanfarria, épico). Ajuste **Animación de evolución** (Completa por defecto / Corta / Sin; en calidad Baja la completa pasa a corta).
