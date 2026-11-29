@@ -46,3 +46,23 @@
 .qj-steps i.ok{background:#58c46a}.qj-steps i.now{background:#ffd870}
 /* Con más habilidades (hasta 11), el desplegable se desplaza en vez de salirse de la pantalla */
 .skill-bar{max-height:52vh;overflow-y:auto;overscroll-behavior:contain}
+.hud-pet .pet-line.ko { opacity: .55; }
+
+/* v0.19: equipo de mascotas, heridas, granja */
+.pet-team .pet-slot { display: flex; flex-direction: column; gap: 6px; padding: 6px; margin: 6px 0; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,0.03); }
+.pet-slot.sel { border-color: var(--gold-l); box-shadow: 0 0 10px rgba(255,226,154,0.25); }
+.pet-slot.ko { opacity: .8; border-color: #a04a4a; }
+.pet-slot.empty { align-items: center; padding: 12px; border-style: dashed; }
+.pet-slot-main { display: flex; gap: 10px; align-items: center; text-align: left; background: none; border: 0; padding: 0; color: inherit; width: 100%; }
+.pet-slot-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.pet-slot-info b { color: var(--gold-l); }
+.pet-slot-btns { display: flex; gap: 6px; }
+.pet-slot-btns button { flex: 1; padding: 6px 4px; }
+.pet-slot-btns button:first-child, .pet-slot-btns button:nth-child(2) { flex: 0 0 44px; }
+.pet-ko-tag { color: #ff8a80; font-weight: 700; }
+.pet-hpbar.ko { opacity: .5; }
+.pet-cure { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.pet-cure button { flex: 1; }
+.pet-onmap { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.pet-onmap .seg { display: flex; gap: 4px; }
+.pet-farm .pet-card { border-bottom: 1px solid var(--line); }

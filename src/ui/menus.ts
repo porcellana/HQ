@@ -113,6 +113,11 @@ export function settingsScreen(
         { value: 'normal', label: 'Normal' },
         { value: 'rapida', label: 'Rápida' },
       ]),
+      row('Mascotas que me siguen en el mapa', 'petsOnMap', [
+        { value: 'ninguna', label: 'Ninguna' },
+        { value: 'una', label: '1' },
+        { value: 'todas', label: 'Todas' },
+      ]),
       row('Tamaño de interfaz', 'uiScale', [
         { value: 'normal', label: 'Normal' },
         { value: 'grande', label: 'Grande' },

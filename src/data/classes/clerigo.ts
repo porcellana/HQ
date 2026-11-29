@@ -62,6 +62,11 @@ export default {
       effects: [{ type: 'buff', stat: 'ca', amount: 3, turns: 5 }],
     },
     {
+      id: 'plegaria_vida', name: 'Plegaria de vida', icon: '🕊️', unlockLevel: 7, cost: 6, cooldown: 6,
+      target: 'self', range: 0, description: 'Curas 2d6 + SAB a un aliado. Fuera de combate levanta a una mascota herida con la mitad de su vida.',
+      effects: [{ type: 'heal', dice: '2d6', stat: 'SAB', revive: 0.5 }],
+    },
+    {
       id: 'purificar', name: 'Purificar', icon: '💧', unlockLevel: 12, cost: 4, cooldown: 5,
       target: 'self', range: 0, description: 'Elimina estados y cura 3d8.',
       effects: [{ type: 'cleanse' }, { type: 'heal', dice: '3d8', stat: 'SAB' }],

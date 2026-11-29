@@ -136,13 +136,13 @@ describe('vínculo (captura)', () => {
       const rune = g.state.player.inventory.find((x) => x.id === 'runa_vinculo')!;
       expect(b.useItem(rune.uid, `e${e!.uid}`).ok).toBe(true);
       if (b.ended) g.finishBattle();
-      caught = g.state.pets.active?.species === 'guijarrin';
+      caught = g.state.pets.team[0]?.species === 'guijarrin';
       g.battle = null;
       g.enemies = [];
     }
     expect(caught).toBe(true);
     expect(g.state.pets.caught).toContain('guijarrin');
-    expect(g.pet).not.toBeNull();
+    expect(g.mapPets.length).toBeGreaterThan(0);
   });
 
   it('la ficha de criatura salvaje usa sus estadísticas', () => {
@@ -183,12 +183,13 @@ describe('establo', () => {
 
   it('dejar y recoger mascotas; el establo tiene capacidad', () => {
     const pets = Pets.emptyPets();
-    expect(Pets.addPet(pets, Pets.createPet('gotin'), 0)).toBe('activa');
-    expect(Pets.addPet(pets, Pets.createPet('brotin'), 0)).toBe('establo');
-    expect(Pets.depositActive(pets, 0)).toBeNull();
-    expect(pets.active).toBeNull();
-    expect(Pets.withdraw(pets, pets.stable[0]!.uid)).toBeNull();
-    expect(pets.active).not.toBeNull();
+    expect(Pets.addPet(pets, Pets.createPet('gotin'), 0)).toBe('equipo');
+    expect(Pets.addPet(pets, Pets.createPet('brotin'), 0)).toBe('equipo');
+    expect(Pets.depositPet(pets, pets.team[0]!.uid, 0)).toBeNull();
+    expect(pets.team).toHaveLength(1);
+    expect(Pets.withdrawPet(pets, pets.stable[0]!.uid)).toBeNull();
+    expect(pets.team).toHaveLength(2);
+    pets.team.push(Pets.createPet('gotin'));
     while (pets.stable.length < Pets.STABLE_CAPACITY) pets.stable.push(Pets.createPet('guijarrin'));
     expect(Pets.addPet(pets, Pets.createPet('umbrin'), 0)).toBe('lleno');
   });
@@ -210,7 +211,7 @@ describe('mascota en batalla', () => {
       e.maxHp = 200;
       g.state.player.hp = g.state.player.maxHp = 999;
       const b = g.beginBattle([e]);
-      expect(b.get('pet')).toBeDefined();
+      expect(b.petCombatants().length).toBe(1);
       for (let i = 0; i < 60 && !b.ended; i++) {
         b.step();
         if (b.awaiting) b.defend();
@@ -241,8 +242,8 @@ describe('mascota en batalla', () => {
     g.setPetOrder(move);
     const e = g.spawnEnemy('goblin', g.playerPos.x + 2, g.playerPos.y + 2)!;
     const b = g.beginBattle([e]);
-    expect(b.petOrder).toBe(move);
-    expect(g.petOrder).toBeNull();
+    expect(b.petOrders[g.petInstance!.uid]).toBe(move);
+    expect(g.petOrders).toEqual({});
   });
 });
 
@@ -251,7 +252,7 @@ describe('guardado v8', () => {
     const s = testState() as unknown as Record<string, unknown>;
     delete s['pets'];
     const m = migrate(s, 7, CURRENT_SAVE_VERSION) as Record<string, unknown>;
-    expect(m['pets']).toEqual({ active: null, stable: [], starterChosen: false, seen: [], caught: [] });
+    expect(m['pets']).toEqual({ team: [], stable: [], starterChosen: false, seen: [], caught: [] });
     expect(CURRENT_SAVE_VERSION).toBeGreaterThanOrEqual(8);
   });
 });

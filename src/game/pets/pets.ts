@@ -7,10 +7,13 @@
  *    establo con el paso del tiempo real.
  */
 import { FAMILY_TYPE, PET_MOVES, PET_NATURES, PET_SPECIES, PET_TYPE_MAP } from '@/data/registry';
+import { PET_FARM_MAX, PET_TEAM_MAX } from '@/data/config/pet_team';
 import type { EnemyFamily, PetEvolution, PetMoveDef, PetNatureDef, PetSpeciesDef, PetStats, PetType } from '@/data/schema';
 
 export const MAX_MOVES = 4;
-export const STABLE_CAPACITY = 8;
+export { PET_TEAM_MAX };
+/** Capacidad de la granja (establo). */
+export const STABLE_CAPACITY = PET_FARM_MAX;
 /** Nivel máximo de una mascota. */
 export const PET_MAX_LEVEL = 30;
 
@@ -45,7 +48,9 @@ export interface PetInstance {
 }
 
 export interface PetsState {
-  active: PetInstance | null;
+  /** Equipo (hasta PET_TEAM_MAX, en orden): luchan juntas; la primera te sigue por defecto en el mapa. */
+  team: PetInstance[];
+  /** Granja del establo de Tobías: el resto, entrenando. */
   stable: PetInstance[];
   /** Ya se eligió la mascota inicial en el establo. */
   starterChosen: boolean;
@@ -55,7 +60,7 @@ export interface PetsState {
 }
 
 export function emptyPets(): PetsState {
-  return { active: null, stable: [], starterChosen: false, seen: [], caught: [] };
+  return { team: [], stable: [], starterChosen: false, seen: [], caught: [] };
 }
 
 export function getSpecies(id: string): PetSpeciesDef {
@@ -353,43 +358,136 @@ export function trainStable(pets: PetsState, now: number, playerLevel: number): 
   return out;
 }
 
-/** Deja la mascota activa en el establo. Devuelve un error o null. */
-export function depositActive(pets: PetsState, now: number): string | null {
-  const p = pets.active;
-  if (!p) return 'No llevas ninguna mascota.';
-  if (pets.stable.length >= STABLE_CAPACITY) return 'El establo está lleno.';
-  p.restSince = now;
-  pets.stable.push(p);
-  pets.active = null;
+/** Primera del equipo (la que se muestra en el HUD y recibe las órdenes por defecto). */
+export function leadPet(pets: PetsState): PetInstance | null {
+  return pets.team[0] ?? null;
+}
+
+/** Debilitada: no combate hasta curarla (nunca muere para siempre). */
+export function isKO(p: PetInstance): boolean {
+  return p.down || p.hp <= 0;
+}
+
+/** Miembros del equipo en condiciones de combatir (PV > 0, no debilitadas). */
+export function fighters(pets: PetsState): PetInstance[] {
+  return pets.team.filter((p) => !isKO(p));
+}
+
+export function findPet(pets: PetsState, uid: string): PetInstance | null {
+  return pets.team.find((p) => p.uid === uid) ?? pets.stable.find((p) => p.uid === uid) ?? null;
+}
+
+/** Marca KO si llegó a 0 PV. */
+export function settleKO(p: PetInstance): void {
+  if (p.hp <= 0) {
+    p.hp = 0;
+    p.down = true;
+  }
+}
+
+/** Cura PV (no revive). Devuelve lo recuperado. */
+export function healPetHp(p: PetInstance, amount: number): number {
+  if (isKO(p)) return 0;
+  const max = petStats(p).hp;
+  const before = p.hp;
+  p.hp = Math.min(max, p.hp + Math.max(0, Math.floor(amount)));
+  return p.hp - before;
+}
+
+/** Revive una mascota debilitada con una fracción de su vida máxima. */
+export function revivePet(p: PetInstance, frac: number): boolean {
+  if (!isKO(p)) return false;
+  p.down = false;
+  p.hp = Math.max(1, Math.round(petStats(p).hp * Math.max(0.05, Math.min(1, frac))));
+  return true;
+}
+
+/** Cura por completo (posada, cuidador): también revive. */
+export function fullHeal(p: PetInstance): void {
+  p.down = false;
+  p.hp = petStats(p).hp;
+}
+
+/** Regeneración lenta al caminar: 1 PV cada `every` pasos; la KO no se recupera sola. */
+export function walkRegen(p: PetInstance, turn: number, every = 4): boolean {
+  if (isKO(p) || turn % every !== 0) return false;
+  return healPetHp(p, 1) > 0;
+}
+
+/**
+ * Reparto de la XP de un combate: las que combatieron reciben la XP completa
+ * (calculada con su nivel por la batalla); las del equipo que se quedaron fuera
+ * (debilitadas antes o durante) reciben la mitad.
+ */
+export function splitPetXp(pets: PetsState, fought: Record<string, number>, benchBase: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const p of pets.team) {
+    if (p.uid in fought) out[p.uid] = Math.max(0, Math.round(fought[p.uid]!));
+    else out[p.uid] = Math.max(0, Math.round(benchBase * 0.5));
+  }
+  return out;
+}
+
+/** Deja una mascota del equipo en la granja. */
+export function depositPet(pets: PetsState, uid: string, now: number): string | null {
+  const i = pets.team.findIndex((x) => x.uid === uid);
+  if (i < 0) return 'Esa mascota no está en tu equipo.';
+  if (pets.stable.length >= STABLE_CAPACITY) return 'La granja está llena.';
+  const [p] = pets.team.splice(i, 1);
+  p!.restSince = now;
+  pets.stable.push(p!);
   return null;
 }
 
-/** Saca una mascota del establo (la activa, si la hay, ocupa su sitio). */
-export function withdraw(pets: PetsState, uid: string): string | null {
+/**
+ * Trae una mascota de la granja al equipo. Si el equipo está lleno hay que
+ * indicar `swapUid` (la del equipo que ocupa su sitio y va a la granja).
+ */
+export function withdrawPet(pets: PetsState, uid: string, swapUid?: string, now = Date.now()): string | null {
   const i = pets.stable.findIndex((x) => x.uid === uid);
-  if (i < 0) return 'Esa mascota no está en el establo.';
+  if (i < 0) return 'Esa mascota no está en la granja.';
+  if (pets.team.length >= PET_TEAM_MAX) {
+    if (!swapUid) return `Tu equipo está completo (${PET_TEAM_MAX}). Elige a quién cambiar.`;
+    const j = pets.team.findIndex((x) => x.uid === swapUid);
+    if (j < 0) return 'Esa mascota no está en tu equipo.';
+    const [p] = pets.stable.splice(i, 1);
+    delete p!.restSince;
+    const out = pets.team[j]!;
+    out.restSince = now;
+    pets.team[j] = p!;
+    pets.stable.push(out);
+    return null;
+  }
   const [p] = pets.stable.splice(i, 1);
   delete p!.restSince;
-  if (pets.active) {
-    pets.active.restSince = Date.now();
-    pets.stable.push(pets.active);
-  }
-  pets.active = p!;
+  pets.team.push(p!);
   return null;
 }
 
-/** Añade una mascota nueva: va contigo si no llevas ninguna, si no al establo. */
-export function addPet(pets: PetsState, p: PetInstance, now: number): 'activa' | 'establo' | 'lleno' {
+/** Mueve una mascota dentro del equipo (-1 antes, +1 después). */
+export function moveInTeam(pets: PetsState, uid: string, dir: -1 | 1): boolean {
+  const i = pets.team.findIndex((x) => x.uid === uid);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= pets.team.length) return false;
+  [pets.team[i], pets.team[j]] = [pets.team[j]!, pets.team[i]!];
+  return true;
+}
+
+/**
+ * Añade una mascota nueva: al equipo si hay hueco; si no, a la granja
+ * (excedente automático). 'lleno' sólo si la granja también está llena.
+ */
+export function addPet(pets: PetsState, p: PetInstance, now: number): 'equipo' | 'granja' | 'lleno' {
   if (!pets.caught.includes(p.species)) pets.caught.push(p.species);
   markSeen(pets, p.species);
-  if (!pets.active) {
-    pets.active = p;
-    return 'activa';
+  if (pets.team.length < PET_TEAM_MAX) {
+    pets.team.push(p);
+    return 'equipo';
   }
   if (pets.stable.length >= STABLE_CAPACITY) return 'lleno';
   p.restSince = now;
   pets.stable.push(p);
-  return 'establo';
+  return 'granja';
 }
 
 export function markSeen(pets: PetsState, species: string): void {

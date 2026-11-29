@@ -24,6 +24,7 @@ import { abilityModifier, roll, rollD20 } from './rules/dice';
 import { levelForXp } from './rules/progression';
 import { emptyParty, emptyRecord, recalcPlayer, type GameState } from './state';
 import * as Pets from './pets/pets';
+import { PET_CARE_PRICE } from '@/data/config/pet_team';
 import { greet, questMoodFor, type Greeting } from './dialog/greeting';
 import { SHINY_CHANCE, pickWildSpecies, wildEnemyDef, wildLevel, wildSpeciesIn } from './pets/wild';
 import { SKILLS, skillBonus } from './rules/skills';
@@ -88,8 +89,10 @@ export interface Ally {
   trail?: Point[];
 }
 
-/** Mascota en el mapa (sus datos se guardan en state.pets.active). */
+/** Mascota en el mapa (sus datos se guardan en state.pets.team). */
 export interface PetUnit {
+  /** uid de la mascota del equipo a la que representa. */
+  uid?: string;
   x: number;
   y: number;
   rx: number;
@@ -238,8 +241,10 @@ export class Game {
   ground: GroundLoot[] = [];
   /** Compañero que te acompaña en esta zona (null si no hay). */
   ally: Ally | null = null;
-  /** Mascota activa en el mapa. */
-  pet: PetUnit | null = null;
+  /** Mascotas del equipo que se ven en el mapa (según el ajuste), escalonadas detrás de ti. */
+  mapPets: PetUnit[] = [];
+  /** Cuántas mascotas del equipo te siguen por el mapa (ajuste; en batalla participan todas). */
+  petsOnMap: 'ninguna' | 'una' | 'todas' = 'una';
   /** PNJ al que escoltas (sus datos están en state.escort). */
   escort: PetUnit | null = null;
   fx: Fx[] = [];
@@ -255,8 +260,8 @@ export class Game {
   pendingBattle: { enemies: Enemy[]; timer: number } | null = null;
   /** Turnos de inmunidad tras huir: los enemigos no te detectan. */
   immunity = 0;
-  /** Orden de la mascota para la próxima batalla (se pasa a Battle al empezar). */
-  petOrder: string | null = null;
+  /** Órdenes de cada mascota (por uid) para la próxima batalla (se pasan a Battle al empezar). */
+  petOrders: Record<string, string> = {};
   /** Escapaste de la última batalla. */
   fled = false;
 
@@ -524,7 +529,7 @@ export class Game {
     v.bumpT = Math.max(0, v.bumpT - dt * bumpRate);
     v.flashT = Math.max(0, v.flashT - dt * 4);
     if (this.ally) advanceWalker(this.ally, dt);
-    if (this.pet) advanceWalker(this.pet, dt);
+    for (const pu of this.mapPets) advanceWalker(pu, dt);
     if (this.escort) advanceWalker(this.escort, dt);
     for (const e of this.enemies) {
       advanceWalker(e, dt);
@@ -692,7 +697,7 @@ export class Game {
     this.petRegen();
     this.allyRecover();
     if (this.ally) this.follow(this.ally);
-    if (this.pet) this.follow(this.pet);
+    this.followPets();
     if (this.escort) this.follow(this.escort);
     if (this.state.escort && this.state.turn % 6 === 0) this.state.escort.hp = Math.min(this.state.escort.maxHp, this.state.escort.hp + 1);
     for (const e of [...this.enemies]) {
@@ -725,18 +730,19 @@ export class Game {
   }
 
   /** Compañero y mascota te siguen por el mapa. */
-  private follow(u: Ally | PetUnit): void {
-    const p = this.playerPos;
+  private follow(u: Ally | PetUnit, target: Point = this.playerPos, keep = 2): void {
+    const p = target;
+    const pp = this.playerPos;
     const dp = dist(u.x, u.y, p.x, p.y);
-    if (dp <= 2) return;
+    if (dp <= keep) return;
     for (let i = 0; i < (dp > 5 ? 2 : 1); i++) {
       const path = findPath(
         this.zone.width, this.zone.height, u, p,
-        (x, y) => this.zone.isWalkable(x, y) && !this.enemyAt(x, y) && !this.npcAt(x, y) && !(x === p.x && y === p.y) && !this.zone.exitAt(x, y) && !(this.ally !== u && this.allyAt(x, y)) && !(this.pet !== u && this.petAt(x, y)) && !(this.escort !== u && this.escortAt(x, y)),
+        (x, y) => this.zone.isWalkable(x, y) && !this.enemyAt(x, y) && !this.npcAt(x, y) && !(x === p.x && y === p.y) && !(x === pp.x && y === pp.y) && !this.zone.exitAt(x, y) && !(this.ally !== u && this.allyAt(x, y)) && !(this.petAt(x, y) && this.petAt(x, y) !== u) && !(this.escort !== u && this.escortAt(x, y)),
         { allowGoalBlocked: true, maxNodes: 800 },
       );
       const next = path?.[0];
-      if (!next || (next.x === p.x && next.y === p.y)) return;
+      if (!next || (next.x === p.x && next.y === p.y) || (next.x === pp.x && next.y === pp.y)) return;
       if (next.x !== u.x) u.facing = next.x > u.x ? 'right' : 'left';
       u.x = next.x;
       u.y = next.y;
@@ -790,8 +796,8 @@ export class Game {
     const party = this.state.party;
     if (this.ally && party.down) this.msg(`${this.companionDef?.name ?? 'Tu compañero'} está caído y no lucha.`, 'warn');
     const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
-    b.petOrder = this.petOrder;
-    this.petOrder = null;
+    b.petOrders = { ...this.petOrders };
+    this.petOrders = {};
     this.battle = b;
     this.cancelPath();
     this.heldDir = null;
@@ -801,7 +807,7 @@ export class Game {
 
   /** XP que recibirá el jugador por una batalla (el compañero y la mascota se llevan parte del mérito). */
   battleXp(res: BattleResult): number {
-    const petOn = !!this.state.pets?.active && !this.state.pets.active.down;
+    const petOn = Pets.fighters(this.state.pets).length > 0;
     const share = (this.state.party?.active ? 0.85 : 1) * (petOn ? 0.9 : 1);
     const bonus = encounterXpBonus(res.kills.length, res.kills.some((k) => k.def.boss));
     return res.xp > 0 ? Math.max(1, Math.round(res.xp * share * bonus)) : 0;
@@ -844,7 +850,8 @@ export class Game {
       party.down = false;
       party.hp = Math.max(1, Math.round(this.allyStats().maxHp * 0.3));
     }
-    if (res.boundActivePet) this.spawnPet();
+    if (res.boundTeamPet) this.spawnPet();
+    for (const pi of this.petTeam) if (Pets.isKO(pi) && b.combatants.some((c) => c.pet === pi)) this.msg(`💤 ${Pets.petName(pi)} está herida: cúrala para que vuelva a combatir.`, 'warn');
     if (this.state.escort && (res.escortDied || this.state.escort.hp <= 0)) this.escortFailed('ha caído en el combate');
     else if (this.state.escort && res.outcome === 'defeat') this.escortFailed('se ha quedado sin protección');
     if (res.outcome === 'fled') {
@@ -858,8 +865,7 @@ export class Game {
       this.events.emit('playerDied', { cause: b.foes()[0]?.name ?? 'el combate' });
     } else {
       this.fled = false;
-      const petOn = !!this.state.pets?.active && !this.state.pets.active.down;
-      if (petOn && res.petXp > 0) this.givePetXp(res.petXp);
+      this.givePetXpSplit(res);
       const dz = this.zone.def.dungeon;
       if (this.zone.def.generated && res.kills.some((k) => k.def.boss)) {
         this.state.flags[`gz_clear_${this.zone.id}`] = true;
@@ -1233,9 +1239,10 @@ export class Game {
     if (!use) return 'Eso no se puede usar.';
     if (use.bind) return 'La Runa de vínculo se usa en batalla, sobre una criatura salvaje.';
     if (use.damage) return 'Las bombas se lanzan en batalla.';
+    if (use.petRevive !== undefined) return 'Se usa desde Mascotas → Curar, sobre una mascota herida.';
     if (use.candy) {
-      const pi = this.state.pets.active;
-      return pi ? this.candyPet(pi.uid) : 'Necesitas una mascota activa (o dáselo desde la pantalla de mascotas).';
+      const pi = Pets.leadPet(this.state.pets);
+      return pi ? this.candyPet(pi.uid) : 'Necesitas una mascota en el equipo (o dáselo desde la pantalla de mascotas).';
     }
     if (use.egg) {
       const err = this.rewardPet({ egg: true, shinyChance: 0.08 });
@@ -1945,66 +1952,180 @@ export class Game {
   }
 
   // ================================================================ mascotas
-  /** Mascota activa (datos guardados) o null. */
+  /** Primera del equipo (HUD y órdenes por defecto) o null. */
   get petInstance(): Pets.PetInstance | null {
-    return this.state.pets?.active ?? null;
+    return Pets.leadPet(this.state.pets ?? Pets.emptyPets());
+  }
+
+  /** Equipo de mascotas (en orden). */
+  get petTeam(): Pets.PetInstance[] {
+    return this.state.pets?.team ?? [];
+  }
+
+  /** Primera mascota con una elección pendiente (movimiento o evolución). */
+  pendingPet(): Pets.PetInstance | null {
+    return this.petTeam.find((p) => p.pendingEvolution || p.pendingMoves.length) ?? null;
+  }
+
+  /** Mascota por uid (equipo o granja); sin uid, la que tenga algo pendiente o la primera. */
+  private petByUid(uid?: string): Pets.PetInstance | null {
+    return uid ? Pets.findPet(this.state.pets, uid) : (this.pendingPet() ?? this.petInstance);
   }
 
   petAt(x: number, y: number): PetUnit | null {
-    return this.pet && this.pet.x === x && this.pet.y === y ? this.pet : null;
+    return this.mapPets.find((u) => u.x === x && u.y === y) ?? null;
   }
 
+  /** Mascotas que se ven en el mapa según el ajuste. */
+  private shownPets(): Pets.PetInstance[] {
+    const team = this.petTeam;
+    return this.petsOnMap === 'ninguna' ? [] : this.petsOnMap === 'una' ? team.slice(0, 1) : team;
+  }
 
-  /** Coloca a la mascota junto a ti (al cargar o cambiar de zona). */
-  private spawnPet(): void {
-    this.pet = null;
-    const pi = this.petInstance;
-    if (!pi) return;
-    Pets.markSeen(this.state.pets, pi.species);
+  /** Coloca a las mascotas junto a ti (al cargar o cambiar de zona, o al cambiar el ajuste). */
+  spawnPet(): void {
+    this.mapPets = [];
     const p = this.playerPos;
-    for (let r = 1; r <= 3; r++) {
+    for (const pi of this.shownPets()) {
+      Pets.markSeen(this.state.pets, pi.species);
+      const spot = this.freeSpotForPet(p, 3);
+      if (spot) this.mapPets.push({ uid: pi.uid, x: spot.x, y: spot.y, rx: spot.x, ry: spot.y, facing: 'right', bumpT: 0, bumpDx: 0, bumpDy: 0, flashT: 0 });
+    }
+  }
+
+  /** Casilla libre cerca de un punto (sin enemigos, PNJ, salidas, compañero ni otras mascotas). */
+  private freeSpotForPet(p: Point, maxR: number): Point | null {
+    for (let r = 1; r <= maxR; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           const x = p.x + dx;
           const y = p.y + dy;
-          if ((dx === 0 && dy === 0) || !this.zone.isWalkable(x, y) || this.enemyAt(x, y) || this.npcAt(x, y) || this.zone.exitAt(x, y) || this.allyAt(x, y)) continue;
-          this.pet = { x, y, rx: x, ry: y, facing: 'right', bumpT: 0, bumpDx: 0, bumpDy: 0, flashT: 0 };
-          return;
+          if ((dx === 0 && dy === 0) || !this.zone.isWalkable(x, y) || this.enemyAt(x, y) || this.npcAt(x, y) || this.zone.exitAt(x, y) || this.allyAt(x, y) || this.petAt(x, y)) continue;
+          return { x, y };
         }
       }
     }
+    return null;
   }
 
-  /** Ordena el movimiento del siguiente turno (null = que decida ella). */
-  setPetOrder(moveId: string | null): void {
-    const pi = this.petInstance;
-    this.petOrder = moveId && pi?.moves.includes(moveId) ? moveId : null;
-    if (pi) this.msg(this.petOrder ? `${Pets.petName(pi)} usará ${Pets.getMove(this.petOrder)?.name ?? ''} en su turno.` : `${Pets.petName(pi)} decidirá por su cuenta.`, 'info');
+  /** Cambia cuántas te siguen por el mapa. */
+  setPetsOnMap(v: 'ninguna' | 'una' | 'todas'): void {
+    if (v === this.petsOnMap) return;
+    this.petsOnMap = v;
+    if (this.zone) this.spawnPet();
   }
 
-  /** Fuera de combate la mascota se recupera poco a poco. */
+  /** Las mascotas te siguen en fila (cada una detrás de la anterior), sin bloquear el paso. */
+  private followPets(): void {
+    let leader: Point = this.playerPos;
+    this.mapPets.forEach((u, i) => {
+      this.follow(u, leader, i === 0 ? 2 : 1.5);
+      leader = u;
+    });
+  }
+
+  /** Ordena el movimiento del siguiente turno de una mascota (null = que decida ella). */
+  setPetOrder(moveId: string | null, uid?: string): void {
+    const pi = uid ? Pets.findPet(this.state.pets, uid) : this.petInstance;
+    if (!pi) return;
+    if (moveId && pi.moves.includes(moveId)) this.petOrders[pi.uid] = moveId;
+    else delete this.petOrders[pi.uid];
+    this.msg(this.petOrders[pi.uid] ? `${Pets.petName(pi)} usará ${Pets.getMove(this.petOrders[pi.uid]!)?.name ?? ''} en su turno.` : `${Pets.petName(pi)} decidirá por su cuenta.`, 'info');
+  }
+
+  /** Fuera de combate el equipo se regenera muy despacio al caminar (las heridas no se recuperan solas). */
   private petRegen(): void {
-    const pi = this.petInstance;
-    if (!pi) return;
-    const max = Pets.petStats(pi).hp;
-    if (this.state.turn % 3 === 0 && pi.hp < max) pi.hp++;
-    if (pi.down && pi.hp >= Math.ceil(max * 0.25)) {
-      pi.down = false;
-      this.msg(`${Pets.petName(pi)} se recupera y vuelve a tu lado.`, 'good');
-    }
+    for (const pi of this.petTeam) Pets.walkRegen(pi, this.state.turn, 4);
   }
 
-  /** Curación completa de la mascota activa (posada, templo, establo). */
+  /** Curación completa del equipo (posada, templo, cuidador): también levanta a las heridas. */
   healPet(): void {
-    const pi = this.petInstance;
-    if (!pi) return;
-    pi.down = false;
-    pi.hp = Pets.petStats(pi).hp;
+    for (const pi of this.petTeam) Pets.fullHeal(pi);
+    for (const pi of this.state.pets.stable) Pets.fullHeal(pi);
   }
 
-  /** Experiencia para la mascota activa (y avisos de nivel, movimientos y evolución). */
-  givePetXp(amount: number): void {
-    const pi = this.petInstance;
+  /** El cuidador del establo cura (y levanta) a todo el equipo; por oro si PET_CARE_PRICE > 0. */
+  careForPets(): string | null {
+    if (this.inCombat) return 'Ahora no.';
+    const price = PET_CARE_PRICE;
+    const hurt = this.petTeam.some((p) => Pets.isKO(p) || p.hp < Pets.petStats(p).hp);
+    if (!hurt) return 'Tu equipo ya está en perfecto estado.';
+    if (this.state.player.gold < price) return `Tobías pide ${price} de oro por las hierbas.`;
+    this.state.player.gold -= price;
+    this.healPet();
+    return null;
+  }
+
+  /** Cura PV a una mascota (no revive); muestra el aviso. */
+  private healPetBy(pi: Pets.PetInstance, amount: number, source: string): string | null {
+    if (Pets.isKO(pi)) return `${Pets.petName(pi)} está herida: necesita un objeto o una plegaria que la reviva.`;
+    const got = Pets.healPetHp(pi, amount);
+    if (got <= 0) return `${Pets.petName(pi)} ya tiene la vida completa.`;
+    this.msg(`${source}: ${Pets.petName(pi)} recupera ${got} PV.`, 'good');
+    return null;
+  }
+
+  /** Usa un objeto sobre una mascota (curar o revivir). Devuelve un error o null. */
+  useItemOnPet(itemUid: string, petUid: string): string | null {
+    if (this.inCombat) return 'Ahora no.';
+    const p = this.state.player;
+    const it = p.inventory.find((x) => x.uid === itemUid);
+    const pi = Pets.findPet(this.state.pets, petUid);
+    if (!it || !pi) return 'No encuentro eso.';
+    const use = itemDef(it).use;
+    if (!use?.petRevive && !use?.heal) return 'No sirve para mascotas.';
+    let err: string | null;
+    if (use.petRevive !== undefined) {
+      if (!Pets.revivePet(pi, use.petRevive)) err = `${Pets.petName(pi)} no necesita que la revivan.`;
+      else {
+        this.msg(`✨ ${Pets.petName(pi)} se levanta de nuevo.`, 'good');
+        err = null;
+      }
+    } else err = this.healPetBy(pi, roll(this.rng, use.heal!).total, itemDef(it).name);
+    if (!err) removeQty(p, itemUid, 1);
+    return err;
+  }
+
+  /** Mejor objeto de curación (o de revivir) de la mochila para una mascota. */
+  petCureItems(pi: Pets.PetInstance): ItemInstance[] {
+    const ko = Pets.isKO(pi);
+    return this.state.player.inventory.filter((x) => {
+      const u = itemDef(x).use;
+      return ko ? u?.petRevive !== undefined : !!u?.heal && u.petRevive === undefined;
+    });
+  }
+
+  /** Habilidad de curación del jugador sobre una mascota (fuera de combate). Plegarias de vida revivirán a las heridas. */
+  useSkillOnPet(skillId: string, petUid: string): string | null {
+    if (this.inCombat) return 'Ahora no.';
+    const sk = this.cls.skills.find((x) => x.id === skillId);
+    const pi = Pets.findPet(this.state.pets, petUid);
+    const pl = this.state.player;
+    if (!sk || !pi) return 'No encuentro eso.';
+    if (sk.unlockLevel > pl.level) return `Se desbloquea a nivel ${sk.unlockLevel}.`;
+    const heal = sk.effects.find((e) => e.type === 'heal');
+    if (!heal || heal.type !== 'heal') return `${sk.name} no cura.`;
+    if (pl.mp < sk.cost) return `No tienes suficiente ${this.cls.resource.name.toLowerCase()}.`;
+    const amount = Math.max(1, roll(this.rng, heal.dice).total + (heal.stat ? abilityModifier(this.derived.stats[heal.stat]) : 0) + (heal.perLevel ?? 0) * pl.level);
+    let err: string | null;
+    if (Pets.isKO(pi)) {
+      if (heal.revive === undefined) return `${Pets.petName(pi)} está herida: hace falta una plegaria de vida o un objeto que la reviva.`;
+      Pets.revivePet(pi, heal.revive);
+      this.msg(`✨ ${sk.name}: ${Pets.petName(pi)} se levanta.`, 'good');
+      err = null;
+    } else err = this.healPetBy(pi, amount, sk.name);
+    if (!err) pl.mp -= sk.cost;
+    return err;
+  }
+
+  /** Habilidades de curación de la clase usables sobre mascotas. */
+  petHealSkills(): SkillDef[] {
+    const lvl = this.state.player.level;
+    return this.cls.skills.filter((s) => s.unlockLevel <= lvl && s.effects.some((e) => e.type === 'heal'));
+  }
+
+  /** Experiencia para una mascota (y avisos de nivel, movimientos y evolución). */
+  givePetXp(amount: number, pi: Pets.PetInstance | null = this.petInstance): void {
     if (!pi || amount <= 0) return;
     const name = Pets.petName(pi);
     pi.bond = Math.min(100, pi.bond + 1);
@@ -2012,11 +2133,18 @@ export class Game {
     if (gain.levels > 0) {
       this.events.emit('petEvent', { kind: 'nivel', text: `¡${name} sube al nivel ${pi.level}!` });
       this.msg(`¡${name} sube al nivel ${pi.level}!`, 'good');
-      if (this.pet) this.pushFx({ kind: 'burst', x: this.pet.x, y: this.pet.y, radius: 1, color: '#80c0ff', t: 0, life: 0.6 });
+      const pu = this.mapPets.find((u) => u.uid === pi.uid);
+      if (pu) this.pushFx({ kind: 'burst', x: pu.x, y: pu.y, radius: 1, color: '#80c0ff', t: 0, life: 0.6 });
     }
     for (const m of gain.learned) this.msg(`${name} aprende ${Pets.getMove(m)?.name ?? m}.`, 'good');
     if (pi.pendingMoves.length) this.events.emit('petEvent', { kind: 'movimiento', text: `${name} quiere aprender un movimiento nuevo.` });
     if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `¡${name} está evolucionando!` });
+  }
+
+  /** Reparte la XP del combate: completa a las que lucharon, la mitad al resto del equipo. */
+  givePetXpSplit(res: BattleResult): void {
+    const split = Pets.splitPetXp(this.state.pets, res.petXp, res.petBenchXp);
+    for (const pi of this.petTeam) this.givePetXp(split[pi.uid] ?? 0, pi);
   }
 
   /** Aparece una criatura salvaje lejos del jugador. */
@@ -2065,11 +2193,8 @@ export class Game {
     const pet = Pets.createPet(sp.id, level, shiny);
     Pets.markSeen(this.state.pets, sp.id);
     const where = Pets.addPet(this.state.pets, pet, Date.now());
-    if (where === 'lleno') return 'Tu establo está lleno: la criatura se marcha.';
-    const text = `¡${shiny ? '✨ ' : ''}${sp.name} se une a ti!${where === 'establo' ? ' Te espera en el establo.' : ''}`;
-    this.msg(text, 'good');
-    this.events.emit('petEvent', { kind: 'vinculo', text: `🐾 ${text}` });
-    if (where === 'activa') this.spawnPet();
+    if (where === 'lleno') return 'La granja está llena: la criatura se marcha.';
+    this.announceNewPet(where, `${shiny ? '✨ ' : ''}${sp.name}`);
     return null;
   }
 
@@ -2079,7 +2204,7 @@ export class Game {
     const it = p.inventory.find((x) => itemDef(x).use?.candy);
     if (!it) return 'No tienes caramelos de experiencia.';
     const pets = this.state.pets;
-    const pi = pets.active?.uid === uid ? pets.active : pets.stable.find((x) => x.uid === uid);
+    const pi = Pets.findPet(pets, uid);
     if (!pi) return 'Esa mascota no está aquí.';
     const gain = Pets.candyLevel(pi);
     if (!gain) return `${Pets.petName(pi)} ya está al máximo.`;
@@ -2087,7 +2212,7 @@ export class Game {
     const name = Pets.petName(pi);
     this.msg(`🍬 ${name} sube al nivel ${pi.level}.`, 'good');
     for (const m of gain.learned) this.msg(`${name} aprende ${Pets.getMove(m)?.name ?? m}.`, 'good');
-    if (pets.active === pi) {
+    if (pets.team.includes(pi)) {
       if (pi.pendingMoves.length) this.events.emit('petEvent', { kind: 'movimiento', text: `${name} quiere aprender un movimiento nuevo.` });
       if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `¡${name} está evolucionando!` });
     }
@@ -2101,13 +2226,18 @@ export class Game {
     Pets.markSeen(this.state.pets, sp.id);
     const where = Pets.addPet(this.state.pets, pet, Date.now());
     if (where === 'lleno') {
-      this.msg(`${reason}: ${sp.name} quería unirse a ti, pero tu establo está lleno.`, 'warn');
+      this.msg(`${reason}: ${sp.name} quería unirse a ti, pero la granja está llena.`, 'warn');
       return;
     }
-    const text = `¡${sp.name} se une a ti!${where === 'establo' ? ' Te espera en el establo de Brumaroja.' : ''}`;
+    this.announceNewPet(where, sp.name);
+  }
+
+  /** Aviso al ganar una mascota: al equipo, o a la granja de Tobías si el equipo está completo. */
+  private announceNewPet(where: 'equipo' | 'granja', name: string): void {
+    const text = where === 'granja' ? `Tu equipo está completo: ${name} se queda en la granja de Tobías.` : `¡${name} se une a ti!`;
     this.msg(text, 'good');
     this.events.emit('petEvent', { kind: 'vinculo', text: `🐾 ${text}` });
-    if (where === 'activa') this.spawnPet();
+    if (where === 'equipo') this.spawnPet();
   }
 
   /** Elige la mascota inicial en el establo. */
@@ -2131,18 +2261,23 @@ export class Game {
     return null;
   }
 
-  /** Deja la mascota activa en el establo. */
-  depositPet(): string | null {
-    const err = Pets.depositActive(this.state.pets, Date.now());
-    if (!err) this.pet = null;
+  /** Deja una mascota del equipo en la granja (entrena allí). */
+  depositPet(uid: string): string | null {
+    const err = Pets.depositPet(this.state.pets, uid, Date.now());
+    if (!err) this.spawnPet();
     return err;
   }
 
-  /** Saca una mascota del establo (la activa entra a descansar). */
-  withdrawPet(uid: string): string | null {
-    const err = Pets.withdraw(this.state.pets, uid);
+  /** Trae una mascota de la granja al equipo (con `swapUid`, cambiándola por una del equipo). */
+  withdrawPet(uid: string, swapUid?: string): string | null {
+    const err = Pets.withdrawPet(this.state.pets, uid, swapUid);
     if (!err) this.spawnPet();
     return err;
+  }
+
+  /** Mueve una mascota en el orden del equipo. */
+  movePetInTeam(uid: string, dir: -1 | 1): void {
+    if (Pets.moveInTeam(this.state.pets, uid, dir)) this.spawnPet();
   }
 
   /** Aplica el entrenamiento del establo por el tiempo real transcurrido. */
@@ -2150,8 +2285,8 @@ export class Game {
     return Pets.trainStable(this.state.pets, now, this.state.player.level);
   }
 
-  resolvePetMove(move: string, forget: string | null): void {
-    const pi = this.petInstance;
+  resolvePetMove(move: string, forget: string | null, uid?: string): void {
+    const pi = this.petByUid(uid);
     if (!pi) return;
     Pets.resolveMove(pi, move, forget);
     if (forget) this.msg(`${Pets.petName(pi)} olvida ${Pets.getMove(forget)?.name ?? forget} y aprende ${Pets.getMove(move)?.name ?? move}.`, 'good');
@@ -2164,23 +2299,23 @@ export class Game {
   }
 
   /** Acaricia a la mascota activa (+3 de vínculo cada 30 min). */
-  caressPet(): string {
-    const pi = this.petInstance;
+  caressPet(uid?: string): string {
+    const pi = uid ? Pets.findPet(this.state.pets, uid) : this.petInstance;
     if (!pi) return 'No llevas mascota.';
     if (!Pets.caress(pi, Date.now())) return `${Pets.petName(pi)} ya ha recibido cariño hace poco.`;
     return `${Pets.petName(pi)} se acurruca contigo. Vínculo ${Math.round(pi.bond)}.`;
   }
 
   /** Evoluciona con un objeto (piedra): comprueba condiciones y lo consume. */
-  evolvePetWithItem(to: string): string | null {
-    const pi = this.petInstance;
+  evolvePetWithItem(to: string, uid?: string): string | null {
+    const pi = this.petByUid(uid);
     if (!pi) return 'No llevas mascota.';
     const pl = this.state.player;
     const opt = Pets.evolutionOptions(pi, (id) => countItem(pl, id) > 0).find((e) => e.species === to && e.item);
     if (!opt) return 'Aún no cumple las condiciones.';
     const stack = pl.inventory.find((x) => x.id === opt.item);
     if (!stack || !removeQty(pl, stack.uid, 1)) return 'Te falta el objeto.';
-    this.evolvePet(to);
+    this.evolvePet(to, pi.uid);
     return null;
   }
 
@@ -2196,8 +2331,8 @@ export class Game {
     return null;
   }
 
-  evolvePet(to?: string): Pets.PetInstance | null {
-    const pi = this.petInstance;
+  evolvePet(to?: string, uid?: string): Pets.PetInstance | null {
+    const pi = this.petByUid(uid);
     if (!pi) return null;
     const before = Pets.getSpecies(pi.species).name;
     const sp = Pets.evolve(pi, to);
@@ -2210,8 +2345,8 @@ export class Game {
     return pi;
   }
 
-  declinePetEvolution(): void {
-    const pi = this.petInstance;
+  declinePetEvolution(uid?: string): void {
+    const pi = this.petByUid(uid);
     if (pi) Pets.declineEvolution(pi);
   }
 

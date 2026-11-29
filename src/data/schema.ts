@@ -278,7 +278,7 @@ export interface SkillCombo { status: StatusId; dice: string; consume?: boolean 
 export type SkillEffect =
   | { type: 'attack'; extraDice?: string; toHitBonus?: number; critRange?: number; hits?: number; allAdjacent?: boolean; applyStatus?: StatusApply; combo?: SkillCombo }
   | { type: 'spell'; dice: string; stat: AbilityKey; damageType: DamageType; save?: AbilityKey; radius?: number; hits?: number; applyStatus?: StatusApply; combo?: SkillCombo }
-  | { type: 'heal'; dice: string; stat?: AbilityKey; perLevel?: number }
+  | { type: 'heal'; dice: string; stat?: AbilityKey; perLevel?: number; /** Fuera de combate revive a una mascota herida con esta fracción de su vida máxima. */ revive?: number }
   | { type: 'buff'; stat: 'ataque' | 'daño' | 'ca'; amount: number; turns: number }
   | { type: 'stealth'; turns: number }
   | { type: 'cleanse' };
@@ -533,6 +533,8 @@ export interface ItemDef {
     buff?: { stat: 'ataque' | 'daño' | 'ca'; amount: number; turns: number };
     /** No se puede usar en combate (comida). */
     outOfCombatOnly?: boolean;
+    /** Revive a una mascota herida con esta fracción de su vida máxima (se usa desde Mascotas). */
+    petRevive?: number;
     /** Caramelo de experiencia: sube un nivel a una mascota. */
     candy?: boolean;
     /** Huevo: eclosiona una mascota del lugar donde estés (cría, nivel bajo). */

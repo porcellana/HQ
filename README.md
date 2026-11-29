@@ -76,7 +76,7 @@ Criaturas originales que te acompañan, luchan, aprenden movimientos y evolucion
   la etiqueta «salvaje»), debilítala peleando y pulsa **🔮 Vincular** cuando le quede poca
   vida: la probabilidad (que ves en el botón) sube cuanto menos vida tenga. Más runas: Pim
   (tienda de la aldea), el alquimista de Puerto Ceniza y algún botín de goblin. Si ya llevas
-  una mascota, la nueva va al establo.
+  3 mascotas en el equipo, la nueva va a la granja de Tobías (con un aviso).
 - **Dónde viven** (siempre hay al menos una al entrar en su zona, hasta 3 a la vez):
 
   | Especie | Tipo | Dónde |
@@ -99,7 +99,7 @@ Criaturas originales que te acompañan, luchan, aprenden movimientos y evolucion
 - **Crece**: gana XP (el jugador gana un 10 % menos mientras te acompaña), sube de nivel
   (máximo: tu nivel + 2), aprende movimientos (máximo 4: al quinto eliges cuál olvidar) y
   **evoluciona** con una animación que puedes detener (se vuelve a ofrecer al subir otro nivel).
-- **Establo**: deja hasta 8 mascotas con Tobías. **Siguen entrenando con el tiempo real**
+- **Equipo y granja (v0.19)**: llevas hasta **3 mascotas** (`PET_TEAM_MAX` en `data/config/pet_team.ts`) y todas las que estén en pie combaten a la vez. El resto vive en la **granja/establo** de Tobías (hasta 60). **Establo**: deja mascotas con Tobías. **Siguen entrenando con el tiempo real**
   aunque no juegues (XP por hora con un tope de 8 horas por día y sin pasar de tu nivel).
 - **Tipos**: fuego, agua, planta, tierra, sombra y luz (x2 contra lo que son fuertes, x0,5
   contra lo que son débiles). Cada familia de enemigos tiene un tipo (no-muertos = sombra,
@@ -174,7 +174,7 @@ Otros comandos:
   - **Turnos por iniciativa**: 10 + 2×mod(DES) + bonos (talento *Pies ligeros*, trasfondo
     *Cazador*); aliados y mascota según su perfil; enemigos 6 + 5×`speed` + nivel/4 (−4 si
     `slow`). Ralentizado resta 5 y actúa uno de cada dos turnos. Una **barra de orden**
-    compacta arriba muestra los próximos actores.
+    compacta arriba muestra los que quedan por actuar en la ronda actual (el que actúa, grande y dorado), un separador y 2 atenuados de la siguiente.
   - **Menú en una línea**: ⚔ Atacar (tocas al enemigo) · ✨ Habilidad (desplegable con coste;
     incluye 🐾 Órdenes a la mascota) · 🎒 Objeto (pociones, Runa de vínculo…) · 🛡 Defender
     (+2 CA hasta tu próximo turno) · 🏃 Huir (DES + competencia vs 10 + nivel máximo; los
@@ -1016,3 +1016,15 @@ Decisiones (sin preguntar al usuario):
 - Minimapa: radio 11 casillas; opcional `minimapRot` (gira con la cámara con `rotate(yaw)`).
 - Archivos: `src/gfx/{carto,atlas,mapIcons,mapFrame}.ts`, `src/ui/{zoneMap,worldMap,mapView,minimap}.ts`, `src/game/world/fastTravel.ts`. `gfx/mapImage.ts` queda sin uso.
 - Pendiente: puntos de viaje con santuarios propios dentro de las aldeas (hoy son las propias poblaciones), mostrar la hora de llegada en la ficha, viaje desde la ficha de un lugar con cueva a la entrada exacta de la cueva.
+
+## v0.19.0 — Equipo de mascotas, heridas y marcador de turnos
+
+Decisiones (sin preguntar):
+- **Equipo**: `PetsState.team` (máx. `PET_TEAM_MAX = 3`) sustituye a `active`; `stable` pasa a ser la granja (60). Migración save v13: la activa pasa a ser la primera del equipo y el resto sigue en la granja. Pantalla de Mascotas: tarjetas del equipo (nivel, PV, estado, ▲▼ para ordenar, «A la granja»), ficha de la seleccionada, curar y panel de la granja con «Al equipo» / «Cambiar por…» (cómodo desde cualquier sitio, sin ir al establo).
+- **Excedente**: ganar una mascota con el equipo lleno la manda a la granja con el aviso «Tu equipo está completo: X se queda en la granja de Tobías» (vínculo en batalla, huevos, eventos, recompensas). Sigue entrenando allí.
+- **Batalla**: cada mascota en pie es un combatiente (`pet:<uid>`) con su iniciativa, IA, órdenes (pestañas por mascota en 🐾 Mascota), pasivos y «Inseparable» propios; «Vigía» suma el mejor del equipo. XP: `splitPetXp` — las que luchan reciben la XP completa (según su nivel y los enemigos que cayeron con ellas en pie); las del equipo que no lucharon (heridas) la mitad.
+- **Heridas**: 0 PV = herida (💤): no combate, no cuenta como aliada y no se recupera sola; nunca muere. Se cura al instante con la posada, el cuidador (gratis, `PET_CARE_PRICE`), un objeto de revivir o «Plegaria de vida».
+- **Curar**: pociones, vendajes y hierbas (`use.heal`) sobre mascotas desde Mascotas → «Curar con objeto» y en batalla (se elige aliado); habilidades de curación de la clase («Con habilidad»; fuera de batalla), incluida la nueva **Plegaria de vida** del Clérigo (`heal.revive`); objetos nuevos `vendaje_criatura`, `hierba_sanadora`, `ceniza_vital` (25 %) y `pluma_fenix` (60 %, `use.petRevive`). Regeneración al caminar: 1 PV cada 4 pasos. El establo vende los cuidados.
+- **Mapa**: por indicación posterior, NO siguen las 3. Ajuste «Mascotas que me siguen en el mapa» (Ninguna / 1 / Todas; por defecto 1 = la primera del equipo; en Ajustes y en la pantalla de Mascotas). Las que se ven te siguen en fila (cada una detrás de la anterior), sin bloquear el paso (se cambian de sitio contigo). En batalla participan todas las del equipo con PV > 0, se vean o no.
+- **Marcador de turnos**: `battle/turnbar.ts` (`turnBarPlan`) + `Battle.timeline()`: solo la ronda actual (sin repetir) + separador + 2 de la siguiente atenuados; icono actual más grande y dorado, desplazamiento suave (los que actúan salen por la izquierda), borde por bando (aliado azul, enemigo rojo, mascota verde), nivel pequeño, difuminado a la derecha; tocar un icono abre su ficha ⓘ.
+- Tests: `tests/v019.test.ts`.

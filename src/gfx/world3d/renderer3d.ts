@@ -1034,19 +1034,18 @@ export class Renderer3D {
       reg(e, 0.9, 2);
       out.push(e);
     }
-    const pu = game.pet, pi = game.petInstance;
-    if (pu && pi) {
-      const sp = PET_SPECIES.get(pi.species);
-      if (sp) {
-        const r = this.rig(`p:${sp.id}${pi.shiny ? '*' : ''}`, () => beastRig(sp.look.shape, lookOf(sp, pi.shiny)));
-        const an = this.animOf(pu, pu.rx + 0.5, pu.ry + 0.5, dt, face);
-        const bump = lungeOffset(pu.bumpT) / 16 * 2.2;
-        const e: Ent = { gx: pu.rx + 0.5 + pu.bumpDx * bump, gz: pu.ry + 0.5 + pu.bumpDy * bump, gy: gy(pu.rx + 0.5, pu.ry + 0.5), yaw: an.yaw, scale: 1, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: pu.flashT, alpha: pi.down ? 0.45 : 1, hover: 0, tile: { x: pu.x, y: pu.y }, kind: 'pet' };
-        (e as Ent & { anim?: Anim }).anim = an;
-        this.setState(e, pu.bumpT, pu.flashT);
-        reg(e, 0.7, 2);
-        out.push(e);
-      }
+    for (const pu of game.mapPets) {
+      const pi = game.petTeam.find((x) => x.uid === pu.uid);
+      const sp = pi ? PET_SPECIES.get(pi.species) : undefined;
+      if (!pi || !sp) continue;
+      const r = this.rig(`p:${sp.id}${pi.shiny ? '*' : ''}`, () => beastRig(sp.look.shape, lookOf(sp, pi.shiny)));
+      const an = this.animOf(pu, pu.rx + 0.5, pu.ry + 0.5, dt, face);
+      const bump = lungeOffset(pu.bumpT) / 16 * 2.2;
+      const e: Ent = { gx: pu.rx + 0.5 + pu.bumpDx * bump, gz: pu.ry + 0.5 + pu.bumpDy * bump, gy: gy(pu.rx + 0.5, pu.ry + 0.5), yaw: an.yaw, scale: 1, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: pu.flashT, alpha: pi.down ? 0.45 : 1, hover: 0, tile: { x: pu.x, y: pu.y }, kind: 'pet' };
+      (e as Ent & { anim?: Anim }).anim = an;
+      this.setState(e, pu.bumpT, pu.flashT);
+      reg(e, 0.7, 2);
+      out.push(e);
     }
     // PNJ.
     for (const n of game.npcs) {

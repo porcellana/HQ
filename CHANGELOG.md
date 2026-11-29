@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.19.0 · 2026-11-29 — Equipo de mascotas, heridas y marcador de turnos
+
+- **Equipo de hasta 3 mascotas** (constante en datos) que combaten a la vez: modelos 3D, etiquetas, iniciativa, IA y órdenes propias. XP completa a las que luchan y mitad a las del equipo que no. El excedente va a la **granja de Tobías** (equipo ↔ granja desde la pantalla de Mascotas). Migración save v13.
+- **Heridas**: a 0 PV una mascota queda herida (no combate ni cuenta como aliada) hasta curarla; nunca muere.
+- **Curar mascotas**: objetos (pociones, vendajes, hierbas, Ceniza vital, Pluma de fénix), habilidades de curación y **Plegaria de vida** (Clérigo), posada, cuidador y regeneración lenta al caminar. Menú de batalla con objetivo mascota.
+- **Mapa**: ajuste «Mascotas que me siguen» (Ninguna / 1 / Todas, por defecto 1); las que se ven te siguen en fila.
+- **Marcador de turnos** nuevo: ronda actual sin repeticiones + 2 de la siguiente, transición suave, color por bando, nivel y toque para ver la ficha.
+
 ## v0.18.2 · 2026-11-28 — Velocidades de movimiento
 
 - Desaparece la velocidad «Rápida» antigua (demasiado rápida). Ahora: **Rápida** = la antigua Normal (0,17 s/casilla), **Normal** = la antigua Lenta (0,225 s, por defecto) y **Lenta** nueva (0,29 s). Tu ajuste guardado se traslada solo para que sigas a la misma velocidad.

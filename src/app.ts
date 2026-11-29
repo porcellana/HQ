@@ -332,6 +332,7 @@ export class App {
     document.documentElement.classList.toggle('ui-grande', this.settings.uiScale === 'grande');
     this.hud?.applySettings(this.settings);
     if (this.game) {
+      this.game.setPetsOnMap(this.settings.petsOnMap ?? 'una');
       this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.normal;
       setWalkSpeed(1.15 / this.game.stepDuration);
     }
@@ -640,7 +641,11 @@ export class App {
     const game = this.game;
     if (!game || this.pauseClose) return;
     this.ui.querySelectorAll('.modal-back').forEach((m) => m.remove());
-    this.setScreen(petScreen(game, () => this.setScreen(null), () => void this.autosave('mascota')));
+    this.setScreen(petScreen(game, () => this.setScreen(null), () => void this.autosave('mascota'), (v) => {
+      this.settings = { ...this.settings, petsOnMap: v };
+      saveSettings(this.settings);
+      game.setPetsOnMap(v);
+    }));
   }
 
   /** Establo: entrena por el tiempo pasado y muestra el resumen. */
@@ -655,7 +660,7 @@ export class App {
   private resolvingPet = false;
   private checkPetPending(): void {
     const game = this.game;
-    const pi = game?.petInstance;
+    const pi = game?.pendingPet();
     if (!game || !pi || this.resolvingPet || this.screen || this.pauseClose || this.ui.querySelector('.modal-back')) return;
     if (!game.canAct || game.inCombat) return;
     if (!pi.pendingEvolution && !pi.pendingMoves.length) return;

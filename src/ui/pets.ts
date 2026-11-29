@@ -60,12 +60,16 @@ function moveRow(id: string, extra?: HTMLElement | null): HTMLElement {
 }
 
 // ------------------------------------------------------------------- ficha
-export function petScreen(game: Game, onClose: () => void, onChanged: () => void): HTMLElement {
+export function petScreen(game: Game, onClose: () => void, onChanged: () => void, onPetsOnMap?: (v: 'ninguna' | 'una' | 'todas') => void): HTMLElement {
   const root = h('div', { class: 'screen pet-screen' });
   let tab: 'mascota' | 'bestiario' | 'evoluciones' = 'mascota';
+  let sel: string | null = null;
+  let note = '';
   const render = () => {
     const pets = game.state.pets;
-    const pi = pets.active;
+    const pi = pets.team.find((p) => p.uid === sel) ?? pets.team[0] ?? null;
+    sel = pi?.uid ?? null;
+    const changed = () => { onChanged(); render(); };
     const tabs = h('div', { class: 'tabs' }, [
       h('button', { class: tab === 'mascota' ? 'primary' : '', text: '🐾 Mascota', onClick: () => { tab = 'mascota'; render(); } }),
       h('button', { class: tab === 'bestiario' ? 'primary' : '', text: '📖 Bestiario', onClick: () => { tab = 'bestiario'; render(); } }),
@@ -76,14 +80,17 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
     else if (tab === 'evoluciones') body.push(evolutionsView(game, () => { onChanged(); render(); }));
     else if (!pi) {
       body.push(h('div', { class: 'panel' }, [
-        h('p', { text: 'No llevas ninguna mascota.' }),
+        h('p', { text: 'Tu equipo está vacío.' }),
         h('p', { class: 'muted', text: pets.starterChosen
           ? 'Recoge una en el establo de Brumaroja o vincula una criatura salvaje con una Runa de vínculo (🔮).'
           : 'Visita al cuidador Tobías, junto al corral de Brumaroja: te dejará elegir tu primera mascota.' }),
       ]));
+      body.push(farmPanel(game, changed, (n) => { note = n; }));
     } else {
       const sp = Pets.getSpecies(pi.species);
       const st = Pets.petStats(pi);
+      body.push(teamPanel(game, sel, (u) => { sel = u; render(); }, changed, (n) => { note = n; }, onPetsOnMap));
+      if (note) body.push(h('div', { class: 'shop-note', text: note }));
       const name = h('input', { class: 'pet-nick', attrs: { type: 'text', maxlength: '14', placeholder: sp.name, 'aria-label': 'Mote' } });
       name.value = pi.nickname ?? '';
       name.addEventListener('change', () => {
@@ -100,7 +107,8 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
             typeBadge(sp),
             h('small', { class: 'muted', text: `Nivel ${pi.level} · ${Pets.getNature(pi.nature)?.name ?? ''} · Vínculo ${Math.round(pi.bond)} (${Pets.BOND_TIERS[Pets.bondTier(pi.bond)]!.name})` }),
             h('div', { class: 'bar xp thin' }, [h('i', { attrs: { style: `width:${pi.level >= Pets.PET_MAX_LEVEL ? 100 : (100 * pi.xp) / need}%` } })]),
-            h('small', { class: 'muted', text: `PV ${pi.down ? 0 : pi.hp}/${st.hp}${pi.down ? ' (debilitada)' : ''}` }),
+            h('small', { class: Pets.isKO(pi) ? 'pet-ko-tag' : 'muted', text: `PV ${Pets.isKO(pi) ? 0 : pi.hp}/${st.hp}${Pets.isKO(pi) ? ' · HERIDA: no combate hasta curarla' : ''}` }),
+            cureRow(game, pi, changed, (n) => { note = n; }),
             h('label', { class: 'muted' }, ['Mote: ', name]),
           ]),
         ]),
@@ -122,6 +130,7 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
           })),
           ...branchRows(pi, sp, game, onChanged, render),
         ]),
+        farmPanel(game, changed, (n) => { note = n; }),
       );
     }
     root.replaceChildren(
@@ -135,6 +144,119 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
   return root;
 }
 
+/** Contenedor de la interfaz (para los diálogos). */
+const uiRoot = (): HTMLElement => document.getElementById('ui') ?? document.body;
+
+const MAP_MODES: Array<{ v: 'ninguna' | 'una' | 'todas'; label: string }> = [{ v: 'ninguna', label: 'Ninguna' }, { v: 'una', label: '1' }, { v: 'todas', label: 'Todas' }];
+
+/** Barra de PV con estado (herida = apagada). */
+function hpBar(p: Pets.PetInstance): HTMLElement {
+  const max = Pets.petStats(p).hp;
+  const ko = Pets.isKO(p);
+  return h('div', { class: `bar hp thin pet-hpbar${ko ? ' ko' : ''}` }, [h('i', { attrs: { style: `width:${ko ? 0 : (100 * p.hp) / Math.max(1, max)}%` } })]);
+}
+
+/** Equipo (hasta PET_TEAM_MAX): tarjetas con nivel, PV y estado; ordenar, elegir y dejar en la granja. */
+function teamPanel(game: Game, sel: string | null, select: (uid: string) => void, changed: () => void, say: (n: string) => void, onPetsOnMap?: (v: 'ninguna' | 'una' | 'todas') => void): HTMLElement {
+  const pets = game.state.pets;
+  const slots = Array.from({ length: Pets.PET_TEAM_MAX }, (_, i) => pets.team[i] ?? null);
+  const wrap = h('div', { class: 'panel pet-team' }, [
+    h('h3', { text: `Equipo (${pets.team.length}/${Pets.PET_TEAM_MAX})` }),
+    h('p', { class: 'muted', text: 'Todas las que estén en pie combaten a la vez. Las heridas (💤) no luchan hasta que las cures.' }),
+    ...slots.map((p, i) => {
+      if (!p) return h('div', { class: 'pet-slot empty' }, [h('small', { class: 'muted', text: `Hueco ${i + 1}: vacío. Trae una de la granja.` })]);
+      const sp = Pets.getSpecies(p.species);
+      const ko = Pets.isKO(p);
+      return h('div', { class: `pet-slot${p.uid === sel ? ' sel' : ''}${ko ? ' ko' : ''}` }, [
+        h('button', { class: 'pet-slot-main', onClick: () => select(p.uid), attrs: { 'aria-label': `Ver ${Pets.petName(p)}` } }, [
+          petSpriteCanvas(Pets.lookOf(sp, p.shiny), sp.stage, 'evo-canvas'),
+          h('span', { class: 'pet-slot-info' }, [
+            h('b', { text: `${p.shiny ? '✨ ' : ''}${Pets.petName(p)}` }),
+            h('small', { class: ko ? 'pet-ko-tag' : 'muted', text: `Nv ${p.level} · PV ${ko ? 0 : p.hp}/${Pets.petStats(p).hp}${ko ? ' · 💤 HERIDA' : ''}` }),
+            hpBar(p),
+          ]),
+        ]),
+        h('div', { class: 'pet-slot-btns' }, [
+          h('button', { text: '▲', disabled: i === 0, attrs: { 'aria-label': 'Subir en el equipo' }, onClick: () => { game.movePetInTeam(p.uid, -1); changed(); } }),
+          h('button', { text: '▼', disabled: i === pets.team.length - 1, attrs: { 'aria-label': 'Bajar en el equipo' }, onClick: () => { game.movePetInTeam(p.uid, 1); changed(); } }),
+          h('button', { text: 'A la granja', disabled: pets.stable.length >= Pets.STABLE_CAPACITY, onClick: () => { say(game.depositPet(p.uid) ?? `${Pets.petName(p)} se queda en la granja de Tobías.`); changed(); } }),
+        ]),
+      ]);
+    }),
+    h('div', { class: 'setting-row pet-onmap' }, [
+      h('span', { text: 'Me siguen en el mapa' }),
+      h('div', { class: 'seg' }, MAP_MODES.map((m) => h('button', {
+        class: game.petsOnMap === m.v ? 'primary' : '',
+        text: m.label,
+        onClick: () => { if (onPetsOnMap) onPetsOnMap(m.v); else game.setPetsOnMap(m.v); changed(); },
+      }))),
+    ]),
+  ]);
+  return wrap;
+}
+
+/** Botones para curar (objeto / habilidad) a una mascota; revivir si está herida. */
+function cureRow(game: Game, pi: Pets.PetInstance, changed: () => void, say: (n: string) => void): HTMLElement {
+  const ko = Pets.isKO(pi);
+  return h('div', { class: 'pet-cure' }, [
+    h('button', { text: ko ? '🪶 Revivir con objeto' : '💚 Curar con objeto', onClick: () => cureWithItem(game, pi, changed, say) }),
+    game.petHealSkills().length ? h('button', { text: '🙏 Con habilidad', onClick: () => cureWithSkill(game, pi, changed, say) }) : null,
+  ]);
+}
+
+function cureWithItem(game: Game, pi: Pets.PetInstance, changed: () => void, say: (n: string) => void): void {
+  const items = game.petCureItems(pi);
+  const root = uiRoot();
+  const name = Pets.petName(pi);
+  if (!items.length) {
+    say(Pets.isKO(pi) ? 'No tienes objetos para revivirla (Pluma de fénix, Ceniza vital).' : 'No tienes pociones, vendajes ni hierbas.');
+    changed();
+    return;
+  }
+  const seen = new Set<string>();
+  showDialog(root, `${Pets.isKO(pi) ? 'Revivir' : 'Curar'} a ${name}`, h('p', { class: 'muted', text: `PV ${Pets.isKO(pi) ? 0 : pi.hp}/${Pets.petStats(pi).hp}` }), [
+    ...items.filter((x) => !seen.has(x.id) && !!seen.add(x.id)).map((it) => ({
+      label: `${getItem(it.id)?.name ?? it.id} ×${game.state.player.inventory.filter((y) => y.id === it.id).reduce((a, y) => a + y.qty, 0)}`,
+      kind: 'primary' as const,
+      action: () => { say(game.useItemOnPet(it.uid, pi.uid) ?? `${name}: ${Pets.isKO(pi) ? 'herida' : `PV ${pi.hp}/${Pets.petStats(pi).hp}`}.`); changed(); },
+    })),
+    { label: 'Cancelar' },
+  ]);
+}
+
+function cureWithSkill(game: Game, pi: Pets.PetInstance, changed: () => void, say: (n: string) => void): void {
+  const name = Pets.petName(pi);
+  showDialog(uiRoot(), `Curar a ${name} con una habilidad`, h('p', { class: 'muted', text: `Tienes ${game.state.player.mp}/${game.state.player.maxMp} de recurso.` }), [
+    ...game.petHealSkills().map((sk) => ({
+      label: `${sk.icon} ${sk.name} (${sk.cost})${sk.effects.some((e) => e.type === 'heal' && e.revive !== undefined) ? ' · revive' : ''}`,
+      kind: 'primary' as const,
+      action: () => { say(game.useSkillOnPet(sk.id, pi.uid) ?? `${name}: PV ${pi.hp}/${Pets.petStats(pi).hp}.`); changed(); },
+    })),
+    { label: 'Cancelar' },
+  ]);
+}
+
+/** Granja de Tobías: el resto de tus mascotas (entrenan solas). Cambiar con el equipo desde cualquier sitio. */
+function farmPanel(game: Game, changed: () => void, say: (n: string) => void): HTMLElement {
+  const pets = game.state.pets;
+  const swap = (p: Pets.PetInstance) => {
+    if (pets.team.length < Pets.PET_TEAM_MAX) {
+      say(game.withdrawPet(p.uid) ?? `${Pets.petName(p)} se une a tu equipo.`);
+      changed();
+      return;
+    }
+    showDialog(uiRoot(), `Cambiar a ${Pets.petName(p)}`, 'Tu equipo está completo. ¿A quién dejas en la granja?', [
+      ...pets.team.map((t) => ({ label: `${Pets.petName(t)} Nv${t.level}${Pets.isKO(t) ? ' 💤' : ''}`, action: () => { say(game.withdrawPet(p.uid, t.uid) ?? `${Pets.petName(p)} entra al equipo y ${Pets.petName(t)} se queda en la granja.`); changed(); } })),
+      { label: 'Cancelar' },
+    ]);
+  };
+  return h('div', { class: 'panel pet-farm' }, [
+    h('h3', { text: `Granja de Tobías (${pets.stable.length})` }),
+    h('p', { class: 'muted', text: 'Las que se quedan aquí entrenan y se curan solas. Cambia equipo ↔ granja cuando quieras.' }),
+    ...(pets.stable.length ? pets.stable.map((p) => petCard(p, [h('button', { class: 'primary', text: pets.team.length < Pets.PET_TEAM_MAX ? 'Al equipo' : 'Cambiar por…', onClick: () => swap(p) })])) : [h('p', { class: 'muted', text: 'Vacía.' })]),
+  ]);
+}
+
 /** Ramas evolutivas de la especie actual con sus condiciones (y botón si hace falta una piedra). */
 function branchRows(pi: Pets.PetInstance, sp: PetSpeciesDef, game: Game, onChanged: () => void, render: () => void): HTMLElement[] {
   const has = (id: string) => game.state.player.inventory.some((x) => x.id === id);
@@ -144,7 +266,7 @@ function branchRows(pi: Pets.PetInstance, sp: PetSpeciesDef, game: Game, onChang
     return h('div', { class: 'pet-branch' }, [
       petSpriteCanvas(to.look, to.stage, 'evo-canvas', !game.state.pets.seen.includes(to.id)),
       h('small', { class: 'muted', text: `→ ${game.state.pets.seen.includes(to.id) ? to.name : '???'}: ${Pets.evolutionCondition(e, itemName)}` }),
-      e.item && ok ? h('button', { class: 'primary', text: `Usar ${itemName(e.item)}`, onClick: () => { game.evolvePetWithItem(to.id); onChanged(); render(); } }) : null,
+      e.item && ok ? h('button', { class: 'primary', text: `Usar ${itemName(e.item)}`, onClick: () => { game.evolvePetWithItem(to.id, pi.uid); onChanged(); render(); } }) : null,
     ]);
   });
 }
@@ -157,7 +279,7 @@ function passivePanel(sp: PetSpeciesDef, pi: Pets.PetInstance, game: Game, onCha
     h('h3', { text: 'Poder y vínculo' }),
     h('p', { class: 'muted', text: sp.passive ? `⚡ ${sp.passive.name}: ${sp.passive.description}` : 'Sin poder pasivo.' }),
     h('p', { class: 'muted', text: Pets.BOND_TIERS.filter((_, i) => i > 0 && i <= tier).map((t) => `❤ ${t.name}: ${t.perk}`).join(' · ') || 'Sube el vínculo luchando juntos y acariciándola.' }),
-    h('button', { text: '🤲 Acariciar', onClick: () => { note.textContent = game.caressPet(); onChanged(); render(); } }),
+    h('button', { text: '🤲 Acariciar', onClick: () => { note.textContent = game.caressPet(pi.uid); onChanged(); render(); } }),
     note,
   ]);
 }
@@ -182,24 +304,25 @@ function bestiary(game: Game): HTMLElement {
 }
 
 // ------------------------------------------------------------------ órdenes
-export function petOrders(root: HTMLElement, game: Game, openSheet: () => void): void {
-  const pi = game.petInstance;
+export function petOrders(root: HTMLElement, game: Game, openSheet: () => void, idx = 0): void {
+  const team = game.petTeam;
+  const pi = team[Math.min(idx, team.length - 1)];
   if (!pi) {
     showDialog(root, 'Sin mascota', 'No llevas ninguna mascota. Visita al cuidador junto al corral de Brumaroja.', [{ label: 'Vale' }]);
     return;
   }
   const name = Pets.petName(pi);
+  const cur = game.petOrders[pi.uid] ?? null;
+  const ko = Pets.isKO(pi);
   const buttons = pi.moves.map((id) => {
     const m = Pets.getMove(id);
-    return {
-      label: `${m?.icon ?? ''} ${m?.name ?? id}${game.petOrder === id ? ' ✔' : ''}`,
-      action: () => game.setPetOrder(id),
-    };
+    return { label: `${m?.icon ?? ''} ${m?.name ?? id}${cur === id ? ' ✔' : ''}`, action: () => game.setPetOrder(id, pi.uid) };
   });
-  showDialog(root, `Órdenes para ${name}`, pi.down ? `${name} está debilitada: se recuperará fuera de combate.` : 'Elige qué hará en su turno de la próxima batalla:', [
-    ...buttons,
-    { label: `🤖 Que decida ${name}${game.petOrder === null ? ' ✔' : ''}`, kind: 'primary', action: () => game.setPetOrder(null) },
-    { label: '📋 Ver ficha de la mascota', action: openSheet },
+  showDialog(root, `Órdenes para ${name}`, ko ? `${name} está herida y no combate: cúrala o revívela desde Mascotas.` : 'Elige qué hará en su turno de la próxima batalla:', [
+    ...(ko ? [] : buttons),
+    ...(ko ? [] : [{ label: `🤖 Que decida ${name}${cur === null ? ' ✔' : ''}`, kind: 'primary' as const, action: () => game.setPetOrder(null, pi.uid) }]),
+    ...(team.length > 1 ? [{ label: `🐾 Otra mascota (${(idx % team.length) + 1}/${team.length})`, action: () => { setTimeout(() => petOrders(root, game, openSheet, (idx + 1) % team.length), 30); } }] : []),
+    { label: '📋 Ver equipo y fichas', action: openSheet },
     { label: 'Cerrar' },
   ]);
 }
@@ -207,7 +330,7 @@ export function petOrders(root: HTMLElement, game: Game, openSheet: () => void):
 // --------------------------------------------------- movimiento nuevo / evolución
 /** Pregunta qué movimiento olvidar para aprender el nuevo (uno cada vez). */
 export function moveChoice(root: HTMLElement, game: Game, done: () => void): void {
-  const pi = game.petInstance;
+  const pi = game.pendingPet();
   const move = pi?.pendingMoves[0];
   if (!pi || !move) return done();
   const m = Pets.getMove(move);
@@ -219,7 +342,7 @@ export function moveChoice(root: HTMLElement, game: Game, done: () => void): voi
     ...pi.moves.map((old) => ({
       label: `Olvidar ${Pets.getMove(old)?.icon ?? ''} ${Pets.getMove(old)?.name ?? old}`,
       action: () => {
-        game.resolvePetMove(move, old);
+        game.resolvePetMove(move, old, pi.uid);
         setTimeout(() => moveChoice(root, game, done), 50);
       },
     })),
@@ -227,7 +350,7 @@ export function moveChoice(root: HTMLElement, game: Game, done: () => void): voi
       label: `No aprender ${m?.name ?? move}`,
       kind: 'danger',
       action: () => {
-        game.resolvePetMove(move, null);
+        game.resolvePetMove(move, null, pi.uid);
         setTimeout(() => moveChoice(root, game, done), 50);
       },
     },
@@ -235,8 +358,8 @@ export function moveChoice(root: HTMLElement, game: Game, done: () => void): voi
 }
 
 /** Pantalla de evolución animada: destellos alternando los dos sprites. */
-export function evolutionScreen(root: HTMLElement, game: Game, done: () => void, chosen?: string): void {
-  const pi = game.petInstance;
+export function evolutionScreen(root: HTMLElement, game: Game, done: () => void, chosen?: string, uid?: string): void {
+  const pi = (uid ? Pets.findPet(game.state.pets, uid) : game.petTeam.find((p) => p.pendingEvolution)) ?? null;
   if (!pi?.pendingEvolution) return done();
   const from = Pets.getSpecies(pi.species);
   const opts = Pets.evolutionOptions(pi);
@@ -251,11 +374,11 @@ export function evolutionScreen(root: HTMLElement, game: Game, done: () => void,
       h('p', { class: 'muted', text: 'Elige su camino:' }),
       ...opts.map((o) => {
         const t = Pets.getSpecies(o.species);
-        return h('button', { class: 'class-card', onClick: () => { back.remove(); evolutionScreen(root, game, done, o.species); } }, [
+        return h('button', { class: 'class-card', onClick: () => { back.remove(); evolutionScreen(root, game, done, o.species, pi.uid); } }, [
           petSpriteCanvas(t.look, t.stage, 'class-sprite'), h('strong', { text: t.name }), typeBadge(t), h('small', { text: Pets.evolutionCondition(o, itemName) }),
         ]);
       }),
-      h('button', { class: 'danger', text: 'Ahora no', onClick: () => { back.remove(); game.declinePetEvolution(); done(); } }),
+      h('button', { class: 'danger', text: 'Ahora no', onClick: () => { back.remove(); game.declinePetEvolution(pi.uid); done(); } }),
     ])]);
     root.append(back);
     return;
@@ -282,7 +405,7 @@ export function evolutionScreen(root: HTMLElement, game: Game, done: () => void,
     if (t >= 36) {
       window.clearInterval(timer);
       if (stopped) return;
-      game.evolvePet(to.id);
+      game.evolvePet(to.id, pi.uid);
       const nb = petSpriteCanvas(Pets.lookOf(to, pi.shiny), to.stage, 'pet-canvas');
       stage.replaceChildren(nb);
       stage.classList.add('done');
@@ -298,7 +421,7 @@ export function evolutionScreen(root: HTMLElement, game: Game, done: () => void,
   stop.onclick = () => {
     stopped = true;
     window.clearInterval(timer);
-    game.declinePetEvolution();
+    game.declinePetEvolution(pi.uid);
     back.remove();
     showDialog(root, 'Evolución detenida', `${name} se queda como está. Volverá a intentarlo cuando suba de nivel.`, [{ label: 'Vale', action: () => void done() }]);
   };
@@ -312,7 +435,7 @@ export function stableScreen(game: Game, report: Pets.TrainingReport[], onClose:
     : '';
   const render = () => {
     const pets = game.state.pets;
-    const parts: Array<HTMLElement | null> = [h('h2', { text: 'Establo de Brumaroja' })];
+    const parts: Array<HTMLElement | null> = [h('h2', { text: 'Establo y granja de Brumaroja' })];
     if (note) parts.push(h('div', { class: 'shop-note', text: note }));
     if (!pets.starterChosen) {
       const starters = [...PET_SPECIES.values()].filter((s) => s.starter);
@@ -335,22 +458,17 @@ export function stableScreen(game: Game, report: Pets.TrainingReport[], onClose:
           ]))),
       );
     } else {
-      const pi = pets.active;
+      const say = (n: string) => { note = n; };
+      const changed = () => { onChanged(); render(); };
       parts.push(h('div', { class: 'panel' }, [
-        h('h3', { text: 'Te acompaña' }),
-        pi ? petCard(pi, [
-          candyButton(game, pi, (n) => { note = n; onChanged(); render(); }),
-          h('button', { text: 'Dejar en el establo', disabled: pets.stable.length >= Pets.STABLE_CAPACITY, onClick: () => { note = game.depositPet() ?? `${Pets.petName(pi)} se queda entrenando.`; onChanged(); render(); } }),
-        ]) : h('p', { class: 'muted', text: 'Nadie. Elige una del establo.' }),
+        h('h3', { text: `Tu equipo (${pets.team.length}/${Pets.PET_TEAM_MAX})` }),
+        ...(pets.team.length ? pets.team.map((p) => petCard(p, [
+          candyButton(game, p, (n) => { say(n); changed(); }),
+          h('button', { text: 'A la granja', disabled: pets.stable.length >= Pets.STABLE_CAPACITY, onClick: () => { say(game.depositPet(p.uid) ?? `${Pets.petName(p)} se queda entrenando.`); changed(); } }),
+        ])) : [h('p', { class: 'muted', text: 'Nadie. Elige una de la granja.' })]),
+        h('button', { text: '💚 Curar a todo el equipo (gratis)', onClick: () => { say(game.careForPets() ?? 'Tobías cura a tus criaturas con hierbas y paciencia.'); changed(); } }),
       ]));
-      parts.push(h('div', { class: 'panel' }, [
-        h('h3', { text: `En el establo (${pets.stable.length}/${Pets.STABLE_CAPACITY})` }),
-        h('p', { class: 'muted', text: 'Las mascotas que se quedan siguen entrenando aunque no juegues (hasta tu nivel, con un tope diario).' }),
-        ...(pets.stable.length ? pets.stable.map((p) => petCard(p, [
-          candyButton(game, p, (n) => { note = n; onChanged(); render(); }),
-          h('button', { class: 'primary', text: pi ? 'Cambiar por la actual' : 'Llevar conmigo', onClick: () => { note = game.withdrawPet(p.uid) ?? `${Pets.petName(p)} vuelve a tu lado.`; onChanged(); render(); } }),
-        ])) : [h('p', { class: 'muted', text: 'Vacío.' })]),
-      ]));
+      parts.push(farmPanel(game, changed, say));
       parts.push(h('div', { class: 'panel' }, [
         h('h3', { text: 'Caramelos de experiencia' }),
         h('div', { class: 'pet-branch' }, [
@@ -359,8 +477,8 @@ export function stableScreen(game: Game, report: Pets.TrainingReport[], onClose:
         ]),
       ]));
       parts.push(h('div', { class: 'panel' }, [
-        h('h3', { text: 'Piedras de evolución' }),
-        ...['piedra_trueno', 'piedra_escarcha', 'piedra_solar'].map((id) => {
+        h('h3', { text: 'Piedras y cuidados' }),
+        ...['piedra_trueno', 'piedra_escarcha', 'piedra_solar', 'vendaje_criatura', 'hierba_sanadora', 'ceniza_vital', 'pluma_fenix'].map((id) => {
           const d = getItem(id);
           return d ? h('div', { class: 'pet-branch' }, [
             h('small', { text: `${d.name} (tienes ${game.state.player.inventory.filter((x) => x.id === id).reduce((a, x) => a + x.qty, 0)})` }),
@@ -368,7 +486,6 @@ export function stableScreen(game: Game, report: Pets.TrainingReport[], onClose:
           ]) : null;
         }),
       ]));
-      parts.push(h('button', { text: '💚 Curar a todas (gratis)', onClick: () => { game.healPet(); for (const p of pets.stable) { p.down = false; p.hp = Pets.petStats(p).hp; } note = 'Tobías cura a tus criaturas con hierbas y paciencia.'; onChanged(); render(); } }));
     }
     parts.push(h('div', { class: 'menu-buttons' }, [h('button', { class: 'primary', text: 'Salir del establo', onClick: onClose })]));
     root.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
@@ -384,7 +501,8 @@ function petCard(p: Pets.PetInstance, actions: HTMLElement[]): HTMLElement {
     petSpriteCanvas(Pets.lookOf(sp, p.shiny), sp.stage, 'evo-canvas'),
     h('div', { class: 'pet-card-info' }, [
       h('b', { text: `${p.shiny ? '✨ ' : ''}${Pets.petName(p)}${p.nickname ? ` (${sp.name})` : ''}` }),
-      h('small', { class: 'muted', text: `Nv ${p.level} · PV ${p.down ? 0 : p.hp}/${st.hp} · ${p.moves.length} movimientos` }),
+      h('small', { class: Pets.isKO(p) ? 'pet-ko-tag' : 'muted', text: `Nv ${p.level} · PV ${Pets.isKO(p) ? 0 : p.hp}/${st.hp}${Pets.isKO(p) ? ' · 💤 herida' : ''}` }),
+      hpBar(p),
       typeBadge(sp),
     ]),
     h('div', { class: 'pet-card-actions' }, actions),
@@ -412,7 +530,7 @@ function evoProgress(p: Pets.PetInstance): { levels: number; to: PetSpeciesDef }
 /** Pestaña «Evoluciones»: tus mascotas cerca de evolucionar y el árbol de cada especie conocida. */
 function evolutionsView(game: Game, rerender: () => void): HTMLElement {
   const pets = game.state.pets;
-  const owned = [...(pets.active ? [pets.active] : []), ...pets.stable];
+  const owned = [...pets.team, ...pets.stable];
   const known = (id: string) => pets.seen.includes(id) || pets.caught.includes(id) || owned.some((p) => p.species === id);
   const wrap = h('div', { class: 'evo-view' });
   const mine = owned.map((p) => ({ p, prog: evoProgress(p) })).filter((x) => x.prog);

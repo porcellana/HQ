@@ -51,6 +51,8 @@ export interface Settings {
   showFps: boolean;
   /** Minimapa orientado con la cámara (v0.17). */
   minimapRot: boolean;
+  /** Mascotas del equipo que te siguen por el mapa (en batalla participan todas) (v0.19). */
+  petsOnMap: 'ninguna' | 'una' | 'todas';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -76,6 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bloom: true,
   showFps: false,
   minimapRot: false,
+  petsOnMap: 'una',
 };
 
 const KEY = 'ecos.settings';

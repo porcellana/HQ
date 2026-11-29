@@ -15,7 +15,7 @@
 
 import { PET_NATURES } from '@/data/config/pet_natures';
 
-export const CURRENT_SAVE_VERSION = 12;
+export const CURRENT_SAVE_VERSION = 13;
 
 /** Datos de partida sin tipar (pueden venir de cualquier versión antigua). */
 export type RawSave = Record<string, unknown>;
@@ -101,6 +101,13 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   },
   /** v11 → v12 (v0.14): escolta en curso (ninguna). Las casas con interior sólo existen en asentamientos nuevos. */
   11: (s) => ({ ...s, escort: null }),
+  /** v12 → v13 (v0.19): equipo de mascotas. La activa pasa a ser la primera del equipo y el resto sigue en la granja. */
+  12: (s) => {
+    const old = (s['pets'] as Record<string, unknown> | undefined) ?? {};
+    const { active, ...rest } = old as { active?: unknown } & Record<string, unknown>;
+    const team = Array.isArray(rest['team']) ? (rest['team'] as unknown[]) : active ? [active] : [];
+    return { ...s, pets: { starterChosen: false, seen: [], caught: [], stable: [], ...rest, team } };
+  },
 };
 
 export class SaveMigrationError extends Error {}

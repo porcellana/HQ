@@ -125,7 +125,7 @@ describe('mascotas: más encuentros, raras, caramelos y evoluciones', () => {
     const g = new Game(s);
     const pet = Pets.createPet(sp.id, lv - 1);
     pet.bond = 100;
-    s.pets.active = pet;
+    s.pets.team = [pet];
     addItem(s.player, createItem('caramelo_experiencia', 'comun', new Rng(1), { qty: 2, level: 1 }));
     expect(g.candyPet(pet.uid)).toBeNull();
     expect(pet.level).toBe(lv);
@@ -137,9 +137,9 @@ describe('mascotas: más encuentros, raras, caramelos y evoluciones', () => {
     const g = new Game(s);
     addItem(s.player, createItem('huevo_misterioso', 'comun', new Rng(1), { qty: 1, level: 1 }));
     const egg = s.player.inventory.find((i) => i.id === 'huevo_misterioso')!;
-    const before = (s.pets.active ? 1 : 0) + s.pets.stable.length;
+    const before = s.pets.team.length + s.pets.stable.length;
     expect(g.useItem(egg.uid)).toBeNull();
-    expect((s.pets.active ? 1 : 0) + s.pets.stable.length).toBe(before + 1);
+    expect(s.pets.team.length + s.pets.stable.length).toBe(before + 1);
     expect(s.player.inventory.some((i) => i.id === 'huevo_misterioso')).toBe(false);
   });
 });

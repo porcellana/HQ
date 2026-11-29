@@ -48,7 +48,7 @@ describe('orden de turnos', () => {
     const zombie = b.foes().find((f) => f.enemy!.def.id === 'zombi')!;
     expect(b.initiative(wolf)).toBeGreaterThan(ini('player'));
     expect(b.initiative(zombie)).toBeLessThan(ini('player'));
-    const order = b.upcoming(8);
+    const order = b.timeline().next;
     expect(order.indexOf(wolf.id)).toBeLessThan(order.indexOf('player'));
     expect(order.indexOf('player')).toBeLessThan(order.indexOf(zombie.id));
   });

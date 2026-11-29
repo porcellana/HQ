@@ -90,7 +90,7 @@ describe('evoluciones ramificadas', () => {
   it('con piedra en la mochila evoluciona y la consume', () => {
     const g = new Game(testState());
     g.enemies = [];
-    g.state.pets.active = Pets.createPet('medusin', 14);
+    g.state.pets.team = [Pets.createPet('medusin', 14)];
     g.state.player.inventory.push({ uid: 'p1', id: 'piedra_trueno', qty: 1, rarity: 'comun', affixes: [] } as never);
     expect(g.evolvePetWithItem('voltaica')).toBeNull();
     expect(g.petInstance!.species).toBe('voltaica');
@@ -110,7 +110,7 @@ describe('en batalla', () => {
     const pet = Pets.createPet(species, level);
     pet.moves = moves;
     pet.hp = Pets.petStats(pet).hp;
-    g.state.pets.active = pet;
+    g.state.pets.team = [pet];
     g.state.player.hp = g.state.player.maxHp = 999;
     const e = g.spawnEnemy('goblin', g.playerPos.x + 2, g.playerPos.y + 2)!;
     e.hp = e.maxHp = 400;
@@ -145,7 +145,7 @@ describe('en batalla', () => {
     const { g, e } = setup('destellin', 12, ['fulgor']);
     g.setPetOrder('fulgor');
     const b = g.beginBattle([e]);
-    expect(b.petOrder).toBe('fulgor');
+    expect(b.petOrders[g.petInstance!.uid]).toBe('fulgor');
   });
 });
 

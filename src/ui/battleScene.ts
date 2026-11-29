@@ -17,6 +17,7 @@ import type { Game } from '@/game/game';
 import { Battle, SPELL_COLORS, type BattleEvent, type BattleResult, type Combatant, type TargetKind } from '@/game/battle/battle';
 import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
+import { turnBarPlan } from '@/game/battle/turnbar';
 import { LEVEL_COLOR, levelOf, levelTone, unitInfo } from '@/game/battle/info';
 import {
   ITEM_CATS, SKILL_CATS, describeAttack, describeItem, describePetMove, describeSkill, describeStatus, fleeChance, itemCategory, skillCategory, usedCats,
@@ -319,8 +320,8 @@ export class BattleScene {
       return { rig: humanoidRig({ skin: l.skin ?? '#d9a67a', hair: l.hair ?? '#3a2418', cloth: l.cloth, clothDark: l.clothDark, pants: l.pants, hat: l.hat, overlay: l.overlay }), key: `escort:${g.state.escort.name}` };
     }
     if (c.kind === 'pet') {
-      const sp = g.petInstance ? PET_SPECIES.get(g.petInstance.species) : undefined;
-      return sp ? { rig: beastRig(sp.look.shape, Pets.lookOf(sp, g.petInstance?.shiny)), key: `pet:${sp.id}${g.petInstance?.shiny ? '*' : ''}` } : { rig: hero(this.d.heroColors), key: 'player' };
+      const sp = c.pet ? PET_SPECIES.get(c.pet.species) : undefined;
+      return sp ? { rig: beastRig(sp.look.shape, Pets.lookOf(sp, c.pet?.shiny)), key: `pet:${sp.id}${c.pet?.shiny ? '*' : ''}` } : { rig: hero(this.d.heroColors), key: 'player' };
     }
     const def = c.enemy!.def;
     const wild = def.pet ? PET_SPECIES.get(def.pet.species) : undefined;
@@ -360,6 +361,12 @@ export class BattleScene {
     party.sort((a, b) => order(a) - order(b));
     const np = party.length;
     party.forEach((u, i) => {
+      if (np >= 4) {
+        // Grupo numeroso (héroe, compañero y 2-3 mascotas): dos columnas en zigzag.
+        u.hx = W * (i % 2 === 0 ? 0.8 : 0.6);
+        u.hy = H * (0.54 + (0.36 * i) / (np - 1));
+        return;
+      }
       u.hx = W * (np === 1 ? 0.74 : 0.77 - 0.06 * (i % 2));
       u.hy = H * (np === 1 ? 0.76 : 0.6 + (0.3 * (i + 0.5)) / np);
     });
@@ -771,7 +778,7 @@ export class BattleScene {
       if (b.ended) break;
       if (b.awaiting) {
         this.activeId = 'player';
-        this.refreshOrder(b.upcoming());
+        { const tl = b.timeline(); this.refreshOrder(tl.round, tl.order, tl.next); }
         await this.playerTurn();
         continue;
       }
@@ -803,7 +810,7 @@ export class BattleScene {
     switch (ev.t) {
       case 'turn':
         this.activeId = ev.id;
-        this.refreshOrder(ev.order);
+        this.refreshOrder(ev.round, ev.order, ev.next);
         await this.wait(0.12);
         break;
       case 'say':
@@ -1117,7 +1124,7 @@ export class BattleScene {
     const b = this.d.battle;
     this.activeId = '';
     this.setEnabled(false);
-    this.refreshOrder([]);
+    this.refreshOrder(0, [], []);
     if (b.outcome === 'fled') {
       await this.wait(0.5);
       this.finish();
@@ -1500,23 +1507,28 @@ export class BattleScene {
         });
       }
       cats = usedCats(list, (x) => skillCategory(x.skill), SKILL_CATS);
-      if (b.petInstance && !b.petInstance.down) extraTabs = [h('button', { class: 'bm-tab', text: '🐾 Mascota', onClick: () => this.openSheet('orders') })];
+      if (b.petCombatants().some((c) => !c.dead)) extraTabs = [h('button', { class: 'bm-tab', text: '🐾 Mascota', onClick: () => this.openSheet('orders') })];
       empty = 'Aún no tienes habilidades.';
     } else if (kind === 'orders') {
-      const pi = b.petInstance!;
-      const st = b.petStatsNow(b.get('pet')!);
-      for (const id of pi.moves) {
-        const m = Pets.getMove(id);
-        if (!m) continue;
-        entries.push({
-          cat: 'all',
-          el: this.cell({
-            icon: m.icon, name: m.name, badges: b.petOrder === id ? [{ t: '✔' }] : [], on: b.petOrder === id, card: () => describePetMove(m, st),
-            tap: () => { b.setPetOrder(id); this.say(`${Pets.petName(pi)} usará ${m.name}`, 1.4); this.closeDrawer(); },
-          }),
-        });
+      const pcs = b.petCombatants().filter((c) => !c.dead && c.pet);
+      cats = pcs.map((pc) => ({ id: pc.pet!.uid, label: Pets.petName(pc.pet!), n: pc.pet!.moves.length + 1 }));
+      for (const pc of pcs) {
+        const pi = pc.pet!;
+        const st = b.petStatsNow(pc);
+        const cur = b.petOrders[pi.uid] ?? null;
+        for (const id of pi.moves) {
+          const m = Pets.getMove(id);
+          if (!m) continue;
+          entries.push({
+            cat: pi.uid,
+            el: this.cell({
+              icon: m.icon, name: m.name, badges: cur === id ? [{ t: '✔' }] : [], on: cur === id, card: () => describePetMove(m, st),
+              tap: () => { b.setPetOrder(id, pi.uid); this.say(`${Pets.petName(pi)} usará ${m.name}`, 1.4); this.closeDrawer(); },
+            }),
+          });
+        }
+        entries.push({ cat: pi.uid, el: this.cell({ icon: '🤖', name: 'Libre', badges: cur === null ? [{ t: '✔' }] : [], on: cur === null, card: () => ({ icon: '🤖', name: 'Libre', kind: 'Orden de mascota', description: 'La mascota decide qué hacer cada turno.', chips: [], lines: [] }), tap: () => { b.setPetOrder(null, pi.uid); this.closeDrawer(); } }) });
       }
-      entries.push({ cat: 'all', el: this.cell({ icon: '🤖', name: 'Libre', badges: b.petOrder === null ? [{ t: '✔' }] : [], on: b.petOrder === null, card: () => ({ icon: '🤖', name: 'Libre', kind: 'Orden de mascota', description: 'La mascota decide qué hacer cada turno.', chips: [], lines: [] }), tap: () => { b.setPetOrder(null); this.closeDrawer(); } }) });
       extraTabs = [h('button', { class: 'bm-tab', text: '‹ Habilidades', onClick: () => this.openSheet('skills') })];
     } else {
       const usable = b.usableItems();
@@ -1569,15 +1581,66 @@ export class BattleScene {
   }
 
   // =============================================================== panel y orden
-  private refreshOrder(ids: string[]): void {
-    const chips: HTMLElement[] = [];
-    for (const id of ids.slice(0, 8)) {
-      const u = this.units.get(id);
-      if (!u || u.dead) continue;
-      const c = rigPortrait(u.key, u.rig, '', u.scale);
-      chips.push(h('span', { class: `o-chip ${u.c.side}${chips.length === 0 ? ' first' : ''}`, attrs: { title: u.name } }, [c]));
+  /** Marcador de turnos: ronda actual + separador + 2 de la siguiente (atenuados); los iconos se deslizan. */
+  private orderChips = new Map<string, HTMLElement>();
+  private orderSep: HTMLElement | null = null;
+  private refreshOrder(round: number, order: string[], next: string[]): void {
+    const b = this.d.battle;
+    const plan = turnBarPlan(round, order, next).filter((ch) => {
+      const u = this.units.get(ch.id);
+      return !!u && !u.dead;
+    });
+    const keep = new Set(plan.map((p) => p.key));
+    // Los que ya actuaron salen deslizándose por la izquierda.
+    for (const [k, el] of this.orderChips) {
+      if (keep.has(k)) continue;
+      this.orderChips.delete(k);
+      el.classList.add('out');
+      el.style.transform = 'translateX(-46px)';
+      window.setTimeout(() => el.remove(), 380);
     }
-    this.orderEl.replaceChildren(...chips);
+    let x = 0;
+    let sepDone = false;
+    plan.forEach((ch, i) => {
+      const u = this.units.get(ch.id)!;
+      const first = i === 0;
+      if (ch.r === 1 && !sepDone && i > 0) {
+        sepDone = true;
+        if (!this.orderSep) {
+          this.orderSep = h('span', { class: 'o-sep' });
+          this.orderEl.append(this.orderSep);
+        }
+        this.orderSep.style.transform = `translateX(${x}px)`;
+        this.orderSep.style.opacity = '1';
+        x += 9;
+      }
+      const size = first ? 40 : 30;
+      let el = this.orderChips.get(ch.key);
+      const fresh = !el;
+      if (!el) {
+        const lv = levelOf(b, u.c);
+        const col = u.c.kind === 'enemy' ? LEVEL_COLOR[levelTone(lv, this.d.game.state.player.level)] : '#d8e2f4';
+        el = h('span', { class: 'o-chip', attrs: { title: u.name } }, [
+          h('span', { class: 'o-img' }, [rigPortrait(u.key, u.rig, '', u.scale)]),
+          h('i', { class: 'o-lv', text: String(lv), attrs: { style: `color:${col}` } }),
+        ]);
+        el.addEventListener('click', () => this.showInfo(u));
+        el.style.transform = `translateX(${x + 30}px)`;
+        el.style.opacity = '0';
+        this.orderChips.set(ch.key, el);
+        this.orderEl.append(el);
+      }
+      el.className = `o-chip ${u.c.kind === 'pet' ? 'pet' : u.c.side}${first ? ' first' : ''}${ch.r === 1 ? ' next' : ''}`;
+      el.style.width = el.style.height = `${size}px`;
+      const place = () => {
+        el!.style.transform = `translateX(${x0}px)`;
+        el!.style.opacity = ch.r === 1 ? '0.5' : '1';
+      };
+      const x0 = x;
+      if (fresh) requestAnimationFrame(() => requestAnimationFrame(place)); else place();
+      x += size + 5;
+    });
+    if (!sepDone && this.orderSep) this.orderSep.style.opacity = '0';
   }
 
   private buildParty(): void {

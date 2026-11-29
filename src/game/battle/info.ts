@@ -29,7 +29,7 @@ export interface UnitInfo {
 /** Nivel de un combatiente (jugador, compañero, mascota, escolta o enemigo). */
 export function levelOf(b: Battle, c: Combatant): number {
   if (c.enemy) return c.enemy.def.level;
-  if (c.kind === 'pet') return b.petInstance?.level ?? b.state.player.level;
+  if (c.kind === 'pet') return c.pet?.level ?? b.state.player.level;
   if (c.kind === 'escort') return b.state.escort?.level ?? b.state.player.level;
   return b.state.player.level;
 }

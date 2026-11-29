@@ -55,6 +55,8 @@ export interface Combatant {
   buffs: BattleBuff[];
   cooldowns: Record<string, number>;
   petBuffs: Array<{ stat: keyof PetStats; amount: number; turns: number }>;
+  /** Datos de la mascota (sólo kind 'pet'). */
+  pet?: Pets.PetInstance;
   defending: boolean;
   stealth: number;
   skipNext: boolean;
@@ -66,7 +68,7 @@ export interface Combatant {
 /** Guion de presentación: la escena lo reproduce en orden. */
 export type BattleEvent =
   /** Empieza el turno de `id`. `order`: quién actuará a continuación (incluido él). */
-  | { t: 'turn'; id: string; order: string[] }
+  | { t: 'turn'; id: string; order: string[]; next: string[]; round: number }
   /** Nombre de la acción (mensaje corto arriba). */
   | { t: 'say'; text: string }
   /** Línea informativa (jefe, estados...). */
@@ -91,14 +93,18 @@ export interface BattleResult {
   /** XP total de los enemigos vencidos (antes del reparto con compañeros). */
   xp: number;
   /** XP para la mascota. */
-  petXp: number;
+  /** XP de mascota por uid (las que estaban en pie en cada derrota). */
+  petXp: Record<string, number>;
+  /** XP base para las del equipo que no combatieron (se reparte a la mitad). */
+  petBenchXp: number;
   gold: number;
   items: Array<{ name: string; qty: number; rarity: string; id: string }>;
   kills: Enemy[];
   /** Enemigos del mapa que han caído o han sido vinculados (se quitan del mapa). */
   removed: Enemy[];
   /** Se vinculó una mascota activa (la interfaz la coloca). */
-  boundActivePet: boolean;
+  /** Una mascota vinculada entró en el equipo (hay que mostrarla en el mapa). */
+  boundTeamPet: boolean;
   /** Rondas jugadas. */
   rounds: number;
   /** El PNJ al que escoltabas cayó en esta batalla. */
@@ -158,10 +164,10 @@ export class Battle {
   outcome: BattleOutcome | null = null;
   /** Al jugador le toca elegir. */
   awaiting: Combatant | null = null;
-  /** Movimiento de la mascota ordenado para su próximo turno. */
-  petOrder: string | null = null;
-  /** «Inseparable»: ya resistió un golpe mortal en este combate. */
-  private petResisted = false;
+  /** Movimiento ordenado a cada mascota (por uid) para su próximo turno. */
+  petOrders: Record<string, string> = {};
+  /** «Inseparable»: mascotas que ya resistieron un golpe mortal en este combate. */
+  private petResisted = new Set<string>();
   readonly result: BattleResult;
   private get cls() {
     return getClass(this.state.player.classId);
@@ -177,14 +183,13 @@ export class Battle {
     this.dungeonId = opt.dungeonId;
     this.biome = opt.biome;
     const p = this.state.player;
-    this.result = { outcome: 'victory', xp: 0, petXp: 0, gold: 0, items: [], kills: [], removed: [], boundActivePet: false, rounds: 0 };
+    this.result = { outcome: 'victory', xp: 0, petXp: {}, petBenchXp: 0, gold: 0, items: [], kills: [], removed: [], boundTeamPet: false, rounds: 0 };
     this.add({ id: 'player', kind: 'player', side: 'party', name: p.name });
     const cd = this.companionDef;
     if (cd && !this.state.party.down && this.state.party.hp > 0) this.add({ id: 'ally', kind: 'ally', side: 'party', name: cd.name });
     const esc = this.state.escort;
     if (esc && esc.hp > 0) this.add({ id: 'escort', kind: 'escort', side: 'party', name: esc.name });
-    const pi = this.petInstance;
-    if (pi && !pi.down && pi.hp > 0) this.add({ id: 'pet', kind: 'pet', side: 'party', name: Pets.petName(pi) });
+    for (const pi of Pets.fighters(this.state.pets)) this.add({ id: `pet:${pi.uid}`, kind: 'pet', side: 'party', name: Pets.petName(pi), pet: pi });
     for (const e of opt.enemies) {
       if (e.hp <= 0) continue;
       this.add({ id: `e${e.uid}`, kind: 'enemy', side: 'foe', name: e.def.name, enemy: e, boss: !!e.def.boss });
@@ -196,8 +201,9 @@ export class Battle {
     const id = this.state.party?.active;
     return id ? (COMPANIONS.get(id) ?? null) : null;
   }
-  get petInstance(): Pets.PetInstance | null {
-    return this.state.pets?.active ?? null;
+  /** Mascotas que combaten (en el orden del equipo). */
+  petCombatants(): Combatant[] {
+    return this.combatants.filter((c) => c.kind === 'pet');
   }
   get derived(): Derived {
     return derive(this.state.player);
@@ -223,7 +229,7 @@ export class Battle {
     switch (c.kind) {
       case 'player': return this.state.player.hp;
       case 'ally': return this.state.party.down ? 0 : this.state.party.hp;
-      case 'pet': return this.petInstance && !this.petInstance.down ? this.petInstance.hp : 0;
+      case 'pet': return c.pet && !c.pet.down ? c.pet.hp : 0;
       case 'escort': return Math.max(0, this.state.escort?.hp ?? 0);
       default: return Math.max(0, c.enemy!.hp);
     }
@@ -249,9 +255,9 @@ export class Battle {
         if (hp <= 0) this.state.party.down = true;
         break;
       case 'pet':
-        if (this.petInstance) {
-          this.petInstance.hp = hp;
-          if (hp <= 0) this.petInstance.down = true;
+        if (c.pet) {
+          c.pet.hp = hp;
+          Pets.settleKO(c.pet);
         }
         break;
       case 'escort':
@@ -265,21 +271,32 @@ export class Battle {
     return c.buffs.filter((b) => b.stat === stat).reduce((s, b) => s + b.amount, 0);
   }
 
-  /** Poder pasivo de la mascota activa (si está en pie). */
-  get petPassive() {
-    const pi = this.petInstance;
+  /** Poder pasivo de una mascota (si está en pie). */
+  petPassive(c: Combatant) {
+    const pi = c.pet;
     return pi && !pi.down ? Pets.getSpecies(pi.species).passive ?? null : null;
   }
 
-  private bondTier(): number {
-    return this.petInstance ? Pets.bondTier(this.petInstance.bond) : 0;
+  /** Mayor potencia de un pasivo del equipo (p. ej. «vigía») entre las mascotas en pie. */
+  private teamPassive(id: string): number {
+    let best = 0;
+    for (const c of this.petCombatants()) {
+      if (c.dead) continue;
+      const ps = this.petPassive(c);
+      if (ps?.id === id) best = Math.max(best, ps.power);
+    }
+    return best;
+  }
+
+  private bondTier(c: Combatant): number {
+    return c.pet ? Pets.bondTier(c.pet.bond) : 0;
   }
 
   petStatsNow(c: Combatant): PetStats {
-    const pi = this.petInstance;
+    const pi = c.pet;
     const st = pi ? Pets.petStats(pi) : { hp: 1, atk: 0, def: 0, spd: 0, mag: 0 };
     for (const b of c.petBuffs) st[b.stat] += b.amount;
-    const ps = this.petPassive;
+    const ps = this.petPassive(c);
     if (ps?.id === 'furia' && this.hp(c) < this.maxHp(c) / 2) {
       st.atk += ps.power;
       st.mag += ps.power;
@@ -291,7 +308,7 @@ export class Battle {
     const slow = hasStatus(c.statuses, 'ralentizado') ? 2 : 0;
     const buff = this.buffTotal(c, 'ca') + (c.defending ? 2 : 0) - slow;
     switch (c.kind) {
-      case 'player': return this.derived.ac + buff + (this.petPassive?.id === 'vigia' ? this.petPassive.power : 0);
+      case 'player': return this.derived.ac + buff + this.teamPassive('vigia');
       case 'ally': return allyStatsFor(this.companionDef, this.state.player.level).ac + buff;
       case 'pet': return 10 + Math.floor(this.petStatsNow(c).def / 2) + buff;
       case 'escort': return 10 + Math.floor((this.state.escort?.level ?? 1) / 3) + buff;
@@ -329,18 +346,18 @@ export class Battle {
       .map((x) => x.c);
   }
 
-  /** Próximos `n` actores (incluye al que está actuando/esperando). */
-  upcoming(n = 8): string[] {
-    const out: string[] = [];
-    if (this.awaiting) out.push(this.awaiting.id);
-    for (let i = this.qi; i < this.queue.length; i++) if (!this.queue[i]!.dead) out.push(this.queue[i]!.id);
-    let guard = 0;
-    while (out.length < n && guard++ < 6) {
-      const r = this.sortedRound();
-      if (!r.length) break;
-      for (const c of r) out.push(c.id);
+  /**
+   * Marcador de turnos: quién queda por actuar en la ronda actual (empezando por
+   * el que actúa ahora) y el orden de la ronda siguiente (sin repetir la actual).
+   */
+  timeline(current?: Combatant): { round: number; order: string[]; next: string[] } {
+    const first = current ?? this.awaiting;
+    const order: string[] = first ? [first.id] : [];
+    for (let i = this.qi; i < this.queue.length; i++) {
+      const c = this.queue[i]!;
+      if (!c.dead && !order.includes(c.id)) order.push(c.id);
     }
-    return out.slice(0, n);
+    return { round: this.round, order, next: this.sortedRound().map((c) => c.id) };
   }
 
   drain(): BattleEvent[] {
@@ -352,10 +369,10 @@ export class Battle {
     this.events.push(e);
   }
 
-  private add(o: { id: string; kind: CombatantKind; side: Side; name: string; enemy?: Enemy; boss?: boolean }): Combatant {
+  private add(o: { id: string; kind: CombatantKind; side: Side; name: string; enemy?: Enemy; boss?: boolean; pet?: Pets.PetInstance }): Combatant {
     const c: Combatant = {
       id: o.id, kind: o.kind, side: o.side, name: o.name, statuses: [], buffs: [], cooldowns: {}, petBuffs: [],
-      defending: false, stealth: 0, skipNext: false, dead: false, boss: o.boss ?? false, ...(o.enemy ? { enemy: o.enemy } : {}),
+      defending: false, stealth: 0, skipNext: false, dead: false, boss: o.boss ?? false, ...(o.enemy ? { enemy: o.enemy } : {}), ...(o.pet ? { pet: o.pet } : {}),
     };
     this.combatants.push(c);
     return c;
@@ -401,7 +418,8 @@ export class Battle {
 
   private beginTurn(c: Combatant): void {
     c.defending = false;
-    this.emit({ t: 'turn', id: c.id, order: this.upcomingFrom(c) });
+    const tl = this.timeline(c);
+    this.emit({ t: 'turn', id: c.id, order: tl.order, next: tl.next, round: tl.round });
     // Daño por estados
     const tick = tickStatuses(this.rng, c.statuses);
     for (const part of tick.parts) {
@@ -429,13 +447,6 @@ export class Battle {
   private skipping = new Set<Combatant>();
   private skipTurn(c: Combatant): void {
     this.skipping.add(c);
-  }
-
-  private upcomingFrom(c: Combatant): string[] {
-    const out: string[] = [c.id];
-    for (let i = this.qi; i < this.queue.length; i++) if (!this.queue[i]!.dead) out.push(this.queue[i]!.id);
-    for (const x of this.sortedRound()) out.push(x.id);
-    return out.slice(0, 8);
   }
 
   private finishTurn(c: Combatant): void {
@@ -487,10 +498,10 @@ export class Battle {
     const d = t.kind === 'enemy' ? applyDefenses(raw, type, t.enemy!.def) : { amount: raw, note: '' as const };
     let amount = Math.max(1, d.amount);
     if (t.kind === 'pet') {
-      const ps = this.petPassive;
+      const ps = this.petPassive(t);
       if (ps?.id === 'tenaz') amount = Math.max(1, amount - ps.power);
-      if (amount >= this.hp(t) && this.hp(t) > 1 && this.bondTier() >= 3 && !this.petResisted) {
-        this.petResisted = true;
+      if (amount >= this.hp(t) && this.hp(t) > 1 && this.bondTier(t) >= 3 && !this.petResisted.has(t.id)) {
+        this.petResisted.add(t.id);
         amount = this.hp(t) - 1;
         this.emit({ t: 'info', text: `¡${t.name} aguanta por ti!`, kind: 'good' });
       }
@@ -549,8 +560,11 @@ export class Battle {
     this.result.kills.push(e);
     if (!this.result.removed.includes(e)) this.result.removed.push(e);
     this.result.xp += xpForKill(e.def.xp, e.def.level, lvl);
-    const pi = this.petInstance;
-    if (pi && !pi.down) this.result.petXp += Math.round(xpForKill(e.def.xp, e.def.level, pi.level) * 0.6);
+    for (const pc of this.petCombatants()) {
+      if (pc.dead || !pc.pet || pc.pet.down) continue;
+      this.result.petXp[pc.pet.uid] = (this.result.petXp[pc.pet.uid] ?? 0) + Math.round(xpForKill(e.def.xp, e.def.level, pc.pet.level) * 0.6);
+    }
+    this.result.petBenchXp += Math.round(xpForKill(e.def.xp, e.def.level, lvl) * 0.6);
     const rec = (st.record ??= emptyRecord());
     rec.kills++;
     this.emit({ t: 'info', text: `${e.def.name} cae derrotado.`, kind: 'good' });
@@ -973,10 +987,10 @@ export class Battle {
     const where = Pets.addPet(this.state.pets, pet, Date.now());
     this.emit({
       t: 'info',
-      text: where === 'lleno' ? `¡Vínculo logrado! Pero tu establo está lleno: ${sp.name} vuelve a la naturaleza.` : `¡${sp.name} se une a ti!${where === 'establo' ? ' Te espera en el establo.' : ''}`,
+      text: where === 'lleno' ? `¡Vínculo logrado! Pero la granja está llena: ${sp.name} vuelve a la naturaleza.` : where === 'granja' ? `Tu equipo está completo: ${sp.name} se queda en la granja de Tobías.` : `¡${sp.name} se une a ti!`,
       kind: where === 'lleno' ? 'warn' : 'good',
     });
-    if (where === 'activa') this.result.boundActivePet = true;
+    if (where === 'equipo') this.result.boundTeamPet = true;
     void Quests.onBind(this.state, sp.id);
     this.result.xp += Math.round(e.def.xp * 0.5);
     this.endPlayerAction();
@@ -984,9 +998,11 @@ export class Battle {
   }
 
   /** Ordena un movimiento a la mascota para su próximo turno (no gasta turno). */
-  setPetOrder(moveId: string | null): void {
-    const pi = this.petInstance;
-    this.petOrder = moveId && pi?.moves.includes(moveId) ? moveId : null;
+  setPetOrder(moveId: string | null, uid?: string): void {
+    const pi = (uid ? this.petCombatants().find((c) => c.pet?.uid === uid) : this.petCombatants()[0])?.pet;
+    if (!pi) return;
+    if (moveId && pi.moves.includes(moveId)) this.petOrders[pi.uid] = moveId;
+    else delete this.petOrders[pi.uid];
   }
 
   private canCommand(): string | null {
@@ -1156,19 +1172,20 @@ export class Battle {
   }
 
   private petReady(c: Combatant): PetMoveDef[] {
-    const pi = this.petInstance;
+    const pi = c.pet;
     if (!pi) return [];
     return pi.moves.map((m) => Pets.getMove(m)).filter((m): m is PetMoveDef => !!m && (c.cooldowns[m.id] ?? 0) <= 0);
   }
 
   private petAct(c: Combatant): void {
-    const pi = this.petInstance;
+    const pi = c.pet;
     if (!pi || pi.down) return;
-    const ps = this.petPassive;
+    const ps = this.petPassive(c);
     if (ps?.id === 'regen') this.heal(c, ps.power, true);
     if (ps?.id === 'cuidador' && this.state.player.hp < this.state.player.maxHp) this.heal(this.player, ps.power, true);
-    const order = this.petOrder ? Pets.getMove(this.petOrder) : undefined;
-    this.petOrder = null;
+    const ordered = this.petOrders[pi.uid];
+    const order = ordered ? Pets.getMove(ordered) : undefined;
+    delete this.petOrders[pi.uid];
     const ready = this.petReady(c);
     const pl = this.state.player;
     const foes = this.foes();
@@ -1225,9 +1242,9 @@ export class Battle {
   }
 
   private usePetMove(c: Combatant, m: PetMoveDef, target: Combatant | null): void {
-    const pi = this.petInstance!;
+    const pi = c.pet!;
     const st = this.petStatsNow(c);
-    if (m.cooldown > 0) c.cooldowns[m.id] = m.cooldown + 1 - (this.bondTier() >= 2 ? 1 : 0);
+    if (m.cooldown > 0) c.cooldowns[m.id] = m.cooldown + 1 - (this.bondTier(c) >= 2 ? 1 : 0);
     const color = PET_TYPE_COLOR[m.type] ?? '#ffffff';
     this.emit({ t: 'say', text: m.name });
     if (m.kind === 'curar') {
@@ -1260,7 +1277,8 @@ export class Battle {
     const targets = m.radius ? this.foes() : [target];
     this.emit({ t: 'attack', from: c.id, to: targets.map((x) => x.id), style: m.range > 1 ? 'cast' : 'melee', dmgType: PET_DAMAGE[m.type] ?? 'contundente', color });
     pi.bond = Math.min(100, pi.bond + 0.2);
-    const hunter = this.petPassive?.id === 'cazador' ? this.petPassive.power : 0;
+    const ph = this.petPassive(c);
+    const hunter = ph?.id === 'cazador' ? ph.power : 0;
     for (const t of targets) {
       for (let h = 0; h < (m.hits ?? 1) && !t.dead; h++) {
         if (!this.rng.chance(m.accuracy ?? 0.9)) {
