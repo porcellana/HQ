@@ -108,6 +108,10 @@ export function settingsScreen(
         { value: 'corta', label: 'Corta' },
         { value: 'sin', label: 'Sin' },
       ]),
+      row('Control de mascotas', 'petControl', [
+        { value: 'manual', label: 'Manual' },
+        { value: 'auto', label: 'Automático' },
+      ]),
       row('Joystick virtual', 'joystick', onOff),
       row('Mano dominante', 'hand', [
         { value: 'derecha', label: 'Derecha' },

@@ -2,6 +2,13 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.23.0 · 2026-11-29 — Turno manual de las mascotas
+
+- **Tú decides lo que hace cada mascota**: cuando llega el turno de una mascota del equipo la batalla espera y muestra el MISMO menú que al personaje, adaptado a ella: una barra compacta con su retrato 3D, nombre, nivel, tipo, PV y estados (con propiedades al mantener pulsado), el icono resaltado en el marcador de turnos y el menú teñido con el color de su tipo.
+- **Acciones**: 🐾 Atacar (ataque natural, siempre disponible), ✨ Movimientos (por tipo: Ataque/Apoyo, recarga ⏳/↻, tipo, ★ «recomendado» = lo que elegiría la IA; mantén pulsado para ver el efecto), 🎒 Objeto (pociones sobre ella o un aliado; atenuado con motivo si no sirve), 🛡 Defender (+2 CA) y 🚪 Retirada (sale del combate y queda a salvo, sin heridas; sólo cobra la parte de reserva del XP). Selector de objetivo igual que el del PJ (enemigos o aliados).
+- **Auto**: botón «Auto» (esa mascota actúa sola el resto del combate) y «Todas». Ajuste **Control de mascotas** (Manual por defecto / Automático); las órdenes de Mascotas siguen valiendo en automático. Una mascota aturdida, dormida o sorprendida pierde el turno con un mensaje pequeño. El compañero no cambia.
+- Lógica pura en `Battle`: `legalPetActions(uid)`, `petAct(uid, acción)`, `setPetAuto`, `petTurn`, `petManual`; la IA se reutiliza (`petChoose`) y la sugerencia no consume el azar. Apoyos de mascota (curar/proteger/mejora de equipo) ahora pueden ir a cualquier aliado. Sin cambios de guardado. Tests: `v023`.
+
 ## v0.22.1 · 2026-11-29 — Señalar criaturas vinculables
 
 - **Mapa 3D**: las criaturas vinculables llevan un hilo de luz turquesa/ámbar que serpentea en espiral por sus patas, motas lentas y una **huella flotante** sobre la cabeza (a un lado del icono de alerta); las raras y ✨ con tercer hilo, destellos dorados y emblema dorado con estrellas orbitando. Pulsa cuando la probabilidad es alta («buen momento»). Convive con el halo de amenaza del suelo. Los no vinculables no llevan aura.

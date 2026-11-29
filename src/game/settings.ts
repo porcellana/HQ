@@ -57,6 +57,8 @@ export interface Settings {
   showVision: boolean;
   /** Animaciones de captura de bestias (v0.21.1). */
   captureAnim: 'completa' | 'corta' | 'sin';
+  /** Control de las mascotas del equipo en batalla (v0.22). */
+  petControl: 'manual' | 'auto';
   /** Anillo de alcance al lanzar desde el mapa (v0.21). */
   showRange: boolean;
   /** Señalar criaturas vinculables en mapa y batalla (v0.22.1). */
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   petsOnMap: 'una',
   showVision: false,
   captureAnim: 'completa',
+  petControl: 'manual',
   showRange: true,
   showBindable: true,
 };

@@ -7,6 +7,7 @@
  * src/game/battle (lógica pura) y se reproduce en una escena aparte; al acabar,
  * `finishBattle` aplica el resultado (XP, mapa, muerte).
  */
+import { captureInfo, type CaptureInfo } from './pets/captureInfo';
 import { stepCurve, followK } from '@/engine/motion';
 import { stepSfxFor } from '@/data/music';
 import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
@@ -18,7 +19,6 @@ import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
-import { captureInfo, type CaptureInfo } from './pets/captureInfo';
 import { ELEMENT_COLOR, MELEE_REACH, defaultPreview, mapActions, reachDist, reachTargets, skillCostOf, type Element, type MapAction, type Opener } from './ranged';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
@@ -252,6 +252,8 @@ export class Game {
   mapPets: PetUnit[] = [];
   /** Cuántas mascotas del equipo te siguen por el mapa (ajuste; en batalla participan todas). */
   petsOnMap: 'ninguna' | 'una' | 'todas' = 'una';
+  /** Control de las mascotas en batalla (ajuste v0.22). */
+  petControl: 'manual' | 'auto' = 'manual';
   /** PNJ al que escoltas (sus datos están en state.escort). */
   escort: PetUnit | null = null;
   fx: Fx[] = [];
@@ -1035,7 +1037,7 @@ export class Game {
     this.preview = null;
     const party = this.state.party;
     if (this.ally && party.down) this.msg(`${this.companionDef?.name ?? 'Tu compañero'} está caído y no lucha.`, 'warn');
-    const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
+    const b = new Battle({ state: this.state, rng: this.rng, enemies, petControl: this.petControl, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
     b.petOrders = { ...this.petOrders };
     this.petOrders = {};
     this.battle = b;

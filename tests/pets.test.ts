@@ -210,6 +210,7 @@ describe('mascota en batalla', () => {
       e.hp = 200;
       e.maxHp = 200;
       g.state.player.hp = g.state.player.maxHp = 999;
+      g.petControl = 'auto';
       const b = g.beginBattle([e]);
       expect(b.petCombatants().length).toBe(1);
       for (let i = 0; i < 60 && !b.ended; i++) {

@@ -67,6 +67,8 @@ export interface Combatant {
   skipNext: boolean;
   /** Ya cayó (no actúa ni es objetivo). */
   dead: boolean;
+  /** Mascota que se retiró del combate (queda a salvo; `dead` también es true). */
+  withdrawn?: boolean;
   boss: boolean;
 }
 
@@ -87,6 +89,8 @@ export type BattleEvent =
   | { t: 'buff'; id: string; text: string }
   | { t: 'defend'; id: string }
   | { t: 'death'; id: string }
+  /** Una mascota se retira del combate (v0.22). */
+  | { t: 'withdraw'; id: string }
   /** Intento de vínculo (v0.21.1): la escena lo anima (lanzamiento, absorción, sacudidas y resultado). */
   | { t: 'capture'; to: string; success: boolean; shakes: 1 | 2 | 3; chance: number; species: string; level: number; shiny: boolean; where?: 'equipo' | 'granja' | 'lleno'; uid?: string }
   | { t: 'summon'; id: string }
@@ -130,6 +134,45 @@ export interface BattleOptions {
   surprise?: { foes?: number[]; party?: boolean };
   /** Apertura (v0.21): acción lanzada desde el mapa que se resuelve antes de la ronda 1, sin gastar tu turno. */
   opener?: { kind: 'skill' | 'attack' | 'item'; id: string; targetUid: number };
+  /** Control de las mascotas del equipo (v0.22): 'manual' = esperan tu orden; 'auto' = actúan solas (por defecto en el motor). */
+  petControl?: 'manual' | 'auto';
+}
+
+/** Acción de una mascota en su turno (v0.22). */
+export type PetAction =
+  | { kind: 'attack'; target?: string }
+  | { kind: 'move'; move: string; target?: string }
+  | { kind: 'item'; item: string; target?: string }
+  | { kind: 'defend' }
+  | { kind: 'retreat' }
+  | { kind: 'auto' };
+
+export interface PetMoveOption {
+  move: PetMoveDef;
+  usable: boolean;
+  reason: string | null;
+  target: TargetKind;
+  /** Ids de objetivos válidos (vacío si no hace falta elegir). */
+  targets: string[];
+  cooldown: number;
+  recommended: boolean;
+}
+
+export interface PetItemOption {
+  item: ItemInstance;
+  usable: boolean;
+  reason: string | null;
+  target: TargetKind;
+}
+
+export interface PetLegal {
+  uid: string;
+  attack: { usable: boolean; reason: string | null; targets: string[] };
+  moves: PetMoveOption[];
+  items: PetItemOption[];
+  retreat: { usable: boolean; reason: string | null };
+  /** Lo que haría la IA (sugerencia discreta). */
+  recommended: { kind: 'attack' | 'move'; move?: string; target?: string } | null;
 }
 
 export interface Hooks {
@@ -177,6 +220,11 @@ export class Battle {
   awaiting: Combatant | null = null;
   /** Movimiento ordenado a cada mascota (por uid) para su próximo turno. */
   petOrders: Record<string, string> = {};
+  /** Control de mascotas (v0.22). */
+  petControl: 'manual' | 'auto';
+  /** Mascotas que actúan solas lo que queda de combate (uid) y «todas». */
+  readonly autoPets = new Set<string>();
+  autoAllPets = false;
   /** «Inseparable»: mascotas que ya resistieron un golpe mortal en este combate. */
   private petResisted = new Set<string>();
   readonly result: BattleResult;
@@ -191,6 +239,7 @@ export class Battle {
   constructor(opt: BattleOptions) {
     this.state = opt.state;
     this.rng = opt.rng;
+    this.petControl = opt.petControl ?? 'auto';
     this.dungeonId = opt.dungeonId;
     this.biome = opt.biome;
     const p = this.state.player;
@@ -497,6 +546,15 @@ export class Battle {
       }
     } else c.skipNext = false;
     if (c.kind === 'player') this.awaiting = c;
+    else if (c.kind === 'pet' && c.pet && this.petManual(c)) {
+      this.petTick(c);
+      if (!this.ended) this.awaiting = c;
+    }
+  }
+
+  /** ¿Esta mascota espera tu orden en su turno? */
+  petManual(c: Combatant): boolean {
+    return c.kind === 'pet' && this.petControl === 'manual' && !this.autoAllPets && !!c.pet && !this.autoPets.has(c.pet.uid);
   }
 
   private skipping = new Set<Combatant>();
@@ -521,7 +579,7 @@ export class Battle {
     if (this.ended || c.dead || this.skipping.has(c)) return;
     if (c.kind === 'enemy') this.enemyAct(c);
     else if (c.kind === 'ally') this.allyAct(c);
-    else if (c.kind === 'pet') this.petAct(c);
+    else if (c.kind === 'pet') this.petAutoTurn(c);
   }
 
   private checkEnd(): void {
@@ -1004,12 +1062,22 @@ export class Battle {
     const target = targetId ? this.get(targetId) : me;
     if (!target || target.side !== 'party' || target.dead) return { ok: false, error: 'Elige un aliado.' };
     this.emit({ t: 'say', text: def.name });
-    this.emit({ t: 'attack', from: me.id, to: [target.id], style: 'self', color: '#60e070' });
+    this.applyAllyItem(me, it, target);
+    removeQty(p, uid, 1);
+    this.endPlayerAction();
+    return { ok: true };
+  }
+
+  /** Efecto de un objeto de apoyo (curar, restaurar, purificar, mejorar) de `actor` sobre `target`. */
+  private applyAllyItem(actor: Combatant, it: ItemInstance, target: Combatant): void {
+    const use = itemDef(it).use!;
+    const p = this.state.player;
+    this.emit({ t: 'attack', from: actor.id, to: [target.id], style: 'self', color: '#60e070' });
     if (use.heal) this.heal(target, roll(this.rng, use.heal).total);
-    if (use.restore) {
+    if (use.restore && actor.kind === 'player') {
       const before = p.mp;
       p.mp = Math.min(p.maxMp, p.mp + roll(this.rng, use.restore).total);
-      this.emit({ t: 'mp', id: me.id, amount: p.mp - before });
+      this.emit({ t: 'mp', id: actor.id, amount: p.mp - before });
     }
     if (use.cleanse) {
       target.statuses = [];
@@ -1019,9 +1087,6 @@ export class Battle {
       target.buffs.push({ ...use.buff, turns: use.buff.turns + 1 });
       this.emit({ t: 'buff', id: target.id, text: `+${use.buff.amount} ${use.buff.stat === 'ca' ? 'CA' : use.buff.stat}` });
     }
-    removeQty(p, uid, 1);
-    this.endPlayerAction();
-    return { ok: true };
   }
 
   /** Runa de vínculo sobre una criatura salvaje. */
@@ -1067,7 +1132,7 @@ export class Battle {
 
   private canCommand(): string | null {
     if (this.ended) return 'La batalla ha terminado.';
-    if (!this.awaiting) return 'Espera tu turno.';
+    if (this.awaiting?.kind !== 'player') return 'Espera tu turno.';
     return null;
   }
 
@@ -1244,18 +1309,36 @@ export class Battle {
     return pi.moves.map((m) => Pets.getMove(m)).filter((m): m is PetMoveDef => !!m && (c.cooldowns[m.id] ?? 0) <= 0);
   }
 
-  private petAct(c: Combatant): void {
-    const pi = c.pet;
-    if (!pi || pi.down) return;
+  /** Pasivas de inicio de turno de una mascota (regeneración, cuidador). */
+  private petTick(c: Combatant): void {
     const ps = this.petPassive(c);
     if (ps?.id === 'regen') this.heal(c, ps.power, true);
     if (ps?.id === 'cuidador' && this.state.player.hp < this.state.player.maxHp) this.heal(this.player, ps.power, true);
+  }
+
+  /** Turno automático (IA o orden). */
+  private petAutoTurn(c: Combatant): void {
+    const pi = c.pet;
+    if (!pi || pi.down) return;
+    this.petTick(c);
+    this.petAutoRun(c);
+  }
+
+  private petAutoRun(c: Combatant): void {
+    const pi = c.pet!;
     const ordered = this.petOrders[pi.uid];
     const order = ordered ? Pets.getMove(ordered) : undefined;
     delete this.petOrders[pi.uid];
+    const pick = this.petChoose(c, false, order);
+    if (pick) this.usePetMove(c, pick.m, pick.t);
+  }
+
+  /** Decisión de la IA de la mascota. Con `peek` no consume el azar (sirve para sugerir). */
+  private petChoose(c: Combatant, peek: boolean, order?: PetMoveDef): { m: PetMoveDef; t: Combatant | null } | null {
     const ready = this.petReady(c);
     const pl = this.state.player;
     const foes = this.foes();
+    const chance = (p: number) => (peek ? p >= 0.5 : this.rng.chance(p));
     // Apoyo: curar / proteger / mejorar si hace falta.
     const supportPick = (): PetMoveDef | null => {
       const petHp = this.hp(c) / Math.max(1, this.maxHp(c));
@@ -1268,18 +1351,18 @@ export class Battle {
       const cleanse = ready.find((m) => m.kind === 'curar' && m.cleanse && !m.self);
       if (cleanse && this.player.statuses.length) return cleanse;
       const team = ready.find((m) => m.kind === 'mejora' && m.teamBuff && !this.player.buffs.some((b) => b.stat === m.teamBuff!.stat));
-      if (team && this.rng.chance(0.5)) return team;
+      if (team && chance(0.5)) return team;
       const buff = ready.find((m) => m.kind === 'mejora' && m.buff);
-      if (buff && !c.petBuffs.length && this.rng.chance(0.3)) return buff;
+      if (buff && !c.petBuffs.length && chance(0.3)) return buff;
       return null;
     };
     if (order && ready.includes(order)) {
-      if (order.kind !== 'daño') return this.usePetMove(c, order, null);
+      if (order.kind !== 'daño') return { m: order, t: null };
       const t = this.bestPetTarget(order);
-      if (t) return this.usePetMove(c, order, t);
+      if (t) return { m: order, t };
     }
     const sup = supportPick();
-    if (sup) return this.usePetMove(c, sup, null);
+    if (sup) return { m: sup, t: null };
     let best: { m: PetMoveDef; t: Combatant; score: number } | null = null;
     for (const m of ready) {
       if (m.kind !== 'daño') continue;
@@ -1289,7 +1372,154 @@ export class Battle {
         if (!best || score > best.score) best = { m, t, score };
       }
     }
-    if (best) this.usePetMove(c, best.m, best.t);
+    return best ? { m: best.m, t: best.t } : null;
+  }
+
+  // ================================================== turno manual de la mascota (v0.22)
+  /** Ataque natural de la mascota (siempre disponible). */
+  petBasicMove(c: Combatant): PetMoveDef {
+    const sp = Pets.getSpecies(c.pet!.species);
+    return { id: '_natural', name: 'Atacar', icon: '🐾', type: sp.type, kind: 'daño', description: 'Ataque natural de la mascota.', dice: '1d4', stat: 'atk', range: 1, accuracy: 0.95, cooldown: 0 };
+  }
+
+  /** Mascota que espera orden (o la indicada por uid). */
+  petTurn(uid?: string): Combatant | null {
+    const a = this.awaiting;
+    if (a?.kind === 'pet' && a.pet && (!uid || a.pet.uid === uid)) return a;
+    return null;
+  }
+
+  moveTargetKind(m: PetMoveDef): TargetKind {
+    if (m.kind === 'daño') return m.radius ? 'allEnemies' : 'enemy';
+    if (m.kind === 'curar') return m.self ? 'self' : 'ally';
+    if (m.kind === 'proteger') return 'ally';
+    if (m.kind === 'mejora') return m.teamBuff ? 'ally' : 'self';
+    return 'self';
+  }
+
+  /** Objetos que una mascota puede usar (pociones sobre sí o aliados). */
+  petItemReason(it: ItemInstance): string | null {
+    const u = itemDef(it).use;
+    if (!u || u.outOfCombatOnly) return 'No se puede usar en combate.';
+    if (u.bind || u.damage) return 'Sólo el aventurero lo maneja.';
+    if (!u.heal && !u.cleanse && !u.buff) return 'La mascota no usa este recurso.';
+    return null;
+  }
+
+  /** Acciones legales de una mascota (esté o no en su turno): coste, recarga y objetivos. */
+  legalPetActions(uid?: string): PetLegal | null {
+    const c = uid ? this.petCombatants().find((x) => x.pet?.uid === uid) : (this.petTurn() ?? this.petCombatants()[0]);
+    if (!c?.pet) return null;
+    const foes = this.foes().map((f) => f.id);
+    const allies = this.party().map((x) => x.id);
+    const sug = c.dead ? null : this.petChoose(c, true);
+    const moves: PetMoveOption[] = c.pet.moves
+      .map((id) => Pets.getMove(id))
+      .filter((m): m is PetMoveDef => !!m)
+      .map((m) => {
+        const cd = c.cooldowns[m.id] ?? 0;
+        const target = this.moveTargetKind(m);
+        let reason: string | null = null;
+        if (cd > 0) reason = `Recarga: ${cd} turno${cd > 1 ? 's' : ''}`;
+        else if ((target === 'enemy' || target === 'allEnemies') && !foes.length) reason = 'No hay enemigos.';
+        const targets = target === 'enemy' ? foes : target === 'ally' ? allies : [];
+        return { move: m, usable: !reason, reason, target, targets, cooldown: cd, recommended: sug?.m.id === m.id };
+      });
+    const items: PetItemOption[] = this.state.player.inventory
+      .filter((it) => { const u = itemDef(it).use; return !!u && !u.outOfCombatOnly; })
+      .map((it) => {
+        const reason = this.petItemReason(it);
+        return { item: it, usable: !reason, reason, target: this.itemTarget(it) };
+      });
+    return {
+      uid: c.pet.uid,
+      attack: { usable: foes.length > 0, reason: foes.length ? null : 'No hay enemigos.', targets: foes },
+      moves, items,
+      retreat: { usable: true, reason: null },
+      recommended: sug ? { kind: 'move', move: sug.m.id, ...(sug.t ? { target: sug.t.id } : {}) } : foes.length ? { kind: 'attack', target: foes[0]! } : null,
+    };
+  }
+
+  /** Ejecuta la acción de la mascota que espera su turno. */
+  petAct(uid: string, a: PetAction): { ok: boolean; error?: string } {
+    if (this.ended) return { ok: false, error: 'La batalla ha terminado.' };
+    const c = this.petTurn(uid);
+    if (!c?.pet) return { ok: false, error: 'No es el turno de esa mascota.' };
+    const foeOf = (id?: string): Combatant | null => {
+      const t = id ? this.get(id) : this.foes()[0];
+      return t && !t.dead && t.side === 'foe' ? t : null;
+    };
+    const done = (): { ok: boolean } => {
+      this.awaiting = null;
+      this.finishTurn(c);
+      return { ok: true };
+    };
+    switch (a.kind) {
+      case 'attack': {
+        const t = foeOf(a.target);
+        if (!t) return { ok: false, error: 'Elige un enemigo.' };
+        this.usePetMove(c, this.petBasicMove(c), t);
+        return done();
+      }
+      case 'move': {
+        const m = c.pet.moves.includes(a.move) ? Pets.getMove(a.move) : undefined;
+        if (!m) return { ok: false, error: 'Esa mascota no conoce ese movimiento.' };
+        const cd = c.cooldowns[m.id] ?? 0;
+        if (cd > 0) return { ok: false, error: `${m.name}: recarga ${cd} turno${cd > 1 ? 's' : ''}.` };
+        const kind = this.moveTargetKind(m);
+        let t: Combatant | null = null;
+        if (kind === 'enemy' || kind === 'allEnemies') {
+          t = foeOf(kind === 'enemy' ? a.target : undefined);
+          if (!t) return { ok: false, error: 'Elige un enemigo.' };
+        } else if (kind === 'ally') {
+          t = a.target ? this.get(a.target) ?? null : this.player;
+          if (!t || t.dead || t.side !== 'party') return { ok: false, error: 'Elige un aliado.' };
+        }
+        this.usePetMove(c, m, t);
+        return done();
+      }
+      case 'item': {
+        const it = this.state.player.inventory.find((x) => x.uid === a.item);
+        if (!it) return { ok: false, error: 'No tienes ese objeto.' };
+        const why = this.petItemReason(it);
+        if (why) return { ok: false, error: why };
+        const t = a.target ? this.get(a.target) : c;
+        if (!t || t.dead || t.side !== 'party') return { ok: false, error: 'Elige un aliado.' };
+        this.emit({ t: 'say', text: itemDef(it).name });
+        this.applyAllyItem(c, it, t);
+        removeQty(this.state.player, it.uid, 1);
+        return done();
+      }
+      case 'defend':
+        c.defending = true;
+        this.emit({ t: 'say', text: 'Defender' });
+        this.emit({ t: 'defend', id: c.id });
+        return done();
+      case 'retreat':
+        c.dead = true;
+        c.withdrawn = true;
+        c.statuses = [];
+        this.emit({ t: 'say', text: `${c.name} se retira` });
+        this.emit({ t: 'withdraw', id: c.id });
+        this.awaiting = null;
+        this.skipping.delete(c);
+        this.checkEnd();
+        return { ok: true };
+      case 'auto':
+        this.petAutoRun(c);
+        return done();
+    }
+  }
+
+  /** «Auto»: la mascota (o todas) actúan solas el resto del combate. Si le tocaba, actúa ya. */
+  setPetAuto(uid: string | null, on: boolean): void {
+    if (uid === null) {
+      this.autoAllPets = on;
+      if (!on) this.autoPets.clear();
+    } else if (on) this.autoPets.add(uid);
+    else this.autoPets.delete(uid);
+    const w = this.petTurn();
+    if (on && w?.pet && (uid === null || w.pet.uid === uid)) this.petAct(w.pet.uid, { kind: 'auto' });
   }
 
   private avg(dice: string): number {
@@ -1313,25 +1543,27 @@ export class Battle {
     const st = this.petStatsNow(c);
     if (m.cooldown > 0) c.cooldowns[m.id] = m.cooldown + 1 - (this.bondTier(c) >= 2 ? 1 : 0);
     const color = PET_TYPE_COLOR[m.type] ?? '#ffffff';
+    /** Destino de los apoyos: el aliado elegido (por defecto, tú). */
+    const ally = target && target.side === 'party' && !target.dead ? target : this.player;
     this.emit({ t: 'say', text: m.name });
     if (m.kind === 'curar') {
       const amount = roll(this.rng, m.heal ?? '1d6').total + Math.floor(st.mag / 3);
-      const to = m.self ? c : this.player;
+      const to = m.self ? c : ally;
       this.emit({ t: 'attack', from: c.id, to: [to.id], style: 'self', color: '#60e070' });
       this.heal(to, amount);
       if (m.cleanse && !m.self) to.statuses = [];
       return;
     }
     if (m.kind === 'proteger' && m.shield) {
-      this.emit({ t: 'attack', from: c.id, to: ['player'], style: 'self', color });
-      this.player.buffs.push({ stat: 'ca', amount: m.shield.amount, turns: m.shield.turns + 1 });
-      this.emit({ t: 'buff', id: 'player', text: `+${m.shield.amount} CA` });
+      this.emit({ t: 'attack', from: c.id, to: [ally.id], style: 'self', color });
+      ally.buffs.push({ stat: 'ca', amount: m.shield.amount, turns: m.shield.turns + 1 });
+      this.emit({ t: 'buff', id: ally.id, text: `+${m.shield.amount} CA` });
       return;
     }
     if (m.kind === 'mejora' && m.teamBuff) {
-      this.emit({ t: 'attack', from: c.id, to: ['player'], style: 'self', color });
-      this.player.buffs.push({ ...m.teamBuff, turns: m.teamBuff.turns + 1 });
-      this.emit({ t: 'buff', id: 'player', text: `+${m.teamBuff.amount} ${m.teamBuff.stat}` });
+      this.emit({ t: 'attack', from: c.id, to: [ally.id], style: 'self', color });
+      ally.buffs.push({ ...m.teamBuff, turns: m.teamBuff.turns + 1 });
+      this.emit({ t: 'buff', id: ally.id, text: `+${m.teamBuff.amount} ${m.teamBuff.stat}` });
       return;
     }
     if (m.kind === 'mejora' && m.buff) {

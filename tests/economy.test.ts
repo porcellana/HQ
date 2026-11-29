@@ -198,6 +198,7 @@ describe('bombas en batalla', () => {
     g.enemies = [];
     const e = g.spawnEnemy('goblin', g.playerPos.x + 2, g.playerPos.y + 2)!;
     addItem(s.player, createItem('bomba_fuego', 'comun', new Rng(1), { qty: 2 }));
+    g.petControl = 'auto';
     const b = g.beginBattle([e]);
     for (let i = 0; i < 50 && !b.awaiting && !b.ended; i++) b.step();
     const foe = b.foes()[0]!;

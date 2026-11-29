@@ -321,15 +321,15 @@ export function describePetMove(m: PetMoveDef, st: { atk: number; mag: number })
   }
   if (m.kind === 'curar') {
     const flatH = Math.floor(st.mag / 3);
-    lines.push({ tone: 'good', text: `Cura ${diceText(m.heal ?? '1d6', flatH)} ${m.self ? 'a la mascota' : 'a ti'}` }, { tone: 'info', text: `Rango ${rangeText(diceRange(m.heal ?? '1d6', flatH))}` });
-    if (m.cleanse) lines.push({ tone: 'good', text: 'Quita tus estados alterados' });
+    lines.push({ tone: 'good', text: `Cura ${diceText(m.heal ?? '1d6', flatH)} ${m.self ? 'a la mascota' : 'al aliado elegido'}` }, { tone: 'info', text: `Rango ${rangeText(diceRange(m.heal ?? '1d6', flatH))}` });
+    if (m.cleanse) lines.push({ tone: 'good', text: 'Quita los estados alterados del aliado' });
   }
   if (m.shield) lines.push({ tone: 'good', text: `+${m.shield.amount} CA ${m.shield.turns} turnos` });
   if (m.teamBuff) lines.push({ tone: 'good', text: `Equipo: +${m.teamBuff.amount} ${m.teamBuff.stat} ${m.teamBuff.turns} turnos` });
   if (m.buff) lines.push({ tone: 'good', text: `Mascota: +${m.buff.amount} ${String(m.buff.stat)} ${m.buff.turns} turnos` });
   if (m.applyStatus) lines.push(statusLine(m.applyStatus));
   return {
-    icon: m.icon, name: m.name, kind: `Orden de mascota · ${m.kind}`, description: m.description, target: m.kind === 'daño' ? (m.radius ? 'Todos los enemigos' : 'Un enemigo') : m.self ? 'La mascota' : 'Tú',
+    icon: m.icon, name: m.name, kind: `Movimiento · ${m.kind}`, description: m.description, target: m.kind === 'daño' ? (m.radius ? 'Todos los enemigos' : 'Un enemigo') : m.kind === 'mejora' && !m.teamBuff ? 'La mascota' : m.self ? 'La mascota' : 'Un aliado',
     chips: [{ tone: 'cost', text: m.cooldown > 0 ? `⏳ Recarga ${m.cooldown}` : 'Sin recarga' }, { tone: 'info', text: m.range > 1 ? `Alcance ${m.range}` : 'Cuerpo a cuerpo' }], lines,
   };
 }

@@ -120,6 +120,7 @@ describe('en batalla', () => {
   it('golpes múltiples, drenaje y apoyo funcionan', () => {
     const { g, pet, e } = setup('cienin', 12, ['hojas_navaja', 'drenaje']);
     pet.hp = 3;
+    g.petControl = 'auto';
     const b = g.beginBattle([e]);
     for (let i = 0; i < 40 && !b.ended && e.hp === 400; i++) {
       b.step();

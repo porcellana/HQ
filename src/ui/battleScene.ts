@@ -11,10 +11,10 @@
  * Sin carteles grandes ni zoom brusco de cámara.
  */
 import { PET_SPECIES } from '@/data/registry';
-import type { DamageType } from '@/data/schema';
+import type { DamageType, PetMoveDef } from '@/data/schema';
 import type { SfxId } from '@/game/game';
 import type { Game } from '@/game/game';
-import { Battle, SPELL_COLORS, type BattleEvent, type BattleResult, type Combatant, type TargetKind } from '@/game/battle/battle';
+import { Battle, PET_TYPE_COLOR, SPELL_COLORS, type BattleEvent, type BattleResult, type Combatant, type TargetKind } from '@/game/battle/battle';
 import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
 import { turnBarPlan } from '@/game/battle/turnbar';
@@ -37,12 +37,13 @@ import { clockAt, dayClock } from '@/gfx/world3d/daycycle';
 import { Fx3D, buffBurst, critBurst, dissolveDust, explosion, healBurst, impact, shockRing, statusPuff, trailPuff } from '@/gfx/world3d/fx3d';
 import { beastRig, humanoidRig, type Rig } from '@/gfx/world3d/models';
 import type { AnimState } from '@/gfx/world3d/anim';
-import { rigPortrait } from '@/gfx/world3d/studio';
+import { rigPortrait, speciesPortrait } from '@/gfx/world3d/studio';
 import { itemIconElement } from '@/gfx/items';
 import type { HumanoidColors } from '@/gfx/look';
 import { ambientPos, ambientSpec, attackKind, damageStyle, elementOf, ghostStep, healStyle, hitStop, hpColor, missStyle, type AmbientSpec, type NumStyle } from '@/gfx/battleFx';
 import { drawAura, drawCritStar, drawExplosion, drawHealLight, drawShock, drawSlash, drawThrust, makeVignette } from './battleFxDraw';
 import { h } from './dom';
+import './v023.css';
 import { CaptureDirector, type CaptureView } from './captureScene';
 import type { CaptureMode } from '@/gfx/world3d/capture3d';
 import { lootSummary } from './lootSummary';
@@ -162,6 +163,8 @@ interface Fx {
   draw(ctx: CanvasRenderingContext2D, k: number): void;
 }
 
+type Sheet = 'skills' | 'items' | 'orders' | 'pmoves';
+
 interface Tween {
   t: number;
   d: number;
@@ -189,6 +192,10 @@ export class BattleScene {
   private tabMem: Record<string, string> = {};
   private readonly panelEl: HTMLDivElement;
   private readonly btns: Record<'attack' | 'skill' | 'item' | 'defend' | 'flee', HTMLButtonElement>;
+  private btnParts: Partial<Record<keyof BattleScene['btns'], { ico: HTMLElement; label: HTMLElement }>> = {};
+  /** Barra de la mascota que actúa (v0.23). */
+  private petBarEl!: HTMLDivElement;
+  private dockEl!: HTMLDivElement;
   private units = new Map<string, Unit>();
   private fx3: Fx3D;
   private floats: FloatText[] = [];
@@ -225,7 +232,7 @@ export class BattleScene {
   // Entrada del jugador
   private choose: (() => void) | null = null;
   private targeting: { kind: TargetKind; valid: Set<string>; run(id: string): { ok: boolean; error?: string } } | null = null;
-  private drawer: 'skills' | 'items' | 'orders' | null = null;
+  private drawer: Sheet | null = null;
   private finished = false;
   private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement; turn: HTMLElement }>();
 
@@ -250,19 +257,29 @@ export class BattleScene {
     this.stage = h('div', { class: 'b-stage' }, [this.glCanvas, this.canvas, this.orderEl, this.msgEl, this.infoBtn, this.infoEl]);
     this.partyEl = h('div', { class: 'b-party' });
     const mk = (key: keyof BattleScene['btns'], ico: string, label: string, fn: () => void) => {
-      const b = h('button', { class: `b-btn b-${key}`, onClick: fn, attrs: { 'aria-label': label } }, [h('span', { class: 'ico', text: ico }), h('span', { text: label })]);
+      const ic = h('span', { class: 'ico', text: ico });
+      const lb = h('span', { text: label });
+      const b = h('button', { class: `b-btn b-${key}`, onClick: fn, attrs: { 'aria-label': label } }, [ic, lb]);
+      this.btnParts[key] = { ico: ic, label: lb };
       return b;
     };
     this.btns = {
       attack: mk('attack', '⚔️', 'Atacar', () => this.onAttack()),
       skill: mk('skill', '✨', 'Habilidad', () => this.toggleDrawer('skills')),
       item: mk('item', '🎒', 'Objeto', () => this.toggleDrawer('items')),
-      defend: mk('defend', '🛡️', 'Defender', () => this.tapFx(() => this.run(() => d.battle.defend()))),
+      defend: mk('defend', '🛡️', 'Defender', () => this.tapFx(() => this.run(() => { const pc = d.battle.petTurn(); return pc ? d.battle.petAct(pc.pet!.uid, { kind: 'defend' }) : d.battle.defend(); }))),
       flee: mk('flee', '🏃', 'Huir', () => this.onFlee()),
     };
     this.btns.attack.title = 'Atacar (1)'; this.btns.skill.title = 'Habilidad (2)'; this.btns.item.title = 'Objeto (3)'; this.btns.defend.title = 'Defender (4)'; this.btns.flee.title = 'Huir (5)';
-    attachHold(this.btns.attack, () => describeAttack(d.game.state.player));
-    attachHold(this.btns.defend, () => ({ icon: '🛡️', name: 'Defender', kind: 'Acción', description: 'Te proteges hasta tu próximo turno.', chips: [], lines: [{ tone: 'good', text: 'Daño recibido reducido' }, { tone: 'info', text: 'Pasas el turno' }] }));
+    attachHold(this.btns.attack, () => { const pc = d.battle.petTurn(); return pc ? describePetMove(d.battle.petBasicMove(pc), d.battle.petStatsNow(pc)) : describeAttack(d.game.state.player); });
+    attachHold(this.btns.defend, () => {
+      const pc = d.battle.petTurn();
+      return { icon: '🛡️', name: 'Defender', kind: 'Acción', description: pc ? `${pc.name} se protege hasta su próximo turno.` : 'Te proteges hasta tu próximo turno.', chips: [], lines: [{ tone: 'good', text: '+2 CA hasta su próximo turno' }, { tone: 'info', text: pc ? 'Pasa el turno' : 'Pasas el turno' }] };
+    });
+    attachHold(this.btns.skill, () => {
+      const pc = d.battle.petTurn();
+      return pc ? { icon: '✨', name: 'Movimientos', kind: 'Acción de mascota', description: `Poderes de ${pc.name} por tipo: coste de recarga, efectos y alcance. ★ marca lo que elegiría la IA.`, chips: [], lines: [] } : null;
+    });
     attachHold(this.btns.flee, () => this.fleeCard());
     this.menuEl = h('div', { class: 'b-menu' }, Object.values(this.btns));
     this.tabsEl = h('div', { class: 'bm-tabs' });
@@ -271,7 +288,9 @@ export class BattleScene {
     this.drawerEl = h('div', { class: 'bm-sheet' }, [this.headEl, this.gridEl]);
     this.pickEl = h('div', { class: 'bm-pick' });
     this.panelEl = h('div', { class: 'b-panel' });
-    const dock = h('div', { class: 'bm-dock' }, [this.drawerEl, this.menuEl]);
+    this.petBarEl = h('div', { class: 'b-petbar' });
+    const dock = h('div', { class: 'bm-dock' }, [this.drawerEl, this.petBarEl, this.menuEl]);
+    this.dockEl = dock;
     this.stage.append(this.pickEl);
     const ui = h('div', { class: 'b-ui' }, [this.partyEl, dock, this.panelEl]);
     this.initSheetDrag();
@@ -876,7 +895,7 @@ export class BattleScene {
       for (const ev of b.drain()) await this.play(ev);
       if (b.ended) break;
       if (b.awaiting) {
-        this.activeId = 'player';
+        this.activeId = b.awaiting.id;
         { const tl = b.timeline(); this.refreshOrder(tl.round, tl.order, tl.next); }
         await this.playerTurn();
         continue;
@@ -894,7 +913,88 @@ export class BattleScene {
         res();
       };
       this.setEnabled(true);
+      this.configureMenu();
     });
+  }
+
+  // ----------------------------------------------------------- turno de mascota (v0.23)
+  /** Adapta el menú al que actúa: el PJ o una mascota del equipo (mismo menú, con sus datos). */
+  private configureMenu(): void {
+    const b = this.d.battle;
+    const pc = b.petTurn();
+    const P = this.btnParts;
+    const set = (k: keyof BattleScene['btns'], ico: string, label: string) => {
+      P[k]!.ico.textContent = ico;
+      P[k]!.label.textContent = label;
+    };
+    this.menuEl.classList.toggle('pet-turn', !!pc);
+    this.btnStar(null);
+    if (!pc?.pet) {
+      set('attack', '⚔️', 'Atacar'); set('skill', '✨', 'Habilidad'); set('item', '🎒', 'Objeto'); set('defend', '🛡️', 'Defender'); set('flee', '🏃', 'Huir');
+      this.syncPetBar();
+      this.menuEl.style.removeProperty('--pc');
+      return;
+    }
+    set('attack', '🐾', 'Atacar'); set('skill', '✨', 'Movimientos'); set('item', '🎒', 'Objeto'); set('defend', '🛡️', 'Defender'); set('flee', '🚪', 'Retirada');
+    const lg = b.legalPetActions(pc.pet.uid)!;
+    this.btns.attack.disabled = !lg.attack.usable;
+    // Objeto: atenuado si nada es utilizable por la mascota.
+    const anyItem = lg.items.some((x) => x.usable);
+    this.btns.item.classList.toggle('dim', !anyItem);
+    this.btns.item.title = anyItem ? 'Objeto' : 'Ningún objeto sirve para la mascota ahora';
+    this.btnStar(lg.recommended?.kind === 'attack' ? 'attack' : lg.recommended ? 'skill' : null);
+    this.buildPetBar(pc);
+  }
+
+  /** Estrella discreta de «recomendado» sobre un botón. */
+  private btnStar(k: keyof BattleScene['btns'] | null): void {
+    for (const [key, el] of Object.entries(this.btns)) el.classList.toggle('rec', key === k);
+  }
+
+  private buildPetBar(c: Combatant): void {
+    const b = this.d.battle;
+    const pi = c.pet!;
+    const sp = Pets.getSpecies(pi.species);
+    const color = PET_TYPE_COLOR[sp.type] ?? '#ffffff';
+    const max = Math.max(1, b.maxHp(c));
+    const hp = Math.max(0, b.hp(c));
+    const icons: HTMLElement[] = c.statuses.filter((s) => s.turns > 0).map((s) => {
+      const e = h('span', { class: 'pb-chip bad', text: `${STATUS_INFO[s.id].icon}${s.turns}` });
+      attachHold(e, () => describeStatus(s.id, s.turns));
+      return e;
+    });
+    for (const x of c.buffs) icons.push(h('span', { class: 'pb-chip good', text: `▲${x.stat === 'ca' ? 'CA' : x.stat}` }));
+    for (const x of c.petBuffs) icons.push(h('span', { class: 'pb-chip good', text: `▲${String(x.stat)}` }));
+    if (c.defending) icons.push(h('span', { class: 'pb-chip good', text: '🛡️' }));
+    const cds = Object.entries(c.cooldowns).filter(([, v]) => v > 0);
+    if (cds.length) icons.push(h('span', { class: 'pb-chip cd', text: `⏳${cds.length}` }));
+    const bond = Pets.bondTier(pi.bond);
+    if (bond > 0) icons.push(h('span', { class: 'pb-chip', text: `♥${bond}` }));
+    const living = b.petCombatants().filter((x) => !x.dead && x.pet);
+    const auto = h('button', { class: 'pb-auto', text: 'Auto', attrs: { title: `${c.name} actuará sola el resto del combate` }, onClick: () => this.run(() => { b.setPetAuto(pi.uid, true); return { ok: true }; }) });
+    const kids: HTMLElement[] = [auto];
+    if (living.length > 1) kids.push(h('button', { class: 'pb-auto all', text: 'Todas', attrs: { title: 'Todas las mascotas actuarán solas el resto del combate' }, onClick: () => this.run(() => { b.setPetAuto(null, true); return { ok: true }; }) }));
+    this.petBarEl.style.setProperty('--pc', color);
+    this.menuEl.style.setProperty('--pc', color);
+    this.petBarEl.replaceChildren(
+      h('span', { class: 'pb-img' }, [speciesPortrait(pi.species)]),
+      h('div', { class: 'pb-info' }, [
+        h('div', { class: 'pb-name' }, [h('b', { text: c.name }), h('i', { text: `Nv ${pi.level}` }), h('small', { text: sp.type })]),
+        h('div', { class: 'bar hp pb-bar' }, [h('i', { attrs: { style: `width:${(100 * hp) / max}%` } }), h('em', { text: `PV ${hp}/${max}` })]),
+        h('div', { class: 'pb-st' }, icons),
+      ]),
+      h('div', { class: 'pb-ctl' }, kids),
+    );
+    attachHold(this.petBarEl, () => null, { onHold: () => { const u = this.units.get(c.id); if (u) this.showInfo(u); } });
+    this.syncPetBar();
+  }
+
+  /** La barra de la mascota se ve en su turno, salvo mientras se elige un aliado (se necesita el panel del grupo). */
+  private syncPetBar(): void {
+    const show = !!this.d.battle.petTurn() && !this.menuEl.classList.contains('waiting') && this.targeting?.kind !== 'ally';
+    this.petBarEl.classList.toggle('open', show);
+    this.dockEl.classList.toggle('pet', show);
+    this.partyEl.classList.toggle('pb', show);
   }
 
   private say(text: string, hold = 1.4): void {
@@ -1064,6 +1164,23 @@ export class BattleScene {
         this.shake(3, 0.3);
         this.d.sfx('critico_grave');
         await this.wait(0.9);
+        break;
+      }
+      case 'withdraw': {
+        const u = U(ev.id);
+        if (!u) break;
+        u.dead = true;
+        this.d.sfx('ding');
+        const col = u.c.pet ? PET_TYPE_COLOR[Pets.getSpecies(u.c.pet.species).type] ?? '#ffffff' : '#ffffff';
+        const cx = this.body(u, 0.4);
+        await this.tween(0.6, (k) => {
+          u.dissolve = Math.max(0.001, k);
+          u.ox += this.W * 0.004 * k;
+          if (Math.random() < 0.5) dissolveDust(this.fx3, cx.x, cx.y, cx.z, [col, '#ffffff']);
+        });
+        u.dissolve = 1;
+        u.alpha = 0;
+        this.layout(false);
         break;
       }
       case 'flee':
@@ -1273,6 +1390,7 @@ export class BattleScene {
   private setEnabled(on: boolean): void {
     for (const b of Object.values(this.btns)) b.disabled = !on;
     this.menuEl.classList.toggle('waiting', !on);
+    this.syncPetBar();
     if (!on) {
       this.targeting = null;
       this.closeDrawer();
@@ -1303,7 +1421,9 @@ export class BattleScene {
       return;
     }
     this.closeDrawer();
-    this.pickTarget('enemy', (id) => this.d.battle.attack(id), undefined, 'attack');
+    const pc = this.d.battle.petTurn();
+    if (pc?.pet) this.pickTarget('enemy', (id) => this.d.battle.petAct(pc.pet!.uid, { kind: 'attack', target: id }), undefined, 'attack');
+    else this.pickTarget('enemy', (id) => this.d.battle.attack(id), undefined, 'attack');
   }
 
   /** Pide objetivo: auto si sólo hay uno; si no, hay que tocarlo. */
@@ -1321,6 +1441,7 @@ export class BattleScene {
     this.showPick('Elige objetivo', null);
     this.setActive(from === 'attack' ? 'attack' : this.lastSrc);
     this.partyEl.classList.toggle('picking', kind === 'ally');
+    this.syncPetBar();
   }
 
   private cancelTarget(): void {
@@ -1328,6 +1449,7 @@ export class BattleScene {
     this.partyEl.classList.remove('picking');
     this.hidePick();
     this.setActive(null);
+    this.syncPetBar();
   }
 
   // ---- información de combatientes: mantener pulsado o con el icono ⓘ
@@ -1495,6 +1617,8 @@ export class BattleScene {
 
   private fleeCard(): Card {
     const b = this.d.battle;
+    const pc = b.petTurn();
+    if (pc) return { icon: '🚪', name: 'Retirada', kind: 'Acción de mascota', description: `${pc.name} abandona el combate y queda a salvo en tu equipo.`, chips: [], lines: [{ tone: 'good', text: 'Sin heridas ni penalización' }, { tone: 'info', text: 'No cobra XP de este combate (sólo la parte de reserva)' }, { tone: 'info', text: 'Vuelve a combatir en la próxima batalla' }] };
     const foes = b.foes();
     const boss = foes.some((f) => f.boss);
     const p = this.d.game.state.player;
@@ -1511,6 +1635,13 @@ export class BattleScene {
     if (this.fleePending) return this.cancelTarget();
     this.cancelTarget();
     this.closeDrawer();
+    const pc = this.d.battle.petTurn();
+    if (pc?.pet) {
+      this.showPick(`${pc.name} se retira y queda a salvo`, () => this.run(() => this.d.battle.petAct(pc.pet!.uid, { kind: 'retreat' })), 'Retirar');
+      this.fleePending = true;
+      this.setActive('flee');
+      return;
+    }
     const card = this.fleeCard();
     if (this.d.battle.foes().some((f) => f.boss)) return void this.run(() => this.d.battle.flee());
     const pct = card.lines[0]!.text.replace('Probabilidad de éxito ', '');
@@ -1563,10 +1694,11 @@ export class BattleScene {
     if (!this.targeting && !this.fleePending) this.setActive(null);
   }
 
-  private toggleDrawer(kind: 'skills' | 'items' | 'orders'): void {
+  private toggleDrawer(kind: Sheet): void {
     if (!this.choose) return;
     this.d.vibrate(8);
     this.cancelTarget();
+    if (kind === 'skills' && this.d.battle.petTurn()) kind = 'pmoves';
     if (this.drawer === kind || (kind !== 'items' && this.drawer === 'orders' && false)) return this.closeDrawer();
     this.openSheet(kind);
   }
@@ -1582,7 +1714,7 @@ export class BattleScene {
     return el;
   }
 
-  private openSheet(kind: 'skills' | 'items' | 'orders'): void {
+  private openSheet(kind: Sheet): void {
     const b = this.d.battle;
     const p = this.d.game.state.player;
     this.drawer = kind;
@@ -1614,8 +1746,39 @@ export class BattleScene {
         });
       }
       cats = usedCats(list, (x) => skillCategory(x.skill), SKILL_CATS);
-      if (b.petCombatants().some((c) => !c.dead)) extraTabs = [h('button', { class: 'bm-tab', text: '🐾 Mascota', onClick: () => this.openSheet('orders') })];
+      if (b.petCombatants().some((c) => !c.dead && !b.petManual(c))) extraTabs = [h('button', { class: 'bm-tab', text: '🐾 Mascota', onClick: () => this.openSheet('orders') })];
       empty = 'Aún no tienes habilidades.';
+    } else if (kind === 'pmoves') {
+      const pc = b.petTurn();
+      const lg = pc?.pet ? b.legalPetActions(pc.pet.uid) : null;
+      if (!pc?.pet || !lg) return this.closeDrawer();
+      const st = b.petStatsNow(pc);
+      const uid = pc.pet.uid;
+      const catOf = (m: PetMoveDef) => (m.kind === 'daño' ? 'dano' : 'apoyo');
+      for (const o of lg.moves) {
+        const m = o.move;
+        const color = PET_TYPE_COLOR[m.type] ?? '#fff';
+        const badges: Array<{ t: string; c?: string }> = [
+          { t: m.type, c: 'ty' },
+          ...(m.cooldown > 0 ? [{ t: o.cooldown > 0 ? `⏳${o.cooldown}` : `↻${m.cooldown}`, c: 'cd' }] : []),
+          ...(o.recommended ? [{ t: '★', c: 'rec' }] : []),
+        ];
+        const el = this.cell({
+          icon: m.icon, name: m.name, badges, why: o.usable ? null : o.reason, blocked: !o.usable,
+          card: () => describePetMove(m, st),
+          tap: () => {
+            if (!o.usable) return this.say(o.reason ?? '', 1.4);
+            this.closeDrawer();
+            this.lastSrc = 'skill';
+            this.pickTarget(o.target, (id) => b.petAct(uid, { kind: 'move', move: m.id, ...(id ? { target: id } : {}) }));
+          },
+        });
+        el.style.setProperty('--tc', color);
+        entries.push({ cat: catOf(m), el });
+      }
+      const nAtk = lg.moves.filter((x) => x.move.kind === 'daño').length;
+      cats = [{ id: 'dano', label: 'Ataque', n: nAtk }, { id: 'apoyo', label: 'Apoyo', n: lg.moves.length - nAtk }].filter((x) => x.n > 0);
+      empty = `${pc.name} no conoce movimientos.`;
     } else if (kind === 'orders') {
       const pcs = b.petCombatants().filter((c) => !c.dead && c.pet);
       cats = pcs.map((pc) => ({ id: pc.pet!.uid, label: Pets.petName(pc.pet!), n: pc.pet!.moves.length + 1 }));
@@ -1638,7 +1801,30 @@ export class BattleScene {
       }
       extraTabs = [h('button', { class: 'bm-tab', text: '‹ Habilidades', onClick: () => this.openSheet('skills') })];
     } else {
-      const usable = b.usableItems();
+      const petC = b.petTurn();
+      if (petC?.pet) {
+        const lg = b.legalPetActions(petC.pet.uid)!;
+        const uid = petC.pet.uid;
+        const cur = lg.items;
+        for (const o of cur) {
+          const def = itemDef(o.item);
+          entries.push({
+            cat: itemCategory(def),
+            el: this.cell({
+              icon: itemIconElement(def.icon, 'dr-ico'), name: def.name, badges: [{ t: `×${o.item.qty}`, c: 'qty' }], why: o.usable ? null : o.reason, blocked: !o.usable, card: () => describeItem(p, o.item),
+              tap: () => {
+                if (!o.usable) return this.say(o.reason ?? '', 1.4);
+                this.closeDrawer();
+                this.lastSrc = 'item';
+                this.pickTarget('ally', (id) => b.petAct(uid, { kind: 'item', item: o.item.uid, ...(id ? { target: id } : {}) }));
+              },
+            }),
+          });
+        }
+        cats = usedCats(cur, (x) => itemCategory(itemDef(x.item)), ITEM_CATS);
+        empty = 'No llevas objetos usables.';
+      }
+      const usable = petC?.pet ? [] : b.usableItems();
       for (const it of usable) {
         const def = itemDef(it);
         entries.push({
@@ -1656,8 +1842,10 @@ export class BattleScene {
           }),
         });
       }
-      cats = usedCats(usable, (x) => itemCategory(itemDef(x)), ITEM_CATS);
-      empty = 'No llevas objetos usables.';
+      if (!petC?.pet) {
+        cats = usedCats(usable, (x) => itemCategory(itemDef(x)), ITEM_CATS);
+        empty = 'No llevas objetos usables.';
+      }
     }
     // Pestaña activa: la recordada, o la primera con contenido.
     const memKey = kind;
@@ -1795,7 +1983,7 @@ export class BattleScene {
       if (!u) continue;
       const max = Math.max(1, u.maxHp);
       const shown = Math.round(Math.max(0, u.hpShown));
-      const key = `${shown}|${b.mp().value}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}|${u.c.surprised}`;
+      const key = `${shown}|${b.petManual(u.c)}|${b.mp().value}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}|${u.c.surprised}`;
       if ((r.el as HTMLElement & { _k?: string })._k === key) continue;
       (r.el as HTMLElement & { _k?: string })._k = key;
       r.hp.style.width = `${(100 * shown) / max}%`;
@@ -1829,6 +2017,7 @@ export class BattleScene {
       r.turn.textContent = this.activeId === id ? '▶' : '';
       r.el.classList.toggle('active', this.activeId === id);
       r.el.classList.toggle('down', u.dead);
+      r.el.classList.toggle('auto', u.c.kind === 'pet' && !u.dead && !b.petManual(u.c));
       r.el.classList.toggle('pick', this.targeting?.valid.has(id) ?? false);
     }
   }

@@ -333,6 +333,7 @@ export class App {
     this.hud?.applySettings(this.settings);
     if (this.game) {
       this.game.setPetsOnMap(this.settings.petsOnMap ?? 'una');
+      this.game.petControl = this.settings.petControl ?? 'manual';
       this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.normal;
       setWalkSpeed(1.15 / this.game.stepDuration);
     }
