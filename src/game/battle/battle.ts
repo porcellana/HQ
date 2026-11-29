@@ -1036,7 +1036,7 @@ export class Battle {
     this.emit({ t: 'say', text: 'Runa de vínculo' });
     this.emit({ t: 'capture', to: t.id, success: out.success, shakes: out.shakes, chance: out.chance, species: sp.id, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, ...(out.where ? { where: out.where } : {}), ...(out.pet ? { uid: out.pet.uid } : {}) });
     if (!out.success) {
-      this.emit({ t: 'info', text: `La runa se rompe: ${sp.name} se libera. ${captureTip(out.chance, out.shakes)}`, kind: 'warn' });
+      this.emit({ t: 'info', text: `La runa se rompe. ${captureTip(out.chance, out.shakes)}`, kind: 'warn' });
       this.endPlayerAction();
       return { ok: true };
     }

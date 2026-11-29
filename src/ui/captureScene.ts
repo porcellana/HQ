@@ -97,6 +97,7 @@ export class CaptureDirector {
   private cardEl: HTMLElement | null = null;
   private skipBtn: HTMLElement | null = null;
   private resolveCard: (() => void) | null = null;
+  private tapFn: (() => void) | null = null;
 
   constructor(private readonly host: CaptureHost, private readonly ev: CaptureEv) {
     const sp = PET_SPECIES.get(ev.species);
@@ -149,6 +150,9 @@ export class CaptureDirector {
     this.skipBtn = h('div', { class: 'cap-skip', text: 'Toca para saltar' });
     host.root.append(this.skipBtn);
     window.setTimeout(() => this.skipBtn?.classList.add('show'), 50);
+    // Un toque en cualquier parte salta la animación.
+    this.tapFn = () => this.skip();
+    host.root.addEventListener('pointerdown', this.tapFn);
 
     // ---------------------------------------------------------- preparación
     const hand = (): V3 => {
@@ -234,7 +238,7 @@ export class CaptureDirector {
     this.orb.scale = 1;
 
     // -------------------------------------------------------------- la caída
-    const ground = 0.19;
+    const ground = 0.21;
     const dropFrom: V3 = [this.orb.x, this.orb.y, this.orb.z];
     const restX = feet[0], restZ = feet[2];
     this.sfx('cap_tick', 0.7);
@@ -274,6 +278,8 @@ export class CaptureDirector {
   }
 
   private finish(): void {
+    if (this.tapFn) this.host.root.removeEventListener('pointerdown', this.tapFn);
+    this.tapFn = null;
     this.skipBtn?.remove();
     this.skipBtn = null;
     this.done = true;
@@ -606,6 +612,8 @@ export class CaptureDirector {
   /** Cierra al instante (salir de la escena durante la cinemática). */
   destroy(): void {
     this.skipped = true;
+    if (this.tapFn) this.host.root.removeEventListener('pointerdown', this.tapFn);
+    this.tapFn = null;
     this.skipBtn?.remove();
     this.cardEl?.remove();
     this.resolveCard?.();

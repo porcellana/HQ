@@ -112,7 +112,7 @@ export interface Projectile { x: number; y: number; z: number; kind: 'orb' | 'ar
 export interface Frame {
   units: UnitDraw[]; shakeX: number; shakeY: number; focusX: number; sprites: Array<[number, number, number, number, number, number, number, number]>; projectiles: Projectile[];
   /** Cinemática de captura (v0.21.1): piezas sueltas, luces dinámicas y giro/desplazamiento/empuje de cámara. */
-  props?: Array<{ mesh: Float32Array; m: Float32Array }>; lights?: Light[]; camYaw?: number; camDx?: number; camDd?: number;
+  props?: Array<{ mesh: Float32Array; m: Float32Array }>; lights?: Light[]; /** Oscurece el escenario (no los combatientes) 0..1. */ sceneDim?: number; camYaw?: number; camDx?: number; camDd?: number;
 }
 
 const FOV = 0.62;
@@ -380,6 +380,7 @@ export class Battle3D {
     const gl = this.gl;
     this.t += dt;
     const { env } = this;
+    const dk = 1 - 0.5 * Math.min(1, f.sceneDim ?? 0);
     const W = this.canvas.width, H = this.canvas.height;
     gl.viewport(0, 0, W, H);
     gl.clearColor(env.fog[0], env.fog[1], env.fog[2], 1);
@@ -399,9 +400,9 @@ export class Battle3D {
       gl.depthMask(false);
       gl.uniformMatrix4fv(S.u.uInv!, false, this.inv);
       gl.uniform3fv(S.u.uEye!, eye);
-      gl.uniform3fv(S.u.uTop!, env.skyTop);
-      gl.uniform3f(S.u.uHor!, env.skyHorizon[0] * 0.5 + env.fog[0] * 0.5, env.skyHorizon[1] * 0.5 + env.fog[1] * 0.5, env.skyHorizon[2] * 0.5 + env.fog[2] * 0.5);
-      gl.uniform3fv(S.u.uFog!, env.fog);
+      gl.uniform3f(S.u.uTop!, env.skyTop[0] * dk, env.skyTop[1] * dk, env.skyTop[2] * dk);
+      gl.uniform3f(S.u.uHor!, (env.skyHorizon[0] * 0.5 + env.fog[0] * 0.5) * dk, (env.skyHorizon[1] * 0.5 + env.fog[1] * 0.5) * dk, (env.skyHorizon[2] * 0.5 + env.fog[2] * 0.5) * dk);
+      gl.uniform3f(S.u.uFog!, env.fog[0] * dk, env.fog[1] * dk, env.fog[2] * dk);
       gl.uniform3fv(S.u.uSunDir!, env.sunDir);
       gl.uniform3fv(S.u.uSunCol!, env.sunCol);
       gl.uniform1f(S.u.uTime!, this.t);
@@ -422,13 +423,13 @@ export class Battle3D {
     gl.uniform1f(P.u.uTime!, this.t);
     gl.uniform1f(P.u.uWind!, this.windy);
     gl.uniform3fv(P.u.uCam!, eye);
-    gl.uniform3fv(P.u.uFogCol!, env.fog);
+    gl.uniform3f(P.u.uFogCol!, env.fog[0] * dk, env.fog[1] * dk, env.fog[2] * dk);
     gl.uniform1f(P.u.uFogDen!, Math.max(0.03, env.fogDensity * 0.7));
     gl.uniform1f(P.u.uFogOff!, this.dist * 0.9);
     gl.uniform3fv(P.u.uSunDir!, env.sunDir);
-    gl.uniform3fv(P.u.uSunCol!, env.sunCol);
-    gl.uniform3fv(P.u.uAmbTop!, env.ambTop);
-    gl.uniform3fv(P.u.uAmbBot!, env.ambBottom);
+    gl.uniform3f(P.u.uSunCol!, env.sunCol[0] * dk, env.sunCol[1] * dk, env.sunCol[2] * dk);
+    gl.uniform3f(P.u.uAmbTop!, env.ambTop[0] * dk, env.ambTop[1] * dk, env.ambTop[2] * dk);
+    gl.uniform3f(P.u.uAmbBot!, env.ambBottom[0] * dk, env.ambBottom[1] * dk, env.ambBottom[2] * dk);
     gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
     gl.uniform1f(P.u.uDis!, 0);
     gl.uniform1f(P.u.uWin!, env.windows);
@@ -479,8 +480,14 @@ export class Battle3D {
     }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    // Combatientes.
+    // Combatientes (a plena luz aunque el escenario se oscurezca en la cinemática de captura).
     gl.useProgram(P.p);
+    if (dk < 1) {
+      gl.uniform3fv(P.u.uFogCol!, env.fog);
+      gl.uniform3fv(P.u.uSunCol!, env.sunCol);
+      gl.uniform3fv(P.u.uAmbTop!, env.ambTop);
+      gl.uniform3fv(P.u.uAmbBot!, env.ambBottom);
+    }
     for (const u of f.units) {
       const fl = Math.min(1, u.flash);
       const white = u.flash > 0;

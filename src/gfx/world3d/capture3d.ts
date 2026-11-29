@@ -174,19 +174,19 @@ export function confetti(i: number, n: number): { a: number; speed: number; up: 
 }
 
 // ------------------------------------------------------------------- mallas
-const R = 0.19;
+const R = 0.21;
 const cache = new Map<string, Float32Array>();
 const C = (h: string): RGB => hexRgb(h);
 
 function hemi(m: MeshBuilder, col: RGB, top: boolean, r: number): void {
+  // Perfil ascendente (de abajo arriba) para que las normales salgan hacia fuera.
   const prof: Array<[number, number]> = [];
   const N = 7;
   for (let i = 0; i <= N; i++) {
     const a = (i / N) * (Math.PI / 2);
-    prof.push([r * Math.sin(a) * (top ? 1 : 1), (top ? 1 : -1) * r * Math.cos(a)]);
+    prof.push(top ? [r * Math.cos(a), r * Math.sin(a)] : [r * Math.sin(a), -r * Math.cos(a)]);
   }
-  if (!top) prof.reverse();
-  m.lathe(0, 0, prof.map(([rr, y]) => [rr, y] as [number, number]), col, { seg: 16, lo: 0.7, hi: 1.12 });
+  m.lathe(0, 0, prof, col, { seg: 16, lo: 0.7, hi: 1.12 });
 }
 
 /** Círculo máximo de hilos luminosos (la «red» del druida / explorador / pícaro). */

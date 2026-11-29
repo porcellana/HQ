@@ -47,6 +47,8 @@ v0.20.0: **sigilo y emboscadas**. `src/game/stealth.ts` (puro: estados `Enemy.al
 
 v0.21.0: **lanzar desde el mapa y rango visible**. `src/game/ranged.ts` (puro: `mapActions`, `reachTargets` euclídeo + LOS, `skillReach`, elementos/colores), `Game.aim/preview/startAim/castFromMap/rangeView/rangeVis`, `Battle.runOpener` (apertura: acción real gratis en el primer `step`, sin gastar turno; coste/recarga una vez), `BattleOptions.opener`; render `gfx/world3d/rangefx.ts` (anillo pegado al relieve, shader propio) + marcadores en `drawSignals`; HUD `.aim-bar` + `ui/v021.css`; ajuste `showRange`. Sin cambio de guardado. Tests: `v021`.
 
+v0.21.1: **captura cinematográfica**. `game/pets/capture.ts` (puro: `rollCapture/attemptCapture/shakesFor/captureTip`; `Battle.bind` emite `{t:'capture'}`), `gfx/world3d/capture3d.ts` (puro: estilos por clase/tipo/rareza, `captureTimeline`, `orbArc/dropHeight/spiralMote`, mallas), `ui/captureScene.ts` (`CaptureDirector` + ficha DOM; `BattleScene.playCapture`), `Battle3D.Frame.props/lights/sceneDim/cam*` y `UnitDraw.dim`; ajuste `captureAnim` (completa/corta/sin), sfx `cap_*`. Tests: `v0211`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

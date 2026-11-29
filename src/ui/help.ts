@@ -47,6 +47,7 @@ const SECTIONS: Array<[string, string[]]> = [
   ['🐾 Mascotas', [
     'Tobías, junto al corral de Brumaroja, te da tu primera mascota y Runas de vínculo.',
     'Las criaturas salvajes llevan 🐾. Debilítalas y usa 🎒 Objeto → Runa de vínculo en batalla: cuanta menos vida les quede, más fácil.',
+    'Al vincular se ve una pequeña cinemática: la runa vuela, absorbe a la bestia y se sacude 1-3 veces (más sacudidas = más cerca). Toca para saltarla; en Ajustes puedes ponerla Corta o Sin. Si sale bien, una ficha te deja enviarla a la granja, ponerla en el equipo o renombrarla.',
     'Solo llevas una; las demás entrenan en el establo aunque no juegues.',
     'Hay 42 especies de 8 tipos (❄ hielo y ⚡ rayo incluidos); cada bioma tiene las suyas. Sus movimientos salen en ✨ Habilidad → Órdenes a la mascota.',
     'Hay más criaturas por el mundo: cada bioma y hora tiene las suyas (de noche salen más las de sombra y hielo), con un aviso discreto 🐾 al acercarte. Algunas son variantes raras ✨ (otros colores, +8 % de estadísticas). También hay huevos 🥚 (úsalos para criar una cría) y crías en eventos del camino.',

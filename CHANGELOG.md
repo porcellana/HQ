@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.21.1 · 2026-11-29 — Captura de bestias cinematográfica
+
+- **Secuencia 3D de 3-6 s, saltable con un toque** (sin carteles grandes): la cámara se desplaza y gira suavemente hacia la bestia, el escenario y el resto de combatientes se oscurecen y la bestia tiembla; el héroe alza la runa. La runa vuela en arco con estela de motas, al impactar la bestia **se disuelve en luz del color de su tipo y se absorbe en espiral** dentro de la runa, que cae, rebota y **se sacude 1-3 veces** (tic con tono creciente, brillo pulsante y luz del color de la rareza).
+- **Éxito**: destello, confeti de estrellas, **anillo de runas** que se expande (doble y dorado en raras/épicas y brillantes, con lluvia de destellos), la runa se abre y sale la **mascota en miniatura saltando**; jingle breve (más grande si es rara). Ficha compacta con retrato 3D, nivel, etapa (cría/joven/forma final), tipo y rareza, y botones **Enviar a la granja / Poner en el equipo**, **Renombrar** y Continuar (equipo completo: ya va a la granja, con aviso pequeño). **Fallo**: la runa vibra y estalla en esquirlas, la bestia reaparece con un estallido y un aura roja de enfado y un consejo discreto.
+- **Variaciones**: forma de la runa por clase (runa tallada: guerrero/bárbaro; orbe: mago/clérigo/bardo; red de hilos de luz: druida/explorador/pícaro); color y movimiento de la absorción por tipo (fuego sube y chisporrotea, agua gira ancha, planta deriva, hielo cristaliza, rayo zigzaguea, sombra se enrosca, luz irradia, tierra cae en guijarros) y más espectáculo por rareza.
+- **Ajuste «Animaciones de captura»**: Completa (por defecto) / Corta / Sin. Con calidad Baja, menos partículas y sin luces dinámicas.
+- **Lógica pura y testeable** (`game/pets/capture.ts`): `rollCapture`/`attemptCapture` resuelven la tirada y aplican el resultado al equipo o la granja; las sacudidas se calculan de la probabilidad (fallo: más cerca de lograrlo = más sacudidas; éxito: 2 si era fácil, 3 si fue por los pelos). La batalla emite un evento `capture` y la escena sólo lo anima.
+- Sin cambios de guardado. Tests: `tests/v0211.test.ts`.
+
 ## v0.21.0 · 2026-11-29 — Lanzar desde el mapa y rango visible
 
 - **Hechizos y ataques a distancia desde el mapa**: en ✨ Habilidad las habilidades ofensivas (daño, estados, área), el ataque con arco/ballesta/varita/bastón y las bombas dejan de estar atenuadas con «batalla»: si hay un enemigo a tiro (radio, visto y con línea de visión) se pueden usar; si no, se atenúan con «sin objetivo». Modo **apuntar** (enemigos a tiro marcados, uno solo se elige solo; toca uno y «Lanzar» o toca de nuevo para confirmar).

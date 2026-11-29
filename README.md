@@ -1047,3 +1047,13 @@ Decisiones (sin preguntar):
 - **Rango 3D**: `gfx/world3d/rangefx.ts` (malla polar 96×16 pegada al relieve, con visibilidad por vértice calculada sólo al cambiar de casilla/zona/alcance; shader propio con relleno radial, borde fino de ancho constante en casillas, muescas, anillo discontinuo y 14 motas, mezcla aditiva y desvanecido por distancia). Marcadores de objetivo en `renderer3d.drawSignals` (anillo y rombo flotante; los de fuera, halo al 30 %). Ajuste `showRange` (el modo apuntar siempre marca los objetivos).
 - UI: barra `.aim-bar` (`ui/v021.css`), entradas del desplegable con color de elemento y motivo «sin objetivo». Tests: `tests/v021.test.ts`.
 - Pendiente: objetos arrojadizos con alcance propio por objeto, apuntar con vista previa del radio del área, ataques a distancia de mascotas desde el mapa.
+
+## v0.21.1 — Captura de bestias cinematográfica
+
+Decisiones (sin preguntar):
+- **Separación**: `src/game/pets/capture.ts` (puro) resuelve el intento (`rollCapture` con RNG, `attemptCapture` aplica a equipo/granja) y calcula las **sacudidas** (`shakesFor`: fallo = 1-3 según `probabilidad/tirada`; éxito = 2 si p ≥ 0,6, si no 3). `Battle.bind` emite el evento `capture` (en lugar de `attack`+`death`) y la escena lo reproduce.
+- **Escena**: `src/ui/captureScene.ts` (`CaptureDirector`: guion por fases, ficha DOM, salto con un toque) y `src/gfx/world3d/capture3d.ts` (puro: estilos por clase/tipo/rareza, línea de tiempo, trayectorias, espiral de absorción, mallas de la runa y esquirlas). `Battle3D` admite en `Frame` piezas sueltas (`props`), luces dinámicas, `sceneDim` (oscurece escenario y deja a los protagonistas), giro/desplazamiento/empuje de cámara y `UnitDraw.dim`. `BattleScene.playCapture` sólo engancha el director (campos `aura`/`dissolveCol` por unidad y etiquetas ocultas durante la secuencia).
+- **Ajuste** `captureAnim` (completa/corta/sin) y calidad Baja = versión reducida. Sonidos nuevos `cap_*` (lanzamiento, absorción, tic con tono creciente, rotura, jingle normal y de rara).
+- La ficha usa `speciesPortrait` y mueve la mascota con `depositPet`/`withdrawPet`; se sincroniza `result.boundTeamPet` para que el mapa muestre o no a la mascota.
+- Pendiente: usar la Runa de vínculo desde el mapa con esta misma cinemática, variantes de runa por objeto (runas mejores).
+

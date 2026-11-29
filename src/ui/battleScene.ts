@@ -530,7 +530,7 @@ export class BattleScene {
     }
     this.b3.draw(dt, {
       units, shakeX: Math.sin(this.time * 70) * shake, shakeY: Math.cos(this.time * 83) * shake, focusX: capView ? 0 : focus, sprites, projectiles: this.projectiles,
-      ...(capView ? { props: capView.props, lights: capView.lights, camYaw: capView.camYaw, camDx: capView.camDx, camDd: capView.camDd } : {}),
+      ...(capView ? { props: capView.props, lights: capView.lights, sceneDim: capView.dim, camYaw: capView.camYaw, camDx: capView.camDx, camDd: capView.camDd } : {}),
     });
     this.projectiles = [];
   }
@@ -551,7 +551,7 @@ export class BattleScene {
     const sp = PET_SPECIES.get(ev.species);
     const g = this.d.game, b = this.d.battle;
     const host = {
-      fx: this.fx3, root: this.stage, mode: this.d.captureMode ?? 'completa', low: this.d.quality === 'baja', classId: g.state.player.classId,
+      fx: this.fx3, root: this.el, mode: this.d.captureMode ?? 'completa', low: this.d.quality === 'baja', classId: g.state.player.classId,
       foe, rarity: sp?.rarity ?? 'comun',
       tween: (s: number, fn: (k: number) => void) => this.tween(s, fn),
       sfx: (id: SfxId, rate?: number) => this.d.sfx(id, rate),
@@ -578,7 +578,7 @@ export class BattleScene {
       foe.shake = 0;
       foe.dissolveCol = undefined;
       foe.aura = undefined;
-      if (ev.success) { foe.dead = true; this.layout(false); } else { foe.dead = false; foe.alpha = 1; foe.dissolve = 0; }
+      if (ev.success) { foe.dead = true; foe.alpha = 0; foe.dissolve = 1; this.layout(false); } else { foe.dead = false; foe.alpha = 1; foe.dissolve = 0; }
     }
   }
   private capSkip: (() => void) | null = null;
