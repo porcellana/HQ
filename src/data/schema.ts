@@ -128,7 +128,8 @@ export interface BiomeDef {
   /** Tile de los bordes del mapa (obstáculo). */
   border: string;
   /** Obstáculos esparcidos: tile y densidad (0..1) dentro de los agrupamientos. */
-  props: Array<{ tile: string; density: number }>;
+  /** `mass`: forma macizos (montañas, riscos) con ruido de baja frecuencia en vez de piezas sueltas. */
+  props: Array<{ tile: string; density: number; mass?: boolean }>;
   /** Suelo decorativo sin colisión (flores, etc.): densidad. */
   deco?: Array<{ tile: string; density: number }>;
   water?: { tile: string; ponds: [number, number] };

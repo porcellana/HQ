@@ -30,6 +30,36 @@ export type LoadResult =
   | { ok: true; state: GameState; migratedFrom: number | null; usedBackup: boolean }
   | { ok: false; reason: 'empty' | 'error'; message: string };
 
+// v0.23: los mundos grandes (ciudades de cientos de casillas por lado) pesan; por encima de este tamaño
+// el sobre se guarda comprimido (gzip + base64). Si el navegador no lo soporta se guarda tal cual.
+const Z_PREFIX = 'Z1:';
+const Z_MIN = 120_000;
+
+async function pipe(input: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const w = stream.writable.getWriter();
+  void w.write(input as BufferSource).then(() => w.close());
+  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+}
+
+export async function deflateSave(text: string): Promise<string> {
+  if (text.length < Z_MIN || typeof CompressionStream === 'undefined') return text;
+  try {
+    const bytes = await pipe(new TextEncoder().encode(text), new CompressionStream('gzip'));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return Z_PREFIX + btoa(bin);
+  } catch {
+    return text;
+  }
+}
+
+export async function inflateSave(raw: string | null): Promise<string | null> {
+  if (!raw || !raw.startsWith(Z_PREFIX)) return raw;
+  const bin = atob(raw.slice(Z_PREFIX.length));
+  const bytes = await pipe(Uint8Array.from(bin, (c) => c.charCodeAt(0)), new DecompressionStream('gzip'));
+  return new TextDecoder().decode(bytes);
+}
+
 function parseEnvelope(raw: string | null): SaveEnvelope | null {
   if (!raw) return null;
   try {
@@ -74,7 +104,7 @@ export class SaveManager {
     let best: SaveEnvelope | null = null;
     for (const store of this.stores) {
       try {
-        const env = parseEnvelope(await store.get(key));
+        const env = parseEnvelope(await inflateSave(await store.get(key)));
         if (env && (!best || env.savedAt > best.savedAt)) best = env;
       } catch (e) {
         console.warn(`[guardado] error leyendo ${store.name}`, e);
@@ -84,7 +114,8 @@ export class SaveManager {
   }
 
   private async writeAll(key: string, value: string): Promise<void> {
-    const results = await Promise.allSettled(this.stores.map((s) => s.set(key, value)));
+    const packed = await deflateSave(value);
+    const results = await Promise.allSettled(this.stores.map((s) => s.set(key, packed)));
     if (results.every((r) => r.status === 'rejected')) {
       throw new Error('No se pudo guardar la partida en ningún almacén');
     }

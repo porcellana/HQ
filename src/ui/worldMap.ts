@@ -5,7 +5,7 @@
 import { getZoneDef } from '@/data/registry';
 import type { Game } from '@/game/game';
 import { activeSeed } from '@/game/world/procgen';
-import { atlasBounds, atlasPlaces, atlasRoads, baseZoneId, cellOfZone, checkFastTravel, fastTravelRoute, pointAlong, travelCost, type AtlasPlace } from '@/game/world/fastTravel';
+import { atlasBounds, atlasPlaces, atlasRoads, baseZoneId, cellOfZone, checkFastTravel, fastTravelRoute, pointAlong, sizeIconScale, sizeLabel, travelCost, type AtlasPlace } from '@/game/world/fastTravel';
 import { CP, buildAtlasTerrain, cellPx, roadPoints, type AtlasLayout } from '@/gfx/atlas';
 import { parchmentTexture } from '@/gfx/carto';
 import { drawCompass, drawFrame, drawLabel, dottedRoute, type LabelBox } from '@/gfx/mapFrame';
@@ -109,6 +109,7 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     card.append(h('div', { class: 'wm-tags' }, [
       h('span', { class: 'wm-tag', text: kind }), h('span', { class: 'wm-tag', text: p.biomeName }),
       def?.level ? h('span', { class: 'wm-tag', text: `Nivel ${def.level}` }) : null,
+      h('span', { class: 'wm-tag', text: `${sizeLabel(p.size)} · ${p.size.w}×${p.size.h}` }),
       p.waypoint ? h('span', { class: 'wm-tag wp', text: 'Punto de viaje' }) : null,
       p.underground ? h('span', { class: 'wm-tag', text: p.underground === 'cueva' ? 'Con cueva' : 'Con mazmorra' }) : null,
     ]));
@@ -211,7 +212,7 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
       if (p.place === 'wild') {
         ctx.fillStyle = 'rgba(244,232,196,0.9)'; ctx.strokeStyle = 'rgba(58,36,14,0.9)'; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(3.5, gl * 0.1), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else drawPlaceGlyph(ctx, p.place as PlaceGlyph, c.x, c.y, gl);
+      } else drawPlaceGlyph(ctx, p.place as PlaceGlyph, c.x, c.y, gl * sizeIconScale(p.size));
       if (p.waypoint) drawWaypoint(ctx, c.x + gl * 0.42, c.y - gl * 0.42, Math.max(5, gl * 0.14), t);
     }
     // Ruta del viaje

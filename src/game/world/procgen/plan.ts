@@ -10,6 +10,7 @@
 import { BIOME_LIST, BIOMES } from '@/data/registry';
 import type { BiomeDef, PlaceKind } from '@/data/schema';
 import WG from '@/data/worldgen/nombres';
+import { BIOME_SCALE, SIZE_LIMITS, SURFACE, UNDERGROUND, type SizeClass } from '@/data/worldgen/tamanos';
 import { Rng, hashString } from '@/engine/rng';
 
 export const WORLD_RADIUS = 8;
@@ -214,4 +215,31 @@ export function plannedName(seed: number, zoneId: string): string | undefined {
   if (!p) return undefined;
   const n = cellName(seed, p.cx, p.cy);
   return p.sub || p.house !== undefined ? `${n} (interior)` : n;
+}
+
+// ----------------------------------------------------------------- tamaños
+export interface ZoneSize { w: number; h: number; name: string }
+
+function pickSize(rng: Rng, list: SizeClass[], scale: number): ZoneSize {
+  const total = list.reduce((a, c) => a + c.weight, 0);
+  let r = rng.next() * total;
+  let cls = list[0]!;
+  for (const c of list) { if ((r -= c.weight) < 0) { cls = c; break; } }
+  const clamp = (n: number): number => Math.max(SIZE_LIMITS.min, Math.min(SIZE_LIMITS.max, Math.round(n)));
+  return { w: clamp(rng.int(cls.w[0], cls.w[1]) * scale), h: clamp(rng.int(cls.h[0], cls.h[1]) * scale), name: cls.name };
+}
+
+/** Ancho×alto de la superficie de una celda (función pura de semilla y celda, sin generar nada). */
+export function zoneSizeAt(seed: number, cx: number, cy: number): ZoneSize {
+  const place = placeAt(seed, cx, cy);
+  const rng = new Rng(hashString(`${seed}:size:${cx},${cy}`));
+  const biome = biomeAt(seed, cx, cy);
+  // Los asentamientos no se escalan por bioma: una ciudad es una ciudad.
+  const scale = isSettlement(place) ? 1 : (BIOME_SCALE[biome] ?? 1);
+  return pickSize(rng, SURFACE[place] ?? SURFACE.wild!, scale);
+}
+
+/** Tamaño de la planta subterránea de la celda (cueva o mazmorra). */
+export function undergroundSizeAt(seed: number, cx: number, cy: number, place: 'cueva' | 'mazmorra'): ZoneSize {
+  return pickSize(new Rng(hashString(`${seed}:usize:${cx},${cy}`)), UNDERGROUND[place], 1);
 }

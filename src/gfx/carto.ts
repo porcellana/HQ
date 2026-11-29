@@ -54,7 +54,7 @@ const mixRgb = (hex: string, to: [number, number, number], k: number): string =>
 const rgbOf = (hex: string): [number, number, number] => { const n = parseInt(hex.slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 
 const ROAD = new Set(['dirt', 'cobble', 'gravel', 'mud']);
-const TREES = new Set(['tree', 'pine', 'snowpine', 'palm', 'dead', 'bush', 'cactus']);
+const TREES = new Set(['tree', 'pine', 'snowpine', 'palm', 'dead', 'bush', 'scrub', 'cactus']);
 const FURN = new Set(['counter', 'table', 'barrel', 'shelf', 'bed', 'anvil', 'altar']);
 
 export interface CartoStyle { dungeon: boolean; interior: boolean }
@@ -72,7 +72,8 @@ export class ZoneCarto {
   constructor(readonly zone: Zone) {
     this.w = zone.width;
     this.h = zone.height;
-    this.T = Math.max(12, Math.min(24, Math.floor(1500 / Math.max(this.w, this.h))));
+    // Zonas enormes (ciudades de 200+ casillas): lienzo acotado (~2400 px) para no agotar la memoria.
+    this.T = Math.max(8, Math.min(24, Math.floor((this.w * this.h > 22500 ? 2400 : 1500) / Math.max(this.w, this.h))));
     const k = zone.def.kind;
     this.style = { dungeon: k === 'dungeon' || (zone.def.darkness ?? 0) >= 0.5, interior: k === 'interior' };
     this.base = mk(this.w * this.T, this.h * this.T);

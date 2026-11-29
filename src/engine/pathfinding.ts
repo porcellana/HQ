@@ -129,3 +129,11 @@ export function findPath(
   }
   return null;
 }
+
+/**
+ * Presupuesto de nodos de A* para una zona: 4000 como mínimo y hasta toda la zona (límite 60 000)
+ * para que un toque lejano en una ciudad enorme siga encontrando camino.
+ */
+export function pathNodeBudget(width: number, height: number): number {
+  return Math.max(4000, Math.min(60000, width * height));
+}

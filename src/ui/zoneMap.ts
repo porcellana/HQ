@@ -8,7 +8,7 @@ import { npcMarker } from '@/game/quests/quests';
 import { zoneCarto, parchmentTexture } from '@/gfx/carto';
 import { drawBadge, drawPlayerMarker, type BadgeKind } from '@/gfx/mapIcons';
 import { drawCompass, drawFrame, drawLabel, drawScaleBar, dottedRoute, type LabelBox } from '@/gfx/mapFrame';
-import { findPath } from '@/engine/pathfinding';
+import { findPath, pathNodeBudget } from '@/engine/pathfinding';
 import { LAYER_LABEL, MAP_LAYERS, parseLayers, type MapLayer } from '@/game/world/fastTravel';
 import { h } from './dom';
 import { iconEl } from './icons';
@@ -125,7 +125,7 @@ export function zoneMapScreen(
   const walkable = (x: number, y: number) => zone.isWalkable(x, y);
   const pathTo = (tx: number, ty: number): Array<{ x: number; y: number }> => {
     const p = game.playerPos;
-    const path = findPath(zone.width, zone.height, p, { x: tx, y: ty }, walkable, { allowGoalBlocked: true, maxNodes: 4000 });
+    const path = findPath(zone.width, zone.height, p, { x: tx, y: ty }, walkable, { allowGoalBlocked: true, maxNodes: pathNodeBudget(zone.width, zone.height) });
     return path ? [{ x: p.x + 0.5, y: p.y + 0.5 }, ...path.map((q) => ({ x: q.x + 0.5, y: q.y + 0.5 }))] : [];
   };
 

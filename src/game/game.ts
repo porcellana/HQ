@@ -14,7 +14,7 @@ import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, OR
 import type { CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
 import { Emitter } from '@/engine/events';
 import { Battle, allyStatsFor, type BattleResult } from './battle/battle';
-import { findPath, type Point } from '@/engine/pathfinding';
+import { findPath, pathNodeBudget, type Point } from '@/engine/pathfinding';
 import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
@@ -466,7 +466,7 @@ export class Game {
     }
     const path = findPath(this.zone.width, this.zone.height, from, { x, y }, (tx, ty) => this.playerCanWalk(tx, ty), {
       allowGoalBlocked: true,
-      maxNodes: 4000,
+      maxNodes: pathNodeBudget(this.zone.width, this.zone.height),
     });
     if (!path || path.length === 0) {
       const tile = this.zone.tileAt(x, y);
@@ -611,7 +611,10 @@ export class Game {
         return;
       }
       next = this.resolveHeldStep(pos, this.heldDir);
-      if (!next) return;
+      if (!next) {
+        if (this.isStuck()) this.unstick();
+        return;
+      }
       v.path = [next];
     }
     if (!next) return;
@@ -623,6 +626,7 @@ export class Game {
     }
     if (!this.playerCanWalk(next.x, next.y)) {
       this.cancelPath();
+      if (this.isStuck()) this.unstick();
       return;
     }
     v.path.shift();
@@ -647,6 +651,37 @@ export class Game {
     v.to = { x: next.x, y: next.y };
     if (next.x !== pos.x) v.facing = next.x > pos.x ? 'right' : 'left';
     v.stepT = 0;
+  }
+
+  /** v0.23: ¿está el jugador atrapado (ninguna casilla contigua libre, ni siquiera con un PNJ o enemigo en medio)? */
+  isStuck(): boolean {
+    const p = this.playerPos;
+    return !([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => this.zone.isWalkable(p.x + dx, p.y + dy));
+  }
+
+  /** Lleva al jugador a la casilla libre más cercana desde la que se pueda caminar (búsqueda en anillos). */
+  unstick(): boolean {
+    const p = this.playerPos;
+    const z = this.zone;
+    for (let r = 1; r <= 12; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = p.x + dx, y = p.y + dy;
+          if (!this.freeForEnemy(x, y) || z.exitAt(x, y)) continue;
+          if (!([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([ax, ay]) => z.isWalkable(x + ax, y + ay))) continue;
+          this.cancelPath();
+          this.state.player.pos = { zone: z.id, x, y };
+          this.view.rx = x; this.view.ry = y;
+          this.view.from = { x, y }; this.view.to = { x, y };
+          this.view.stepT = -1;
+          this.msg('Te abres paso hasta un lugar despejado.', 'info');
+          this.markExplored();
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private resolveHeldStep(pos: Point, d: { dx: number; dy: number }): Point | undefined {
@@ -1162,7 +1197,7 @@ export class Game {
       return;
     }
     if (this.inCombat) this.msg('Escapas de tus perseguidores.', 'good');
-    this.enterZone(def.id, exit.arrive);
+    this.enterZone(def.id, exit.arrive, this.zone.exitFraction(exit.digit, exit.x, exit.y));
   }
 
   /** ¿Se puede viajar rápido a `to` (zona visitada)? Ruta, coste y motivo si no. */
@@ -1193,12 +1228,12 @@ export class Game {
     return chk;
   }
 
-  enterZone(zoneId: string, arrive: string | null): void {
+  enterZone(zoneId: string, arrive: string | null, frac?: number): void {
     const def = getZoneDef(zoneId);
     if (!def) return;
     this.syncExplored();
     this.zone = buildZone(def);
-    const p = arrive ? this.zone.arrivalPoint(arrive) : (this.zone.spawn ?? this.zone.arrivalPoint('1'));
+    const p = arrive ? this.zone.arrivalPoint(arrive, frac) : (this.zone.spawn ?? this.zone.arrivalPoint('1'));
     this.state.player.pos = { zone: this.zone.id, x: p.x, y: p.y };
     const v = this.view;
     v.rx = p.x;

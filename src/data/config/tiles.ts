@@ -15,7 +15,7 @@ const tiles: TileDef[] = [
   { id: 'agua', char: '~', name: 'Agua', walkable: false, blocksSight: false, sprite: 'water', minimap: '#23405e' },
   { id: 'arbol', char: 'T', name: 'Árbol', walkable: false, blocksSight: true, sprite: 'tree', minimap: '#1a2e1a' },
   { id: 'pino', char: 'Y', name: 'Pino oscuro', walkable: false, blocksSight: true, sprite: 'pine', minimap: '#14261a' },
-  { id: 'arbusto', char: 'B', name: 'Arbusto', walkable: false, blocksSight: false, sprite: 'bush', minimap: '#26401f' },
+  { id: 'arbusto', char: 'B', name: 'Arbusto', walkable: true, blocksSight: false, sprite: 'bush', minimap: '#26401f' },
   { id: 'roca', char: 'R', name: 'Roca', walkable: false, blocksSight: false, sprite: 'rock', minimap: '#4a4650' },
   { id: 'tejado', char: 'M', name: 'Tejado', walkable: false, blocksSight: true, sprite: 'roof', minimap: '#6e2c2c' },
   { id: 'tejado_azul', char: 'N', name: 'Tejado de pizarra', walkable: false, blocksSight: true, sprite: 'roofSlate', minimap: '#2f3c5a' },
@@ -65,6 +65,10 @@ const tiles: TileDef[] = [
   { id: 'tienda_campana', char: 'u', name: 'Tienda de campaña', walkable: false, blocksSight: false, sprite: 'tent', minimap: '#a8442c' },
   { id: 'fogata', char: 'd', name: 'Fogata', walkable: false, blocksSight: false, sprite: 'campfire', minimap: '#e0742c' },
   { id: 'muro_ruina', char: 'e', name: 'Muro en ruinas', walkable: false, blocksSight: true, sprite: 'stoneWall', minimap: '#3a3640' },
+  // --- v0.23: decorados bajos que NO bloquean el paso (se ven pero se pisan) ---
+  { id: 'guijarros', char: 'o', name: 'Guijarros', walkable: true, blocksSight: false, sprite: 'pebbles', minimap: '#7a766e' },
+  { id: 'matorral', char: 'z', name: 'Matorral bajo', walkable: true, blocksSight: false, sprite: 'scrub', minimap: '#2f4a2a' },
+  { id: 'tronco', char: 'V', name: 'Tronco caído', walkable: true, blocksSight: false, sprite: 'log', minimap: '#4a3a28' },
 ];
 
 export default tiles;

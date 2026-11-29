@@ -4,9 +4,9 @@
  * Coste: 25 turnos de tiempo por casilla de ruta y 2 de oro por casilla; entre «puntos de viaje»
  * (aldeas, pueblos, ciudades) el viaje es gratis y va por caminos reales (mitad de tiempo).
  */
-import { BIOMES } from '@/data/registry';
+import { BIOMES, getZoneDef } from '@/data/registry';
 import type { PlaceKind } from '@/data/schema';
-import { CORE_CELLS, biomeAt, cellName, inWorld, isSettlement, parseZoneId, placeAt, plannedNeighbors, WORLD_RADIUS } from './procgen/plan';
+import { CORE_CELLS, biomeAt, cellName, inWorld, isSettlement, parseZoneId, placeAt, plannedNeighbors, WORLD_RADIUS, zoneSizeAt } from './procgen/plan';
 
 /** Vecinos de una zona exterior: los enlaces generados y, en el núcleo fijo, las zonas fijas contiguas. */
 export function neighborsOf(seed: number, id: string): string[] {
@@ -37,6 +37,8 @@ export interface AtlasPlace {
   /** Tiene cueva o mazmorra bajo la zona. */
   underground: PlaceKind | null;
   discovered: boolean;
+  /** Ancho×alto en casillas (el real si la zona ya existe; si no, el planeado por la semilla). */
+  size: { w: number; h: number };
 }
 
 const CORE_PLACE: Record<string, PlaceKind> = { aldea_brumaroja: 'aldea', puerto_ceniza: 'ciudad', bosque_sombrio: 'wild', paso_gris: 'wild' };
@@ -63,7 +65,10 @@ export function placeInfo(seed: number, id: string, coreName: (id: string) => st
   const biome = core ? core.biome : biomeAt(seed, c.cx, c.cy);
   const gp = core ? CORE_PLACE[b] ?? 'wild' : placeAt(seed, c.cx, c.cy);
   const place: PlaceKind = gp;
+  const def = getZoneDef(b);
+  const size = def ? { w: def.map.reduce((m, r) => Math.max(m, r.length), 0), h: def.map.length } : core ? { w: 30, h: 28 } : (({ w, h }) => ({ w, h }))(zoneSizeAt(seed, c.cx, c.cy));
   return {
+    size,
     id: b, cx: c.cx, cy: c.cy,
     name: core ? coreName(b) : cellName(seed, c.cx, c.cy),
     biome, biomeName: BIOMES.get(biome)?.name ?? biome,
@@ -251,4 +256,15 @@ export function pointAlong(pts: readonly { x: number; y: number }[], t: number):
     d -= l;
   }
   return { ...pts[pts.length - 1]!, ang: 0 };
+}
+
+/** Etiqueta de tamaño de un lugar (según el área): pequeño, mediano, grande o enorme. */
+export function sizeLabel(size: { w: number; h: number }): string {
+  const a = size.w * size.h;
+  return a < 400 ? 'Diminuto' : a < 1400 ? 'Pequeño' : a < 3800 ? 'Mediano' : a < 9000 ? 'Grande' : 'Enorme';
+}
+
+/** Factor de escala del icono en el atlas según el tamaño (0.8 a 1.45). */
+export function sizeIconScale(size: { w: number; h: number }): number {
+  return Math.max(0.8, Math.min(1.45, 0.8 + Math.log2(Math.max(1, (size.w * size.h) / 400)) * 0.14));
 }

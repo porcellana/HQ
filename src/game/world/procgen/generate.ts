@@ -13,9 +13,9 @@ import { generateFloor } from '../dungeonGen';
 import { EXIT_RE, DOOR_CHARS } from '../zone';
 import { generateInterior } from './interiors';
 import { HOUSE_RUMORS, RESIDENTS, type HouseRole } from '@/data/worldgen/casas';
-import { Grid, carve, exitCells, isWalk, reach, tch } from './layout';
+import { Grid, canBlock, carve, ensureConnected, exitCells, isWalk, openPockets, reachMask, tch } from './layout';
 import {
-  DELTA, DIR_DIGIT, ENTRANCE_DIGIT, biomeAt, cellId, cellLinks, cellName, hasUnderground, inWorld, isSettlement, noise2, placeAt, plannedName, subId,
+  DELTA, DIR_DIGIT, ENTRANCE_DIGIT, biomeAt, cellId, cellLinks, cellName, hasUnderground, inWorld, isSettlement, placeAt, plannedName, subId, undergroundSizeAt, zoneSizeAt,
   type CellLink,
 } from './plan';
 
@@ -65,8 +65,15 @@ function underground(seed: number, cx: number, cy: number, level: number, place:
   const id = subId(cx, cy);
   const T = WG.underground[place];
   const rng = new Rng(hashString(`${seed}:gen:${id}`));
+  // v0.23: cada planta tiene su propio tamaño (de gruta pequeña a cavernas enormes) y todo escala con el área.
+  const size = undergroundSizeAt(seed, cx, cy, place);
+  const area = size.w * size.h;
+  const per = place === 'cueva' ? 230 : 190;
+  const lo = Math.max(place === 'mazmorra' ? 3 : 2, Math.round(area / per));
   const gen = generateFloor(rng, {
-    width: 40, height: 40, rooms: place === 'cueva' ? [6, 9] : [8, 11], chests: [2, 3], traps: place === 'cueva' ? [1, 2] : [2, 4], ores: [1, 3], down: place === 'mazmorra',
+    width: size.w, height: size.h, rooms: [lo, Math.max(lo + 1, Math.round(lo * 1.4))],
+    chests: [1 + Math.floor(area / 1400), 2 + Math.floor(area / 1000)], traps: place === 'cueva' ? [1, 1 + Math.floor(area / 700)] : [2, 3 + Math.floor(area / 600)],
+    ores: [1, 2 + Math.floor(area / 1000)], down: place === 'mazmorra',
   });
   const features: ZoneFeature[] = [
     ...gen.chests.map((p): ZoneFeature => ({ kind: 'cofre', x: p.x, y: p.y, locked: rng.chance(0.3), loot: T.chestLoot, level })),
@@ -165,6 +172,28 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
   };
 }
 
+// ======================================================================= ruido
+/** Campo de ruido de valor suave precalculado por retícula (rápido en zonas de decenas de miles de casillas). */
+class NoiseField {
+  private readonly lat: Float32Array;
+  private readonly lw: number;
+  constructor(seed: number, salt: string, w: number, h: number, private readonly scale: number) {
+    this.lw = Math.ceil(w / scale) + 2;
+    const lh = Math.ceil(h / scale) + 2;
+    this.lat = new Float32Array(this.lw * lh);
+    for (let j = 0; j < lh; j++) for (let i = 0; i < this.lw; i++) this.lat[j * this.lw + i] = (hashString(`${seed}:${salt}:${i},${j}`) % 65536) / 65536;
+  }
+  at(x: number, y: number): number {
+    const fx = x / this.scale, fy = y / this.scale;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const L = this.lat, w = this.lw;
+    const a = L[y0 * w + x0]!, b = L[y0 * w + x0 + 1]!, c = L[(y0 + 1) * w + x0]!, d = L[(y0 + 1) * w + x0 + 1]!;
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+}
+
 // ======================================================================= celdas
 export function generateCell(seed: number, cx: number, cy: number, level: number): CellBundle {
   const id = cellId(cx, cy);
@@ -174,13 +203,27 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
   const links = cellLinks(cx, cy);
   const rng = new Rng(hashString(`${seed}:gen:${id}`));
   const town = isSettlement(place);
-  const [W, H] = place === 'ciudad' ? [42, 34] : place === 'pueblo' ? [36, 30] : town ? [32, 28] : [30, 28];
+  // v0.23: cada zona tiene su propio ancho y alto (no cuadrado), de claros de 10×10 a ciudades de 200+.
+  const { w: W, h: H } = zoneSizeAt(seed, cx, cy);
+  const area = W * H;
+  const minDim = Math.min(W, H);
   const g = new Grid(W, H, tch(biome.ground));
   const reserved = new Set<number>();
   const used = new Set<number>(); // casillas ocupadas por PNJ, elementos o decorados
+  const roadMask = new Uint8Array(W * H); // caminos, calles y plazas (para pegar edificios y pasear aldeanos)
   const hub = { x: Math.floor(W / 2), y: Math.floor(H / 2) };
   const path = tch(town && place !== 'aldea' ? 'adoquin' : biome.path);
   const roadTile = tch(biome.path);
+  const groundCh = tch(biome.ground);
+  const altCh = biome.groundAlt ? tch(biome.groundAlt.tile) : '';
+  const isGround = (c: string): boolean => c === groundCh || (!!altCh && c === altCh);
+  const waterTiles = new Set([tch('agua'), tch('agua_cieno')]);
+
+  // Obstáculos «blandos»: lo que se puede talar o allanar para abrir un paso.
+  const soft = new Set<string>();
+  for (const p of biome.props) soft.add(tch(p.tile));
+  for (const t of ['arbol', 'pino', 'pino_nevado', 'arbol_seco', 'palmera', 'cactus', 'roca', 'pena', 'arbusto', 'valla']) soft.add(tch(t));
+  const openOpts = { road: roadTile, soft } as const;
 
   // Variación del suelo
   if (biome.groundAlt) {
@@ -192,23 +235,46 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
   for (let y = 0; y < H; y++) { g.set(0, y, border); g.set(W - 1, y, border); }
   const exits: Record<string, ZoneExitDef> = {};
   const targets: Point[] = [];
+  const mark = (p: Point): void => { if (g.inb(p.x, p.y)) roadMask[g.k(p.x, p.y)] = 1; };
+  const lay = (x: number, y: number, tile: string, force = false): void => {
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return;
+    const c = g.get(x, y);
+    if (EXIT_RE.test(c)) return;
+    if (waterTiles.has(c)) g.set(x, y, tch('puente'));
+    else if (force || isWalk(c) || soft.has(c)) g.set(x, y, tile);
+    else return;
+    reserved.add(g.k(x, y));
+    roadMask[g.k(x, y)] = 1;
+  };
   for (const l of links as CellLink[]) {
-    const { cells, inner } = exitCells(l.dir, W, H);
+    const { cells, inner, inners } = exitCells(l.dir, W, H);
     const digit = DIR_DIGIT[l.dir];
     for (const c of cells) { g.set(c.x, c.y, digit); reserved.add(g.k(c.x, c.y)); }
-    reserved.add(g.k(inner.x, inner.y));
-    g.set(inner.x, inner.y, roadTile);
+    for (const q of inners) { reserved.add(g.k(q.x, q.y)); g.set(q.x, q.y, roadTile); mark(q); }
     const dest = getZoneDef(l.to)?.name ?? plannedName(seed, l.to) ?? l.to;
     exits[digit] = { to: l.to, arrive: l.arrive, label: `Hacia ${dest}` };
     targets.push(inner);
     const lane = { x: inner.x - DELTA[l.dir].dx, y: inner.y - DELTA[l.dir].dy };
     reserved.add(g.k(lane.x, lane.y));
-    for (const p of carve(g, inner, hub, new Set(), roadTile, rng)) reserved.add(g.k(p.x, p.y));
+    for (const p of carve(g, inner, hub, new Set(), roadTile, rng)) { reserved.add(g.k(p.x, p.y)); mark(p); }
   }
   // Reserva el área alrededor del centro
   const clear = (r: number) => { for (let y = hub.y - r; y <= hub.y + r; y++) for (let x = hub.x - r; x <= hub.x + r; x++) reserved.add(g.k(x, y)); };
 
   const features: ZoneFeature[] = [];
+  const featCells = new Set<number>(); // cofres y vetas (bloquean el paso)
+  const walkF = (x: number, y: number): boolean => g.walk(x, y) && !featCells.has(g.k(x, y));
+  /** ¿Se puede poner un cofre o veta aquí sin cortar el paso ni dejar sin acceso a otro elemento contiguo? */
+  const canPlaceFeature = (x: number, y: number): boolean => {
+    if (!canBlock(walkF, x, y)) return false;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (!featCells.has(g.k(nx, ny))) continue;
+      const other = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([ax, ay]) => !(nx + ax === x && ny + ay === y) && walkF(nx + ax, ny + ay));
+      if (!other) return false;
+    }
+    return true;
+  };
   const npcs: NpcDef[] = [];
   const shopList: ShopDef[] = [];
   let encounters: EncounterTable | undefined;
@@ -221,6 +287,14 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
     }
     return null;
   };
+  /** Una casilla de camino al azar (para aldeanos en asentamientos grandes). */
+  const roadSpot = (): Point | null => {
+    for (let i = 0; i < 60; i++) {
+      const x = rng.int(2, W - 3), y = rng.int(2, H - 3);
+      if (roadMask[g.k(x, y)] && npcSpot(x, y) && Math.hypot(x - hub.x, y - hub.y) > 2) { used.add(g.k(x, y)); return { x, y }; }
+    }
+    return settle(hub.x + rng.int(-5, 5), hub.y + rng.int(-4, 4));
+  };
   const addNpc = (role: string, title: string, nm: string, at: Point | null, dialog: NpcDef['dialog'], overlay?: string): NpcDef | null => {
     if (!at) return null;
     const n: NpcDef = { id: `${id}:${role}`, name: nm, title, zone: id, x: at.x, y: at.y, look: look(rng, overlay), dialog, ...(rng.chance(0.5) ? { facingLeft: true } : {}) };
@@ -230,46 +304,211 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
   const rumors = rumorsFor(seed, cx, cy, rng);
   const firstName = () => rng.pick(WG.firstNames);
 
+  // --------------------------------------------------------------- decorado
+  const propsN = new NoiseField(seed, `p${id}`, W, H, 4);
+  const massA = new NoiseField(seed, `ma${id}`, W, H, 6.5);
+  const massB = new NoiseField(seed, `mb${id}`, W, H, 3.5);
+  const blockingProp = new Set<number>();
+  /**
+   * Obstáculos del bioma: los macizos (montañas) con ruido de baja frecuencia y, el resto, árboles y rocas
+   * en grupos con huecos (nunca más de 2 vecinas bloqueantes: sin muros continuos). `inRegion` acota dónde.
+   */
+  const scatter = (inRegion: (x: number, y: number) => boolean, strength = 1): void => {
+    const free = (x: number, y: number): boolean => g.inb(x, y) && !reserved.has(g.k(x, y)) && !used.has(g.k(x, y)) && isGround(g.get(x, y)) && inRegion(x, y);
+    const nonWalk = (x: number, y: number): boolean => !g.inb(x, y) || !isWalk(g.get(x, y));
+    const nb = (x: number, y: number): number => {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && nonWalk(x + dx, y + dy)) n++;
+      return n;
+    };
+    for (const p of biome.props) {
+      if (!p.mass) continue;
+      // Umbral por cuantil: el macizo cubre exactamente esa fracción de la superficie libre.
+      const vals: Array<[number, number]> = [];
+      const cellsV: number[] = [];
+      for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (free(x, y)) { cellsV.push(g.k(x, y)); vals.push([0.65 * massA.at(x, y) + 0.35 * massB.at(x, y) + (rng.next() - 0.5) * 0.04, g.k(x, y)]); }
+      vals.sort((a, b) => b[0] - a[0]);
+      const take = Math.floor(vals.length * Math.min(0.6, p.density * strength));
+      for (let i = 0; i < take; i++) { const k = vals[i]![1]; g.set(k % W, Math.floor(k / W), tch(p.tile)); }
+    }
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (!free(x, y)) continue;
+        const n = propsN.at(x, y);
+        for (const p of biome.props) {
+          if (p.mass) continue;
+          if (!((n > 0.52 && rng.chance(p.density * 1.5 * strength)) || rng.chance(p.density * 0.07 * strength))) continue;
+          const ch = tch(p.tile);
+          if (isWalk(ch)) { g.set(x, y, ch); break; }
+          // Árbol o roca: sólo si no forma muro (pocas vecinas bloqueantes y vecinas con hueco).
+          if (nb(x, y) > 2) continue;
+          let ok = true;
+          for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && blockingProp.has(g.k(x + dx, y + dy)) && nb(x + dx, y + dy) >= 3) { ok = false; break; }
+          if (!ok) continue;
+          // Sin hileras: como mucho 3 seguidas en línea recta o en diagonal.
+          for (const [ax, ay] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
+            let run = 1;
+            for (let d = 1; blockingProp.has(g.k(x + ax * d, y + ay * d)); d++) run++;
+            for (let d = 1; blockingProp.has(g.k(x - ax * d, y - ay * d)); d++) run++;
+            if (run > 3) { ok = false; break; }
+          }
+          if (!ok) continue;
+          g.set(x, y, ch);
+          blockingProp.add(g.k(x, y));
+          break;
+        }
+      }
+    }
+    // Suelo decorativo que no bloquea: matorrales, guijarros, troncos caídos...
+    for (const d of biome.deco ?? []) {
+      const ch = tch(d.tile);
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (free(x, y) && rng.chance(d.density * (0.4 + propsN.at(x, y)))) g.set(x, y, ch);
+    }
+  };
+
+  /** Agua que cruza la zona (río) o la bordea (costa); los caminos que la cruzan pasan a puentes. */
+  const addWater = (allowSea: boolean, riverChance: number, avoidHub: number): void => {
+    if (!biome.water || !(biome.water.tile === 'agua' || biome.water.tile === 'agua_cieno')) return;
+    const wr = new Rng(hashString(`${seed}:river:${id}`));
+    const wt = tch(biome.water.tile);
+    const bridge = tch('puente');
+    const near = (x: number, y: number): boolean => Math.abs(x - hub.x) <= avoidHub && Math.abs(y - hub.y) <= avoidHub;
+    const flood = (x: number, y: number, sea = false): void => {
+      if (x < 0 || y < 0 || x >= W || y >= H || used.has(g.k(x, y)) || near(x, y)) return;
+      if (reserved.has(g.k(x, y))) {
+        if (x > 0 && y > 0 && x < W - 1 && y < H - 1 && (g.get(x, y) === roadTile || g.get(x, y) === path)) g.set(x, y, sea ? tch('muelle') : bridge);
+        return;
+      }
+      const c = g.get(x, y);
+      if (c === tch('cueva') || c === wt || /[0-9@]/.test(c) || !(isGround(c) || soft.has(c) || isWalk(c))) return;
+      g.set(x, y, wt);
+    };
+    const roll = wr.next();
+    if (roll < riverChance && W > 28 && H > 24) {
+      const vertical = wr.chance(0.5);
+      const len = vertical ? H : W, span = vertical ? W : H;
+      let c = wr.int(Math.floor(span * 0.2), Math.floor(span * 0.8));
+      for (let i = 0; i < len; i++) {
+        c = Math.max(4, Math.min(span - 5, c + wr.int(-1, 1) * (wr.chance(0.55) ? 1 : 0)));
+        const wide = 1 + (wr.chance(0.35) ? 1 : 0) + (area > 6000 ? 1 : 0);
+        for (let k = -1; k <= wide - 1; k++) flood(vertical ? c + k : i, vertical ? i : c + k);
+      }
+    } else if (allowSea && roll < 0.4) {
+      const side = wr.int(0, 3);
+      const depth = Math.max(2, Math.min(wr.int(3, 5), Math.floor(minDim / 5)));
+      const len = side < 2 ? W : H;
+      for (let i = 0; i < len; i++) {
+        const d = depth + Math.round(Math.sin(i * 0.5 + wr.int(0, 1)) * 1.4) + wr.int(0, 1);
+        for (let k = 0; k < d + 2; k++) {
+          const x = side === 0 ? i : side === 1 ? i : side === 2 ? k : W - 1 - k;
+          const y = side === 0 ? k : side === 1 ? H - 1 - k : i;
+          if (k < d) flood(x, y, true);
+          else if (!reserved.has(g.k(x, y)) && !used.has(g.k(x, y)) && g.get(x, y) === groundCh) g.set(x, y, tch('arena'));
+        }
+      }
+    }
+  };
+
   if (town) {
     // ------------------------------------------------------------ asentamiento
-    const pr = place === 'ciudad' ? 4 : place === 'pueblo' ? 3 : 2;
-    for (let y = hub.y - pr; y <= hub.y + pr; y++) for (let x = hub.x - pr; x <= hub.x + pr; x++) { g.set(x, y, path); reserved.add(g.k(x, y)); }
+    const big = place === 'ciudad';
+    const walled = big && minDim >= 56;
+    const m = walled ? 3 : 0; // la muralla se traza a `m` casillas del borde
+    const lo = walled ? m + 2 : 2;
+    const pr = place === 'ciudad' ? Math.max(4, Math.min(9, Math.floor(minDim / 11))) : place === 'pueblo' ? Math.max(3, Math.min(5, Math.floor(minDim / 10))) : 2;
+    for (let y = hub.y - pr; y <= hub.y + pr; y++) for (let x = hub.x - pr; x <= hub.x + pr; x++) { g.set(x, y, path); reserved.add(g.k(x, y)); roadMask[g.k(x, y)] = 1; }
     g.set(hub.x, hub.y, tch('pozo'));
     used.add(g.k(hub.x, hub.y));
     for (const [dx, dy] of [[-pr, -pr], [pr, -pr], [-pr, pr], [pr, pr]] as const) { g.set(hub.x + dx, hub.y + dy, tch('farol')); used.add(g.k(hub.x + dx, hub.y + dy)); }
-    const roads = new Set(reserved);
+    // Mercado: puestos en la plaza de las ciudades grandes.
+    if (pr >= 6) for (const [dx, dy] of [[-pr + 2, -pr + 2], [pr - 2, -pr + 2], [-pr + 2, pr - 2], [pr - 2, pr - 2], [0, -pr + 2], [0, pr - 2]] as const) { g.set(hub.x + dx, hub.y + dy, tch('tienda_campana')); used.add(g.k(hub.x + dx, hub.y + dy)); }
+    // Río (o canal) que atraviesa el pueblo: los caminos que lo cruzan pasan a puentes.
+    if (place !== 'aldea') addWater(false, place === 'ciudad' ? 0.55 : 0.3, pr + 2);
+    // Calles: avenidas por el centro y una retícula de calles secundarias.
+    const wide = big ? 2 : 1;
+    if (minDim >= 36) {
+      const sp = big ? 13 : 11;
+      const hi = { x: W - 1 - lo, y: H - 1 - lo };
+      const hline = (y: number, w: number): void => { for (let x = lo; x <= hi.x; x++) for (let k = 0; k < w; k++) lay(x, y + k, path); };
+      const vline = (x: number, w: number): void => { for (let y = lo; y <= hi.y; y++) for (let k = 0; k < w; k++) lay(x + k, y, path); };
+      hline(hub.y, wide); vline(hub.x, wide);
+      for (let k = 1; k * sp < Math.max(W, H); k++) {
+        for (const sg of [-1, 1]) {
+          const yy = hub.y + sg * k * sp, xx = hub.x + sg * k * sp;
+          if (yy > lo + 2 && yy < hi.y - 2 && rng.chance(0.85)) hline(yy, 1);
+          if (xx > lo + 2 && xx < hi.x - 2 && rng.chance(0.85)) vline(xx, 1);
+        }
+      }
+    }
     // Edificios
-    const want = place === 'ciudad' ? 12 : place === 'pueblo' ? 8 : 5;
+    const want = place === 'ciudad' ? Math.max(12, Math.min(150, Math.round(area / 85))) : place === 'pueblo' ? Math.max(8, Math.round(area / 110)) : Math.max(4, Math.round(area / 160));
     interface Building { x: number; y: number; w: number; door: Point; front: Point }
     const blds: Building[] = [];
     const occ = new Set<number>();
-    for (let a = 0; a < 500 && blds.length < want; a++) {
-      const bw = rng.int(5, 7);
-      const x = rng.int(3, W - bw - 3);
-      const y = rng.int(3, H - 7);
-      let ok = true;
-      for (let yy = y - 1; yy <= y + 4 && ok; yy++) for (let xx = x - 1; xx <= x + bw && ok; xx++) if (roads.has(g.k(xx, yy)) || occ.has(g.k(xx, yy))) ok = false;
-      if (!ok) continue;
-      for (let yy = y - 1; yy <= y + 3; yy++) for (let xx = x - 1; xx <= x + bw; xx++) occ.add(g.k(xx, yy));
-      const door = { x: x + Math.floor(bw / 2), y: y + 2 };
-      for (let xx = x; xx < x + bw; xx++) { g.set(xx, y, tch(biome.roof)); g.set(xx, y + 1, tch(biome.roof)); g.set(xx, y + 2, tch(biome.wall)); }
-      g.set(door.x, door.y, tch('puerta'));
-      blds.push({ x, y, w: bw, door, front: { x: door.x, y: door.y + 1 } });
-    }
     const bset = new Set<number>();
-    for (const b of blds) for (let yy = b.y; yy <= b.y + 2; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) bset.add(g.k(xx, yy));
-    for (const b of blds) {
-      for (const p of carve(g, b.front, hub, bset, roadTile, rng)) reserved.add(g.k(p.x, p.y));
-      reserved.add(g.k(b.front.x, b.front.y));
+    /** Camino corto (BFS ≤ 8) desde la entrada del edificio hasta una calle; evita edificios. */
+    const linkToRoad = (from: Point, avoid: (k: number) => boolean): Point[] | null => {
+      if (roadMask[g.k(from.x, from.y)]) return [];
+      const prev = new Map<number, number>([[g.k(from.x, from.y), -1]]);
+      const q: Array<[number, number, number]> = [[from.x, from.y, 0]];
+      for (let qi = 0; qi < q.length; qi++) {
+        const [x, y, d] = q[qi]!;
+        if (d >= 8) continue;
+        for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]] as const) {
+          const nx = x + dx, ny = y + dy, nk = g.k(nx, ny);
+          if (nx < lo - 1 || ny < lo - 1 || nx > W - 1 - lo + 1 || ny > H - 1 - lo + 1 || prev.has(nk) || avoid(nk) || bset.has(nk)) continue;
+          if (!isWalk(g.get(nx, ny)) && !soft.has(g.get(nx, ny))) continue;
+          prev.set(nk, g.k(x, y));
+          if (roadMask[nk]) {
+            const out: Point[] = [];
+            for (let k = prev.get(nk)!; k !== -1; k = prev.get(k)!) out.push({ x: k % W, y: Math.floor(k / W) });
+            return out;
+          }
+          q.push([nx, ny, d + 1]);
+        }
+      }
+      return null;
+    };
+    for (let a = 0; a < want * 45 && blds.length < want; a++) {
+      const bw = rng.int(4, 8);
+      const bh = rng.int(2, 3); // filas de tejado; debajo va la fila de pared con la puerta
+      const x = rng.int(lo + 1, W - bw - lo - 1);
+      const y = rng.int(lo + 1, H - bh - lo - 3);
+      if (x < lo + 1 || y < lo + 1) continue;
+      let ok = true;
+      for (let yy = y - 1; yy <= y + bh + 2 && ok; yy++) for (let xx = x - 1; xx <= x + bw && ok; xx++) if (roadMask[g.k(xx, yy)] || occ.has(g.k(xx, yy)) || !g.inb(xx, yy) || waterTiles.has(g.get(xx, yy)) || EXIT_RE.test(g.get(xx, yy))) ok = false;
+      if (!ok) continue;
+      const door = { x: x + Math.floor(bw / 2), y: y + bh };
+      const front = { x: door.x, y: door.y + 1 };
+      const own = (k: number): boolean => { const xx = k % W, yy = Math.floor(k / W); return xx >= x - 1 && xx <= x + bw && yy >= y - 1 && yy <= y + bh; };
+      const link = linkToRoad(front, (k) => occ.has(k) || own(k) && !(k === g.k(front.x, front.y)));
+      if (!link) continue;
+      for (let yy = y - 1; yy <= y + bh + 1; yy++) for (let xx = x - 1; xx <= x + bw; xx++) occ.add(g.k(xx, yy));
+      for (let yy = y; yy < y + bh; yy++) for (let xx = x; xx < x + bw; xx++) { g.set(xx, yy, tch(biome.roof)); bset.add(g.k(xx, yy)); }
+      for (let xx = x; xx < x + bw; xx++) { g.set(xx, y + bh, tch(biome.wall)); bset.add(g.k(xx, y + bh)); }
+      for (const p of [front, ...link]) lay(p.x, p.y, roadTile, true);
+      blds.push({ x, y, w: bw, door, front });
     }
     for (const k of bset) reserved.add(k);
-    // Arbolado en el borde
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
-        if (edge > 4 || reserved.has(g.k(x, y)) || occ.has(g.k(x, y))) continue;
-        for (const p of biome.props) if (noise2(seed, `p${id}`, x / 4, y / 4) > 0.5 && rng.chance(p.density * 0.7)) { g.set(x, y, tch(p.tile)); break; }
-      }
+    // Muralla con torres y puertas (donde la cruzan los caminos).
+    if (walled) {
+      const wallCh = tch('muro');
+      const put = (x: number, y: number): void => { const k = g.k(x, y); if (!reserved.has(k) && !EXIT_RE.test(g.get(x, y)) && !used.has(k)) { g.set(x, y, wallCh); reserved.add(k); blockingProp.delete(k); } };
+      for (let x = m; x <= W - 1 - m; x++) { put(x, m); put(x, H - 1 - m); }
+      for (let y = m; y <= H - 1 - m; y++) { put(m, y); put(W - 1 - m, y); }
+      const tower = (tx: number, ty: number): void => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) put(tx + dx, ty + dy); };
+      tower(m, m); tower(W - 1 - m, m); tower(m, H - 1 - m); tower(W - 1 - m, H - 1 - m);
+      for (let x = m + 24; x < W - 1 - m - 12; x += 24) { tower(x, m); tower(x, H - 1 - m); }
+      for (let y = m + 24; y < H - 1 - m - 12; y += 24) { tower(m, y); tower(W - 1 - m, y); }
+    }
+    // Arbolado y decorado fuera de las murallas / en el borde
+    const band = walled ? m : 4;
+    scatter((x, y) => Math.min(x, y, W - 1 - x, H - 1 - y) <= band && !occ.has(g.k(x, y)), 0.8);
+    // Flores y matorrales dentro del pueblo (sin bloquear)
+    for (const d of biome.deco ?? []) {
+      const ch = tch(d.tile);
+      if (!isWalk(ch)) continue;
+      for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (!reserved.has(g.k(x, y)) && !occ.has(g.k(x, y)) && !used.has(g.k(x, y)) && isGround(g.get(x, y)) && rng.chance(d.density * 0.35)) g.set(x, y, ch);
     }
     // Funciones por cercanía al centro
     blds.sort((a, b) => Math.hypot(a.door.x - hub.x, a.door.y - hub.y) - Math.hypot(b.door.x - hub.x, b.door.y - hub.y));
@@ -281,16 +520,17 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
     const leaderOpts: DialogOption[] = [];
     addNpc('alcalde', kindWord.leader, leaderName, leaderSpot, npcDialog({ greeting: [...WG.leaderGreetings], quests: true, rumors, extraOptions: leaderOpts }));
     // v0.14: cada edificio tiene su puerta (carácter griego) y un interior entrable con sus residentes.
+    // v0.23: en ciudades enormes sólo los 15 más céntricos se pueden visitar; el resto son fachadas.
     const houses: ZoneDef[] = [];
     const firstHome = roles.length;
     let neighborDone = false;
-    blds.forEach((b, i) => {
+    blds.slice(0, DOOR_CHARS.length).forEach((b, i) => {
       const dch = DOOR_CHARS[i]!;
       const zid = `${id}.h${i}`;
       const role: HouseRole = i < roles.length ? (roles[i] as HouseRole) : 'casa';
       const nm = firstName();
       const sign = { x: b.door.x - 1, y: b.door.y + 1 };
-      if (i < roles.length && g.get(sign.x, sign.y) !== tch('camino') && npcSpot(sign.x, sign.y)) { g.set(sign.x, sign.y, tch('cartel')); used.add(g.k(sign.x, sign.y)); }
+      if (i < roles.length && g.get(sign.x, sign.y) !== tch('camino') && npcSpot(sign.x, sign.y) && !roadMask[g.k(sign.x, sign.y)]) { g.set(sign.x, sign.y, tch('cartel')); used.add(g.k(sign.x, sign.y)); }
       g.set(b.door.x, b.door.y, dch);
       const home = i >= firstHome;
       const inside = generateInterior({
@@ -335,23 +575,34 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
       }
     });
     sub.push(...houses);
-    const villagers = place === 'ciudad' ? 4 : place === 'pueblo' ? 3 : 2;
+    for (const b of blds.slice(0, DOOR_CHARS.length)) targets.push(b.front);
+    const villagers = place === 'ciudad' ? 6 + Math.min(24, Math.floor(area / 700)) : place === 'pueblo' ? 3 + Math.min(8, Math.floor(area / 600)) : 2;
     for (let i = 0; i < villagers; i++) {
-      const spot = settle(hub.x + rng.int(-5, 5), hub.y + rng.int(-4, 4));
+      const spot = i < 3 ? settle(hub.x + rng.int(-5, 5), hub.y + rng.int(-4, 4)) : roadSpot();
       addNpc(`aldeano${i + 1}`, i % 2 ? 'Vecina' : 'Vecino', firstName(), spot, npcDialog({ greeting: [rng.pick(WG.villagerGreetings)], rumors: rumors.slice(i % rumors.length).concat(rumors) }));
     }
+    for (const n of npcs) if (n.zone === id) targets.push({ x: n.x, y: n.y });
   } else {
     // ------------------------------------------------------------ zona salvaje
-    clear(2);
+    clear(Math.min(2, Math.floor(minDim / 5)));
     let entrance: Point | null = null;
+    const bounded = (x: number, y: number): boolean => x > 0 && y > 0 && x < W - 1 && y < H - 1;
     if (place === 'campamento') {
-      const c = { x: hub.x + rng.int(-2, 2), y: hub.y + rng.int(-2, 2) };
-      for (let y = c.y - 3; y <= c.y + 3; y++) for (let x = c.x - 4; x <= c.x + 4; x++) { reserved.add(g.k(x, y)); used.add(g.k(x, y)); if (g.get(x, y) !== roadTile && isWalk(g.get(x, y)) === false) g.set(x, y, tch(biome.ground)); }
+      const cr = Math.max(2, Math.min(4, Math.floor((minDim - 4) / 2) - 1));
+      const c = { x: hub.x + rng.int(-1, 1), y: hub.y + rng.int(-1, 1) };
+      for (let y = c.y - 3; y <= c.y + 3; y++) for (let x = c.x - cr; x <= c.x + cr; x++) { if (!bounded(x, y)) continue; reserved.add(g.k(x, y)); used.add(g.k(x, y)); if (g.get(x, y) !== roadTile && isWalk(g.get(x, y)) === false) g.set(x, y, groundCh); }
       g.set(c.x, c.y, tch('fogata'));
-      g.set(c.x - 3, c.y - 1, tch('tienda_campana'));
-      g.set(c.x + 3, c.y - 1, tch('tienda_campana'));
+      g.set(c.x - cr + 1, c.y - 1, tch('tienda_campana'));
+      g.set(c.x + cr - 1, c.y - 1, tch('tienda_campana'));
       g.set(c.x, c.y - 2, tch('tienda_campana'));
       used.delete(g.k(c.x + 1, c.y + 1)); used.delete(g.k(c.x - 1, c.y + 1)); used.delete(g.k(c.x, c.y + 2));
+      // Campamentos amplios: más tiendas y hogueras alrededor.
+      if (area >= 320) {
+        for (const [dx, dy] of [[-7, -4], [7, -3], [-6, 5], [8, 5]] as const) {
+          const tx = c.x + dx, ty = c.y + dy;
+          if (tx > 2 && ty > 2 && tx < W - 3 && ty < H - 3 && !roadMask[g.k(tx, ty)] && isGround(g.get(tx, ty))) { g.set(tx, ty, tch('tienda_campana')); used.add(g.k(tx, ty)); reserved.add(g.k(tx, ty)); }
+        }
+      }
       const sh = shops(id, 'aldea', name, level).general;
       sh.id = `${id}:shop_general`;
       sh.name = `Mercader de ${name}`;
@@ -359,69 +610,71 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
       addNpc('mercader', 'Mercader errante', firstName(), settle(c.x + 1, c.y + 1), npcDialog({ greeting: [...WG.campGreetings], shop: sh.id, quests: true, rumors }));
       addNpc('viajero', 'Viajero', firstName(), settle(c.x - 1, c.y + 1), npcDialog({ greeting: [rng.pick(WG.villagerGreetings)], rumors }));
     } else if (place === 'ruinas') {
-      const rw = 11, rh = 7;
-      const x0 = hub.x - 5, y0 = hub.y - 3;
+      const rw = Math.max(7, Math.min(W - 6, 9 + 2 * Math.floor(W / 14)));
+      const rh = Math.max(5, Math.min(H - 6, 6 + Math.floor(H / 8)));
+      const x0 = hub.x - Math.floor(rw / 2), y0 = hub.y - Math.floor(rh / 2);
       for (let y = y0; y < y0 + rh; y++) {
         for (let x = x0; x < x0 + rw; x++) {
+          if (!bounded(x, y)) continue;
           reserved.add(g.k(x, y));
           const edge = x === x0 || y === y0 || x === x0 + rw - 1 || y === y0 + rh - 1;
-          if (edge) { if (rng.chance(0.72)) g.set(x, y, tch('muro_ruina')); else g.set(x, y, tch(biome.ground)); }
-          else g.set(x, y, tch(biome.ground));
+          if (g.get(x, y) === roadTile || EXIT_RE.test(g.get(x, y))) continue;
+          if (edge) { if (rng.chance(0.62)) g.set(x, y, tch('muro_ruina')); else g.set(x, y, groundCh); }
+          else g.set(x, y, groundCh);
         }
       }
-      const inside = (): Point => ({ x: rng.int(x0 + 2, x0 + rw - 3), y: rng.int(y0 + 2, y0 + rh - 3) });
-      for (let i = 0; i < 3; i++) { const p = inside(); if ((p.x !== hub.x || p.y !== hub.y) && g.get(p.x, p.y) !== roadTile) g.set(p.x, p.y, tch('tumba')); }
-      for (let i = 0; i < 2; i++) {
+      const inside = (): Point => ({ x: rng.int(x0 + 1, x0 + rw - 2), y: rng.int(y0 + 1, y0 + rh - 2) });
+      const nRuinChests = rng.int(1, 2) + (rw >= 17 ? 1 : 0);
+      for (let i = 0; i < 2 + Math.floor(rw / 8); i++) { const p = inside(); if ((p.x !== hub.x || p.y !== hub.y) && g.get(p.x, p.y) === groundCh && !used.has(g.k(p.x, p.y))) { g.set(p.x, p.y, tch('tumba')); used.add(g.k(p.x, p.y)); } }
+      for (let i = 0, done = 0; i < 24 && done < nRuinChests; i++) {
         const p = inside();
-        if (g.get(p.x, p.y) === tch(biome.ground) && !used.has(g.k(p.x, p.y)) && !(p.x === hub.x && p.y === hub.y)) {
+        if (g.get(p.x, p.y) === groundCh && !used.has(g.k(p.x, p.y)) && !(p.x === hub.x && p.y === hub.y) && canPlaceFeature(p.x, p.y)) {
           used.add(g.k(p.x, p.y));
+          featCells.add(g.k(p.x, p.y));
           features.push({ kind: 'cofre', x: p.x, y: p.y, locked: rng.chance(0.5), loot: biome.chestLoot, level: level + 1 });
+          done++;
         }
       }
       const tp = inside();
-      if (g.get(tp.x, tp.y) === tch(biome.ground) && !used.has(g.k(tp.x, tp.y))) { used.add(g.k(tp.x, tp.y)); features.push({ kind: 'trampa', x: tp.x, y: tp.y, trap: rng.pick(['pinchos', 'dardos'] as const), level }); }
+      if (g.get(tp.x, tp.y) === groundCh && !used.has(g.k(tp.x, tp.y))) { used.add(g.k(tp.x, tp.y)); features.push({ kind: 'trampa', x: tp.x, y: tp.y, trap: rng.pick(['pinchos', 'dardos'] as const), level }); }
     } else if (hasUnderground(place)) {
-      for (let a = 0; a < 80 && !entrance; a++) {
-        const x = rng.int(5, W - 6);
-        const y = rng.int(5, H - 6);
-        if (Math.hypot(x - hub.x, y - hub.y) < 7 || reserved.has(g.k(x, y))) continue;
-        entrance = { x, y };
+      const minD = Math.min(7, Math.floor(minDim / 3));
+      for (let a = 0; a < 120 && !entrance; a++) {
+        const x = rng.int(3, W - 4);
+        const y = rng.int(3, H - 5);
+        if (Math.hypot(x - hub.x, y - hub.y) < minD || reserved.has(g.k(x, y))) continue;
+        let clean = true;
+        for (let dy = -2; dy <= 2 && clean; dy++) for (let dx = -2; dx <= 2; dx++) if (!g.inb(x + dx, y + dy) || reserved.has(g.k(x + dx, y + dy))) { clean = false; break; }
+        if (clean) entrance = { x, y };
       }
-      entrance ??= { x: 5, y: 5 };
+      entrance ??= { x: 3, y: 3 };
       g.set(entrance.x, entrance.y, ENTRANCE_DIGIT);
       for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0]] as const) { g.set(entrance.x + dx, entrance.y + dy, tch(biome.border === 'pino' ? 'pena' : biome.border)); reserved.add(g.k(entrance.x + dx, entrance.y + dy)); }
       reserved.add(g.k(entrance.x, entrance.y));
       const front = { x: entrance.x, y: entrance.y + 1 };
       g.set(front.x, front.y, roadTile);
       reserved.add(g.k(front.x, front.y));
-      for (const p of carve(g, front, hub, new Set(), roadTile, rng)) reserved.add(g.k(p.x, p.y));
+      mark(front);
+      for (const p of carve(g, front, hub, new Set(), roadTile, rng)) { reserved.add(g.k(p.x, p.y)); mark(p); }
       exits[ENTRANCE_DIGIT] = { to: subId(cx, cy), arrive: '1', label: name, tile: 'cueva' };
       targets.push(front);
       sub.push(underground(seed, cx, cy, level + (place === 'mazmorra' ? 1 : 0), place as 'cueva' | 'mazmorra', biome, name));
     }
-    // Obstáculos agrupados
-    for (let y = 1; y < H - 1; y++) {
-      for (let x = 1; x < W - 1; x++) {
-        if (reserved.has(g.k(x, y)) || used.has(g.k(x, y)) || g.get(x, y) !== tch(biome.ground) && g.get(x, y) !== (biome.groundAlt ? tch(biome.groundAlt.tile) : '')) continue;
-        const n = noise2(seed, `p${id}`, x / 4, y / 4);
-        for (const p of biome.props) {
-          if ((n > 0.55 && rng.chance(p.density * 1.4)) || rng.chance(p.density * 0.06)) { g.set(x, y, tch(p.tile)); break; }
-        }
-      }
-    }
-    // Estanques
-    if (biome.water) {
-      const nPonds = rng.int(biome.water.ponds[0], biome.water.ponds[1]);
-      for (let i = 0, done = 0; i < 40 && done < nPonds; i++) {
-        const c = { x: rng.int(6, W - 7), y: rng.int(6, H - 7) };
-        const rx = rng.int(2, 4);
-        const ry = rng.int(2, 3);
+    // Obstáculos agrupados (con huecos) y decorado que no bloquea
+    scatter(() => true, place === 'cueva' || place === 'mazmorra' ? 0.9 : 1);
+    // Estanques (proporcionales al tamaño)
+    if (biome.water && minDim >= 16) {
+      const nPonds = Math.round(rng.int(biome.water.ponds[0], biome.water.ponds[1]) * Math.max(1, area / 900));
+      for (let i = 0, done = 0; i < 40 + nPonds * 4 && done < nPonds; i++) {
+        const c = { x: rng.int(5, W - 6), y: rng.int(5, H - 6) };
+        const rx = rng.int(2, Math.min(5, Math.floor(W / 6) + 1));
+        const ry = rng.int(2, Math.min(4, Math.floor(H / 6) + 1));
         const cells: Point[] = [];
         let bad = false;
         for (let y = c.y - ry; y <= c.y + ry && !bad; y++) {
           for (let x = c.x - rx; x <= c.x + rx; x++) {
             if (((x - c.x) / rx) ** 2 + ((y - c.y) / ry) ** 2 > 1) continue;
-            if (reserved.has(g.k(x, y)) || used.has(g.k(x, y))) { bad = true; break; }
+            if (!g.inb(x, y) || reserved.has(g.k(x, y)) || used.has(g.k(x, y))) { bad = true; break; }
             cells.push({ x, y });
           }
         }
@@ -430,95 +683,48 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
         done++;
       }
     }
-    // Ríos y costas (v0.10): agua que cruza la zona o la bordea por un lado. Los caminos que la
-    // cruzan se convierten en puentes (o muelles junto al mar), así nada queda aislado.
-    if (biome.water && (biome.water.tile === 'agua' || biome.water.tile === 'agua_cieno') && place !== 'campamento') {
-      const wr = new Rng(hashString(`${seed}:river:${id}`));
-      const wt = tch(biome.water.tile);
-      const bridge = tch('puente');
-      const free = (x: number, y: number): boolean => x > 0 && y > 0 && x < W - 1 && y < H - 1 && !used.has(g.k(x, y));
-      const flood = (x: number, y: number, sea = false): void => {
-        if (x < 0 || y < 0 || x >= W || y >= H || used.has(g.k(x, y))) return;
-        if (reserved.has(g.k(x, y))) {
-          if (g.get(x, y) === roadTile || g.get(x, y) === path) g.set(x, y, sea ? tch('muelle') : bridge);
-          return;
-        }
-        const c = g.get(x, y);
-        if (c === tch('cueva') || c === wt || /[0-9@]/.test(c)) return;
-        g.set(x, y, wt);
-      };
-      const roll = wr.next();
-      if (roll < 0.28 && (W > 28)) {
-        const vertical = wr.chance(0.5);
-        const len = vertical ? H : W, span = vertical ? W : H;
-        let c = wr.int(6, span - 7);
-        for (let i = 0; i < len; i++) {
-          c = Math.max(4, Math.min(span - 5, c + wr.int(-1, 1) * (wr.chance(0.55) ? 1 : 0)));
-          const wide = 1 + (wr.chance(0.35) ? 1 : 0);
-          for (let k = -1; k <= wide - 1; k++) {
-            const x = vertical ? c + k : i, y = vertical ? i : c + k;
-            if (free(x, y) || reserved.has(g.k(x, y))) flood(x, y);
-          }
-        }
-      } else if (roll < 0.4) {
-        const side = wr.int(0, 3);
-        const depth = wr.int(3, 5);
-        const len = side < 2 ? W : H;
-        for (let i = 0; i < len; i++) {
-          const d = depth + Math.round(Math.sin(i * 0.5 + wr.int(0, 1)) * 1.4) + wr.int(0, 1);
-          for (let k = 0; k < d + 2; k++) {
-            const x = side === 0 ? i : side === 1 ? i : side === 2 ? k : W - 1 - k;
-            const y = side === 0 ? k : side === 1 ? H - 1 - k : i;
-            if (k < d) flood(x, y, true);
-            else if (!reserved.has(g.k(x, y)) && !used.has(g.k(x, y)) && g.get(x, y) === tch(biome.ground)) g.set(x, y, tch('arena'));
-          }
-        }
-      }
-    }
-    // Conectividad: todo destino debe poder alcanzarse desde el centro.
-    const fix = () => {
-      for (let pass = 0; pass < 3; pass++) {
-        const r = reach(g, hub);
-        const lost = targets.filter((t) => !r.has(g.k(t.x, t.y)));
-        if (!lost.length) return;
-        for (const t of lost) carve(g, t, hub, new Set(), roadTile, rng);
-      }
-    };
-    fix();
-    // Cofres y vetas
-    const spots: Point[] = [];
-    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (!reserved.has(g.k(x, y)) && !used.has(g.k(x, y)) && g.get(x, y) === tch(biome.ground)) spots.push({ x, y });
-    const shuffled = [...spots];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = rng.int(0, i);
-      [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
-    }
-    const blocked = new Set<number>();
+    // Ríos y costas: los caminos que cruzan el agua se convierten en puentes (o muelles junto al mar).
+    if (place !== 'campamento' && minDim >= 24) addWater(true, 0.28, 0);
+  }
+
+  // ------------------------------------------------------------ conectividad
+  // Todo lo que importa (salidas, PNJ, entradas, puertas) debe poder alcanzarse desde el centro:
+  // si algo queda aislado se abre un paso talando obstáculos blandos o tendiendo un puente.
+  let start: Point = targets[0] ?? hub;
+  search: for (let r = 0; r <= 8; r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && g.walk(hub.x + dx, hub.y + dy) && !featCells.has(g.k(hub.x + dx, hub.y + dy))) { start = { x: hub.x + dx, y: hub.y + dy }; break search; }
+  }
+  ensureConnected(g, start, targets, openOpts, reserved);
+  openPockets(g, start, openOpts, reserved);
+  for (const t of targets) used.add(g.k(t.x, t.y));
+  if (!town) {
+    // Cofres y vetas: sólo donde bloquear la casilla no parte el paso (prueba local) y quedan accesibles.
+    const reachM = reachMask(g, start);
+    const cand: Point[] = [];
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (reachM[g.k(x, y)] && !reserved.has(g.k(x, y)) && !used.has(g.k(x, y)) && g.get(x, y) === groundCh) cand.push({ x, y });
+    for (let i = cand.length - 1; i > 0; i--) { const j = rng.int(0, i); [cand[i], cand[j]] = [cand[j]!, cand[i]!]; }
     const tryPlace = (f: ZoneFeature): boolean => {
-      for (let i = 0; i < shuffled.length; i++) {
-        const p = shuffled[i]!;
+      for (let i = 0; i < cand.length; i++) {
+        const p = cand[i]!;
         const k = g.k(p.x, p.y);
-        if (blocked.has(k) || used.has(k)) continue;
-        blocked.add(k);
-        const r = reach(g, hub, blocked);
-        const touches = (q: Point) => Object.values(DELTA).some((d) => r.has(g.k(q.x + d.dx, q.y + d.dy)));
-        const adj = touches(p) && features.every((o) => touches(o));
-        if (adj && targets.every((t) => r.has(g.k(t.x, t.y))) && npcs.every((n) => r.has(g.k(n.x, n.y)))) {
-          shuffled.splice(i, 1);
-          features.push({ ...f, x: p.x, y: p.y } as ZoneFeature);
-          used.add(k);
-          return true;
-        }
-        blocked.delete(k);
+        if (used.has(k) || !canPlaceFeature(p.x, p.y)) continue;
+        cand.splice(i, 1);
+        featCells.add(k);
+        features.push({ ...f, x: p.x, y: p.y } as ZoneFeature);
+        used.add(k);
+        return true;
       }
       return false;
     };
-    const nChests = rng.int(1, 3);
+    const extra = Math.floor(area / 1100);
+    const nChests = rng.int(1, 3) + extra;
     for (let i = 0; i < nChests; i++) tryPlace({ kind: 'cofre', x: 0, y: 0, locked: rng.chance(0.3), loot: biome.chestLoot, level });
-    const nOres = rng.int(1, 3);
+    const nOres = rng.int(1, 3) + extra;
     for (let i = 0; i < nOres; i++) tryPlace({ kind: 'mineral', x: 0, y: 0, ore: rng.pick(biome.ores) });
+    const scale = Math.max(1, area / 700);
     encounters = {
-      initial: place === 'campamento' ? 1 : rng.int(2, 4), perStepChance: 0.035, maxActive: place === 'campamento' ? 4 : 7, minDistance: 7,
+      initial: place === 'campamento' ? 1 : Math.min(16, Math.round(rng.int(2, 4) * Math.sqrt(scale))), perStepChance: 0.035,
+      maxActive: place === 'campamento' ? 4 : Math.min(24, Math.round(7 * Math.sqrt(scale))), minDistance: 7,
       groups: groupsFor(biome.enemies, level),
     };
   }

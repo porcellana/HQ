@@ -51,6 +51,7 @@ export const TILE3D: Record<string, T3> = {
   counter: { c: 'ground', col: '#9c6d40', obj: 'counter' }, table: { c: 'ground', col: '#9c6d40', obj: 'table' }, barrel: { c: 'ground', col: '#9c6d40', obj: 'barrel' },
   shelf: { c: 'ground', col: '#9c6d40', obj: 'shelf' }, altar: { c: 'ground', col: '#6f6b7a', obj: 'altar' }, hearth: { c: 'ground', col: '#6f6b7a', obj: 'hearth' },
   bed: { c: 'ground', col: '#9c6d40', obj: 'bed' }, anvil: { c: 'ground', col: '#6f6b7a', obj: 'anvil' },
+  pebbles: { c: 'ground', col: G, obj: 'pebbles' }, scrub: { c: 'ground', col: G, obj: 'scrub' }, log: { c: 'ground', col: G, obj: 'log' },
   tent: { c: 'ground', col: G, obj: 'tent' }, campfire: { c: 'ground', col: '#6a5a3a', obj: 'campfire' },
 };
 
@@ -221,6 +222,7 @@ const col = (h: string): RGB => {
   return c;
 };
 const PLASTER = C('#d8c9ac'), WET = C('#6f6044'), BED = C('#4d6a66');
+const NEUTRAL = new Set(['pebbles', 'scrub', 'log', 'bush', 'flowers', 'rock']);
 const TREE_LIKE = new Set(['tree', 'pine', 'snowpine', 'palm', 'dead']);
 
 function groundColor(geo: Geo, x: number, y: number, vyh: number): RGB {
@@ -236,6 +238,16 @@ function groundColor(geo: Geo, x: number, y: number, vyh: number): RGB {
     const hi = geo.snowy ? col(SN) : shade(rock, 1.18);
     const m = mix(low, rock, Math.min(1, Math.max(0, (vyh - 0.2) / 0.8)));
     return mix(m, hi, Math.min(1, Math.max(0, (vyh - 1.9) / 0.9)));
+  }
+  if (NEUTRAL.has(sp)) {
+    // Decorados bajos (matorral, guijarros, tronco...): el suelo toma el color del terreno de al lado (nieve, arena...).
+    for (let r = 1; r <= 2; r++) {
+      for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]] as const) {
+        const q = geo.spriteAt(x + dx, y + dy);
+        const d = t3(q);
+        if (geo.klass(x + dx, y + dy) === 'ground' && !d.obj) return col(d.col);
+      }
+    }
   }
   return col(t3(sp).col);
 }
@@ -633,10 +645,11 @@ function placeObject(geo: Geo, obj: string, x: number, y: number, gy: number, h1
   const cx = x + 0.5, cz = y + 0.5;
   const tint: RGB = [0.92 + h2 * 0.16, 0.92 + h3 * 0.16, 0.92 + h1 * 0.12];
   switch (obj) {
-    case 'tree': add(`tree${Math.floor(h1 * 3)}`, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h2 * 6.28, 1.0 + h3 * 0.55, tint); break;
-    case 'pine': add(`pine${Math.floor(h1 * 2)}`, cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 1.0 + h3 * 0.6, tint); break;
-    case 'snowpine': add('snowpine', cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 1.0 + h3 * 0.5, tint); break;
+    case 'tree': add(`tree${Math.floor(h1 * 3)}`, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h2 * 6.28, 0.8 + h3 * 0.4, tint); break;
+    case 'pine': add(`pine${Math.floor(h1 * 2)}`, cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.42, tint); break;
+    case 'snowpine': add('snowpine', cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.38, tint); break;
     case 'rock': add(`rock${Math.floor(h1 * 3)}`, cx, gy, cz, h2 * 6.28, 0.9 + h3 * 0.5, tint); break;
+    case 'pebbles': case 'scrub': case 'log': add(obj, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h1 * 6.28, 0.85 + h2 * 0.4, tint); break;
     case 'fence': {
       const hx = geo.spriteAt(x - 1, y) === 'fence' || geo.spriteAt(x + 1, y) === 'fence';
       const hz = geo.spriteAt(x, y - 1) === 'fence' || geo.spriteAt(x, y + 1) === 'fence';
@@ -685,7 +698,19 @@ export function buildSkirt(geo: Geo, ext = 90): Float32Array {
   const M = new MeshBuilder();
   const W = geo.w, H = geo.h;
   const colAt = (x: number, y: number): RGB => {
-    const sx = Math.min(W - 1, Math.max(0, x)), sy = Math.min(H - 1, Math.max(0, y));
+    let sx = Math.min(W - 1, Math.max(0, x)), sy = Math.min(H - 1, Math.max(0, y));
+    // Las salidas (caminos) no se prolongan como una cuña: se toma el suelo de al lado.
+    const PATHY = new Set(['dirt', 'cobble', 'bridge', 'dock', 'stoneFloor']);
+    if (PATHY.has(geo.spriteAt(sx, sy))) {
+      // Se toma el color del borde de al lado (a lo largo del propio borde).
+      const alongX = sy === 0 || sy === H - 1;
+      search: for (let k = 1; k <= 12; k++) {
+        for (const sg of [1, -1]) {
+          const qx = alongX ? sx + sg * k : sx, qy = alongX ? sy : sy + sg * k;
+          if (qx >= 0 && qy >= 0 && qx < W && qy < H && !PATHY.has(geo.spriteAt(qx, qy))) { sx = qx; sy = qy; break search; }
+        }
+      }
+    }
     const d = t3(geo.spriteAt(sx, sy));
     return shade(col(d.c === 'ground' ? d.col : geo.snowy ? SN : G), 0.92);
   };

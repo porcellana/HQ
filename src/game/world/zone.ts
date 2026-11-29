@@ -101,10 +101,23 @@ export class Zone {
     return this.exits.find((e) => e.x === x && e.y === y);
   }
 
-  /** Casilla donde aparece el jugador al llegar por la salida `digit`. */
-  arrivalPoint(digit: string): Point {
-    const marker = this.exitMarkers.get(digit)?.[0];
+  /**
+   * Casilla donde aparece el jugador al llegar por la salida `digit`. Con `frac` (0..1: posición de
+   * la casilla de salida dentro de su borde en la zona de origen) se elige la casilla equivalente,
+   * así bordes de largo distinto se enlazan de forma proporcional.
+   */
+  arrivalPoint(digit: string, frac?: number): Point {
+    const list = this.exitMarkers.get(digit);
+    const marker = list ? (frac === undefined || list.length === 1 ? list[0] : list[Math.max(0, Math.min(list.length - 1, Math.round(frac * (list.length - 1))))]) : undefined;
     return marker ?? this.spawn ?? { x: Math.floor(this.width / 2), y: Math.floor(this.height / 2) };
+  }
+
+  /** Posición (0..1) de una casilla de salida entre las de su mismo dígito (0 si es la única). */
+  exitFraction(digit: string, x: number, y: number): number {
+    const list = this.exitMarkers.get(digit);
+    if (!list || list.length < 2) return 0.5;
+    const i = list.findIndex((p) => p.x === x && p.y === y);
+    return i < 0 ? 0.5 : i / (list.length - 1);
   }
 }
 

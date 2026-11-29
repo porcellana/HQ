@@ -52,17 +52,21 @@ export function generateFloor(rng: Rng, o: GenOptions): GenResult {
   const rooms: Room[] = [];
   const target = rng.int(o.rooms[0], o.rooms[1]);
 
-  // 1. Salas
-  for (let attempt = 0; attempt < 400 && rooms.length < target; attempt++) {
-    const w = rng.int(4, 8);
-    const h = rng.int(4, 7);
-    const x = rng.int(1, W - w - 2);
-    const y = rng.int(1, H - h - 2);
-    const r = { x, y, w, h };
-    const overlaps = rooms.some((q) => x - 1 <= q.x + q.w && x + w + 1 >= q.x && y - 1 <= q.y + q.h && y + h + 1 >= q.y);
-    if (overlaps) continue;
-    rooms.push(r);
-    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) grid[yy]![xx] = '.';
+  // 1. Salas (v0.23: en plantas pequeñas, salas más pequeñas; si aun así no caben dos, se reintenta más pequeño)
+  for (const tight of [false, true]) {
+    if (tight) { rooms.length = 0; for (const row of grid) row.fill('#'); }
+    for (let attempt = 0; attempt < 400 && rooms.length < target; attempt++) {
+      const w = rng.int(4, tight ? 5 : Math.max(4, Math.min(8, W - 6)));
+      const h = rng.int(4, tight ? 5 : Math.max(4, Math.min(7, H - 6)));
+      const x = rng.int(1, W - w - 2);
+      const y = rng.int(1, H - h - 2);
+      const r = { x, y, w, h };
+      const overlaps = rooms.some((q) => x - 1 <= q.x + q.w && x + w + 1 >= q.x && y - 1 <= q.y + q.h && y + h + 1 >= q.y);
+      if (overlaps) continue;
+      rooms.push(r);
+      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) grid[yy]![xx] = '.';
+    }
+    if (rooms.length >= 2) break;
   }
   if (rooms.length < 2) throw new Error('No se pudieron colocar salas: el piso es demasiado pequeño');
 

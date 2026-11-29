@@ -144,6 +144,27 @@ function props(): Record<string, () => MeshBuilder> {
       m.append(props().tuft!(), 0, 0, 0, 0, 1);
       return m;
     },
+    pebbles: () => {
+      const m = new MeshBuilder();
+      [[-0.22, -0.12, 0.1], [0.18, 0.1, 0.13], [0.02, 0.26, 0.08], [-0.1, 0.18, 0.07]].forEach(([x, z, r], i) => m.ball(x!, r! * 0.35, z!, r!, r! * 0.7, r! * 0.9, c(i % 2 ? '#9a978f' : '#85827c'), { seg: 7, ring: 5, wob: 0.12, seed: 2 + i }));
+      return m;
+    },
+    scrub: () => {
+      const m = new MeshBuilder();
+      const o = { seg: 8, ring: 5, wob: 0.1, lo: 0.7, hi: 1.1 };
+      m.ball(0, 0.13, 0, 0.3, 0.17, 0.27, c('#5a9a48'), { ...o, seed: 5 });
+      m.ball(0.2, 0.1, 0.1, 0.17, 0.12, 0.16, c('#6aac52'), { ...o, seed: 9 });
+      m.append(props().tuft!(), 0.1, 0, -0.2, 0, 1);
+      return swayByHeight(m, 0, 0.3, 0.4);
+    },
+    log: () => {
+      const m = new MeshBuilder();
+      const bark = c('#6a4a2c');
+      m.limb(-0.38, 0.1, 0, 0.38, 0.12, 0.04, 0.1, 0.09, bark, { seg: 8 });
+      m.ball(0.38, 0.12, 0.04, 0.02, 0.09, 0.09, c('#c9a070'), { seg: 8, ring: 3 });
+      m.ball(-0.06, 0.2, 0.0, 0.12, 0.05, 0.1, c('#4a7a3a'), { seg: 6, ring: 4, wob: 0.1, seed: 3 });
+      return m;
+    },
     pebble: () => new MeshBuilder().ball(0, 0.035, 0, 0.1, 0.07, 0.09, c('#9a978f'), { seg: 7, ring: 5, wob: 0.12, seed: 2 }),
     reed: () => {
       const m = new MeshBuilder();
