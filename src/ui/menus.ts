@@ -103,6 +103,11 @@ export function settingsScreen(
         { value: 'reducidos', label: 'Reducidos' },
         { value: 'minimos', label: 'Mínimos' },
       ]),
+      row('Animaciones de captura', 'captureAnim', [
+        { value: 'completa', label: 'Completa' },
+        { value: 'corta', label: 'Corta' },
+        { value: 'sin', label: 'Sin' },
+      ]),
       row('Joystick virtual', 'joystick', onOff),
       row('Mano dominante', 'hand', [
         { value: 'derecha', label: 'Derecha' },
@@ -132,6 +137,7 @@ export function settingsScreen(
       row('Minimapa gira con la cámara', 'minimapRot', onOff),
       row('Resplandor (calidad alta)', 'bloom', onOff),
       row('Mostrar visión de enemigos', 'showVision', onOff),
+      row('Mostrar rango de alcance', 'showRange', onOff),
       row('Contador de fps', 'showFps', onOff),
       row('Cámara: invertir giro', 'cameraInvert', onOff),
       row('Cámara: sensibilidad', 'cameraSens', [

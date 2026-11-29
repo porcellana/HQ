@@ -2,6 +2,13 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.21.0 · 2026-11-29 — Lanzar desde el mapa y rango visible
+
+- **Hechizos y ataques a distancia desde el mapa**: en ✨ Habilidad las habilidades ofensivas (daño, estados, área), el ataque con arco/ballesta/varita/bastón y las bombas dejan de estar atenuadas con «batalla»: si hay un enemigo a tiro (radio, visto y con línea de visión) se pueden usar; si no, se atenúan con «sin objetivo». Modo **apuntar** (enemigos a tiro marcados, uno solo se elige solo; toca uno y «Lanzar» o toca de nuevo para confirmar).
+- **Apertura**: la acción es la primera de la batalla, con las reglas reales (tirada, coste, daño, recarga) y consumida una sola vez, sin gastar tu turno. Si el enemigo no te había notado, hay emboscada (sorprendido: ventaja, +50 %, pierde su primera acción); si ya te perseguía, no hay sorpresa pero la acción inicial es igualmente gratis. Hechizos de área alcanzan al grupo cercano; compañero y mascotas se unen. Proyectil en el mapa antes de la escena. El botón contextual pasa a «Disparar a …» con arma a distancia.
+- **Rango visible**: anillo en el suelo 3D (relleno suave, borde fino, muescas rúnicas y motas que orbitan), de color por elemento (fuego, hielo, sagrado, rayo, veneno, arcano, neutro), pegado al relieve y atenuado sin línea de visión o bajo la niebla. Los enemigos a tiro llevan anillo y marcador; los demás se atenúan. Ajuste «Mostrar rango de alcance» (Sí por defecto).
+- Sin cambios de guardado. Tests: `tests/v021.test.ts`.
+
 ## v0.20.0 · 2026-11-29 — Sigilo, percepción y emboscadas
 
 - **Ver mejor a los enemigos**: halo suave por amenaza (verde/ámbar/naranja/rojo según nivel y grupo), tamaño algo mayor, nombre y nivel al acercarte o tocarlos, icono de estado sobre la cabeza (💤 dormido, ❔ patrulla, ❗ alerta, ❗❗ te ha visto), ficha rápida al tocar un enemigo lejano (nombre, nivel, tipo, grupo, amenaza, estado) y cámara con mirada adelantada. Ajuste «Mostrar visión de enemigos» (cono tenue).

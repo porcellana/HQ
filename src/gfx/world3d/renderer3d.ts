@@ -19,6 +19,7 @@ import type { Zone } from '@/game/world/zone';
 import { DEFAULT_HERO_COLORS, type HumanoidColors } from '../look';
 import { PLAYER_SIGHT, lungeOffset, type RenderOptions } from '../viewconst';
 import { hexRgb } from './mesh';
+import { RangeFx } from './rangefx';
 import { beastRig, chestModel, humanoidRig, lootModel, oreModel, staticModel, type Rig } from './models';
 import { rigMatrices, rigPose, type AnimState } from './anim';
 import { crystalMotion, gemModel, npcHasShop, npcSignal, runeRingModel, SIGNAL_COLOR, type SignalKind } from './signals';
@@ -170,6 +171,7 @@ export class Renderer3D {
     };
     initWorldSamplers(gl, this.progs.world);
     this.spr = new SpriteBatch(gl, 1400);
+    this.rangeFx = new RangeFx(gl);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.vertexAttribDivisor(4, 1);
@@ -450,8 +452,11 @@ export class Renderer3D {
 
   // --------------------------------------------------------------- render
   private showVision = false;
+  private showRange = true;
+  private rangeFx!: RangeFx;
   render(game: Game, dt: number, opts: RenderOptions): void {
     this.showVision = !!opts.showVision;
+    this.showRange = opts.showRange !== false;
     if (this.lost) return;
     const gl = this.gl;
     this.time += dt;
@@ -669,6 +674,13 @@ export class Renderer3D {
     this.drawXray(ents[0], P);
     for (const e of ents) this.drawEnt(e, P);
     this.drawSignals(game, geo, ents, P, px, pz, opts.questGuide !== false);
+    {
+      const rv = game.rangeView();
+      this.rangeFx.draw(this.vp, {
+        x: game.view.rx, y: game.view.ry, reach: rv?.reach ?? 1, color: hexRgb(rv?.color ?? '#b8d4ff'), zoneId: zone.id, time: this.time, dt,
+        on: !!rv && (this.showRange || rv.aiming), cam: [this.eye[0]!, this.eye[1]!, this.eye[2]!], heightAt: (x, z) => geo.heightAt(x, z), vis: (tx, ty) => game.rangeVis(tx, ty),
+      });
+    }
     gl.uniformMatrix4fv(P.u.uModel!, false, I);
 
     // Agua (translúcida) y partículas.
@@ -1250,13 +1262,39 @@ export class Renderer3D {
         spr.add(x + Math.cos(ang) * 0.3, y + h * ph, z + Math.sin(ang) * 0.3, 0.16 * (1 - ph * 0.5), a * Math.sin(ph * 3.14), c[0], c[1], c[2]);
       }
     };
+    // Alcance (v0.21): los enemigos a tiro llevan anillo y marcador; los de fuera se atenúan.
+    const rv = game.rangeView();
+    const rc = rv ? hexRgb(rv.color) : null;
+    for (const f of game.fx) {
+      if (f.kind !== 'bolt' || f.t < 0) continue;
+      const k = Math.min(1, f.t / f.life * 1.15), fc = hexRgb(f.color);
+      for (let i = 0; i < 6; i++) {
+        const kk = Math.max(0, k - i * 0.05);
+        const bx = f.fx + (f.tx - f.fx) * kk + 0.5, bz = f.fy + (f.ty - f.fy) * kk + 0.5;
+        spr.add(bx, geo.heightAt(bx, bz) + 0.9 + Math.sin(kk * 3.14) * 0.6, bz, (i === 0 ? 0.9 : 0.5 - i * 0.05), (i === 0 ? 1 : 0.6 - i * 0.08), fc[0], fc[1], fc[2]);
+      }
+    }
     for (const e of ents) {
       if (e.halo && e.en) {
         // Halo suave a los pies y resplandor en el cuerpo: se distinguen a distancia, también en la niebla.
         const c = hexRgb(e.halo);
-        const pulse = 0.85 + 0.15 * Math.sin(t * 3 + e.gx);
+        const inR = !rv || rv.targets.includes(e.en);
+        const pulse = (0.85 + 0.15 * Math.sin(t * 3 + e.gx)) * (inR ? 1 : 0.3);
         spr.add(e.gx, e.gy + 0.12, e.gz, 2.1 * e.scale, 0.85 * pulse, c[0], c[1], c[2]);
         spr.add(e.gx, e.gy + 0.55 * e.scale, e.gz, 1.2 * e.scale, 0.3 * pulse, c[0], c[1], c[2]);
+        if (rv && rc && inR) {
+          const sel = rv.selected === e.en;
+          const n = sel ? 14 : 9, rad = (sel ? 0.82 : 0.68) * Math.max(1, e.scale * 0.9);
+          for (let i = 0; i < n; i++) {
+            const a = t * (sel ? 1.1 : 0.6) + (i / n) * 6.283;
+            const px2 = e.gx + Math.cos(a) * rad, pz2 = e.gz + Math.sin(a) * rad;
+            spr.add(px2, geo.heightAt(px2, pz2) + 0.1, pz2, sel ? 0.2 : 0.15, sel ? 0.95 : 0.65, rc[0], rc[1], rc[2]);
+          }
+          const top = (e.rig ? e.rig.height * e.scale : 0.9) + 0.55 + Math.sin(t * 2.6 + e.gx) * 0.07;
+          spr.add(e.gx, e.gy + top, e.gz, sel ? 0.55 : 0.36, sel ? 1 : 0.75, rc[0], rc[1], rc[2]);
+          spr.add(e.gx, e.gy + top, e.gz, sel ? 1.3 : 0.8, sel ? 0.4 : 0.22, rc[0], rc[1], rc[2]);
+          for (let j = 1; j <= 3; j++) spr.add(e.gx, e.gy + top - j * 0.13, e.gz, 0.16 - j * 0.03, (0.7 - j * 0.15) * (sel ? 1 : 0.7), rc[0], rc[1], rc[2]);
+        }
         if (this.showVision && alertOf(e.en) !== 'dormido') {
           const cx = this.visionCtx(game);
           const R = sightRange(e.en.def.sight, cx);

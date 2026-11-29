@@ -441,6 +441,10 @@ export class App {
         const err = game.useMapSkill(sk.id);
         if (err) hud.pushMessage(err, 'warn');
       },
+      onAct: (act) => {
+        const err = game.startAim(act);
+        if (err) hud.pushMessage(err, 'warn');
+      },
       onPotion: () => {
         const err = game.quickPotion();
         if (err) hud.pushMessage(err, 'warn');
@@ -738,7 +742,7 @@ export class App {
     this.audio.update(dt);
     // Con la escena de batalla abierta, el mapa no se dibuja (ahorra batería).
     if (this.scene) return;
-    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision });
+    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision, showRange: this.settings.showRange });
     if (this.settings.showFps) this.showFps();
     this.hud?.setCamYaw(this.r3d?.cameraYaw ?? 0);
     this.hud?.update(game, dt);
@@ -759,10 +763,11 @@ export class App {
       speed: this.settings.battleSpeed,
       fx: this.settings.combatFx,
       quality: this.settings.quality,
-      sfx: (id) => {
+      captureMode: this.settings.captureAnim,
+      sfx: (id, rate) => {
         if (id === 'fanfarria') this.audio.endBattle('victoria');
         else if (id === 'derrota') this.audio.endBattle('derrota');
-        else this.sfx.play(id);
+        else this.sfx.play(id, 0, rate ?? 1);
       },
       vibrate: (ms) => buzz(this.settings.vibration, ms),
       onFinish: () => {

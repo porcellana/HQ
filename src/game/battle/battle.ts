@@ -23,6 +23,7 @@ import { STATUS_INFO, consumeStun, hasStatus, tickStatuses, tryApplyStatus, type
 import { addItem, removeQty } from '../items/inventory';
 import { displayName, itemDef, type ItemInstance } from '../items/items';
 import { rollLoot } from '../items/loot';
+import { attemptCapture, captureTip } from '../pets/capture';
 import * as Pets from '../pets/pets';
 import * as Quests from '../quests/quests';
 import { proficiencyBonus, unlockedSkills } from '../rules/character';
@@ -85,6 +86,8 @@ export type BattleEvent =
   | { t: 'buff'; id: string; text: string }
   | { t: 'defend'; id: string }
   | { t: 'death'; id: string }
+  /** Intento de vínculo (v0.21.1): la escena lo anima (lanzamiento, absorción, sacudidas y resultado). */
+  | { t: 'capture'; to: string; success: boolean; shakes: 1 | 2 | 3; chance: number; species: string; level: number; shiny: boolean; where?: 'equipo' | 'granja' | 'lleno'; uid?: string }
   | { t: 'summon'; id: string }
   | { t: 'phase'; id: string; text: string }
   | { t: 'flee'; success: boolean }
@@ -124,6 +127,8 @@ export interface BattleOptions {
   biome?: string;
   /** Sorpresa (v0.20): uids de enemigos sorprendidos y/o tu grupo sorprendido. */
   surprise?: { foes?: number[]; party?: boolean };
+  /** Apertura (v0.21): acción lanzada desde el mapa que se resuelve antes de la ronda 1, sin gastar tu turno. */
+  opener?: { kind: 'skill' | 'attack' | 'item'; id: string; targetUid: number };
 }
 
 export interface Hooks {
@@ -204,6 +209,29 @@ export class Battle {
     this.opening = opt.surprise?.party ? 'party' : this.combatants.some((c) => c.surprised) ? 'foes' : null;
     if (this.opening === 'foes') this.emit({ t: 'info', text: '¡Emboscada!', kind: 'good' });
     else if (this.opening === 'party') this.emit({ t: 'info', text: '¡Te sorprenden!', kind: 'warn' });
+    this.pendingOpener = opt.opener ?? null;
+  }
+  /** Apertura por resolver (se juega en el primer `step`, para que la escena la anime tras la entrada). */
+  private pendingOpener: BattleOptions['opener'] | null = null;
+  /** Error de la apertura (si no se pudo resolver), para avisar en el mapa. */
+  openerError: string | null = null;
+  private openerMode = false;
+
+  /**
+   * Resuelve la acción lanzada desde el mapa como primera acción gratis: las mismas reglas que en
+   * tu turno (tirada, coste, recarga, ventaja y +50 % si el objetivo estaba sorprendido), una sola vez.
+   */
+  private runOpener(o: NonNullable<BattleOptions['opener']>): void {
+    const tid = `e${o.targetUid}`;
+    this.awaiting = this.player;
+    this.openerMode = true;
+    const r = o.kind === 'skill' ? this.useSkill(o.id, tid) : o.kind === 'attack' ? this.attack(tid) : this.useItem(o.id, tid);
+    this.openerMode = false;
+    this.awaiting = null;
+    if (!r.ok) {
+      this.openerError = r.error ?? 'No se pudo lanzar.';
+      this.emit({ t: 'info', text: this.openerError, kind: 'warn' });
+    }
   }
   /** Quién tiene la sorpresa en la primera ronda: tú (`foes` sorprendidos), ellos (`party`) o nadie. */
   readonly opening: 'foes' | 'party' | null = null;
@@ -399,6 +427,12 @@ export class Battle {
    */
   step(): boolean {
     if (this.ended || this.awaiting) return false;
+    if (this.pendingOpener) {
+      const o = this.pendingOpener;
+      this.pendingOpener = null;
+      this.runOpener(o);
+      return true;
+    }
     let guard = 0;
     while (!this.ended && !this.awaiting && guard++ < 200) {
       let c = this.queue[this.qi++];
@@ -996,20 +1030,19 @@ export class Battle {
     const e = t.enemy;
     removeQty(this.state.player, rune.uid, 1);
     const sp = Pets.getSpecies(e.def.pet!.species);
-    const chance = Pets.captureChance(sp.rarity, e.hp / e.maxHp);
+    const hpRatio = e.hp / e.maxHp;
+    // La tirada y su aplicación son lógica pura (pets/capture.ts); la escena sólo la anima.
+    const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, hpRatio, rng: this.rng, now: Date.now() });
     this.emit({ t: 'say', text: 'Runa de vínculo' });
-    this.emit({ t: 'attack', from: 'player', to: [t.id], style: 'cast', color: '#c080ff', dmgType: 'arcano' });
-    if (!this.rng.chance(chance)) {
-      this.emit({ t: 'info', text: `La runa brilla... pero ${sp.name} se libera.`, kind: 'warn' });
+    this.emit({ t: 'capture', to: t.id, success: out.success, shakes: out.shakes, chance: out.chance, species: sp.id, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, ...(out.where ? { where: out.where } : {}), ...(out.pet ? { uid: out.pet.uid } : {}) });
+    if (!out.success) {
+      this.emit({ t: 'info', text: `La runa se rompe: ${sp.name} se libera. ${captureTip(out.chance, out.shakes)}`, kind: 'warn' });
       this.endPlayerAction();
       return { ok: true };
     }
+    const where = out.where!;
     t.dead = true;
-    this.emit({ t: 'death', id: t.id });
     this.result.removed.push(e);
-    const pet = Pets.createPet(sp.id, e.def.pet!.level, !!e.def.pet!.shiny);
-    pet.hp = Math.max(1, Math.round(Pets.petStats(pet).hp * Math.max(0.3, e.hp / e.maxHp)));
-    const where = Pets.addPet(this.state.pets, pet, Date.now());
     this.emit({
       t: 'info',
       text: where === 'lleno' ? `¡Vínculo logrado! Pero la granja está llena: ${sp.name} vuelve a la naturaleza.` : where === 'granja' ? `Tu equipo está completo: ${sp.name} se queda en la granja de Tobías.` : `¡${sp.name} se une a ti!`,
@@ -1039,6 +1072,12 @@ export class Battle {
   private endPlayerAction(): void {
     const me = this.player;
     this.awaiting = null;
+    if (this.openerMode) {
+      // Apertura: sólo la recarga y el cierre; el turno sigue intacto.
+      for (const k of Object.keys(me.cooldowns)) me.cooldowns[k] = Math.max(0, (me.cooldowns[k] ?? 0) - 1);
+      this.checkEnd();
+      return;
+    }
     this.finishTurn(me);
   }
 

@@ -11,6 +11,8 @@ export interface RenderOptions {
   questGuide?: boolean;
   /** Conos de visión de los enemigos (v0.20). */
   showVision?: boolean;
+  /** Anillo de alcance al apuntar (v0.21). */
+  showRange?: boolean;
 }
 
 /** Desplazamiento de una embestida según `b` (el motor lo baja de 1,3 a 0). */

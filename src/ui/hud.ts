@@ -14,10 +14,12 @@ import { iconEl, type IconName } from './icons';
 import * as Pets from '@/game/pets/pets';
 import { petName } from '@/game/pets/pets';
 import type { SkillDef } from '@/data/schema';
+import type { MapAction } from '@/game/ranged';
 import { DiceRoller } from './dice';
 import { Joystick } from './joystick';
 import { Minimap } from './minimap';
 import { SkillBar } from './skillbar';
+import './v021.css';
 import * as Quests from '@/game/quests/quests';
 import { QuestTracker } from './questTracker';
 import { ZoomControls } from './zoomControls';
@@ -36,6 +38,8 @@ export interface HudActions {
   /** Toca una casilla (acción contextual). */
   onTapTile(x: number, y: number): void;
   onSkill(skill: SkillDef): void;
+  /** Acción ofensiva elegida en el desplegable (entra en modo apuntar). */
+  onAct(act: MapAction): void;
   onMinimapTap(x: number, y: number): void;
   onPotion(): void;
   onPetOrders(): void;
@@ -84,6 +88,9 @@ export class Hud {
   private readonly log: HTMLDivElement;
   private readonly actionBar: HTMLDivElement;
   readonly skillBar: SkillBar;
+  /** Barra del modo apuntar (v0.21): objetivo, «Cancelar» y «Lanzar». */
+  private readonly aimBar: HTMLDivElement;
+  private aimSig = '';
   readonly dice = new DiceRoller();
   readonly zoom: ZoomControls;
   /** Botón contextual «Interactuar» (hablar, abrir, minar, recoger). */
@@ -163,7 +170,9 @@ export class Hud {
       this.skillsOpen = false;
       fn(...a);
     };
-    this.skillBar = new SkillBar(closing(actions.onSkill), closing(actions.onPotion));
+    this.skillBar = new SkillBar(closing(actions.onSkill), closing(actions.onPotion), closing(actions.onAct));
+    this.aimBar = h('div', { class: 'aim-bar' });
+    this.aimBar.style.display = 'none';
     this.zoom = new ZoomControls(actions.onZoom, actions.onRotate);
     this.sneakExp = h('span', { class: 'sneak-exp' });
     this.sneakBtn = h('button', { class: 'zoom-btn small sneak', attrs: { 'aria-label': 'Sigilo' } }, [h('span', { text: '🥷' }), this.sneakExp]);
@@ -194,6 +203,7 @@ export class Hud {
       this.joystick.el,
       this.tracker.el,
       this.skillBar.el,
+      this.aimBar,
       this.actionBar,
     ]);
   }
@@ -230,6 +240,30 @@ export class Hud {
     this.enemyCard.style.display = '';
   }
 
+  /** Barra del modo apuntar: qué lanzas, a quién y los botones. */
+  private updateAim(game: Game): void {
+    const aim = game.aim;
+    if (!aim) {
+      if (this.aimSig) { this.aimSig = ''; this.aimBar.style.display = 'none'; }
+      return;
+    }
+    const n = game.actionTargets(aim.act).length;
+    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}`;
+    if (sig === this.aimSig) return;
+    this.aimSig = sig;
+    const t = aim.target;
+    const info = t ? `${t.def.name} · Nv ${t.def.level}` : n > 1 ? 'Toca un enemigo marcado' : 'Sin objetivo';
+    const go = h('button', { class: 'aim-go', text: `${aim.act.icon} Lanzar`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
+    if (!t) go.disabled = true;
+    this.aimBar.replaceChildren(
+      h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.reach)} · ${info}` })]),
+      h('button', { class: 'aim-cancel', text: 'Cancelar', onClick: () => game.cancelAim() }),
+      go,
+    );
+    this.aimBar.dataset.el = aim.act.element;
+    this.aimBar.style.display = '';
+  }
+
   /** Giro de la cámara para orientar el minimapa. */
   setCamYaw(y: number): void {
     this.minimap.yaw = y;
@@ -255,6 +289,10 @@ export class Hud {
 
   /** Cierra el desplegable de habilidades si estaba abierto. Devuelve true si lo cerró. */
   dismissDrawer(): boolean {
+    if (this.game?.aim) {
+      this.game.cancelAim();
+      return true;
+    }
     if (!this.skillsOpen) return false;
     this.skillsOpen = false;
     return true;
@@ -346,6 +384,8 @@ export class Hud {
     }
     this.minimap.draw(game, dt);
     this.skillBar.update(game);
+    game.setPreview(this.skillsOpen && !game.battle);
+    this.updateAim(game);
     this.tracker.update(game);
     this.actionBar.style.display = game.battle || game.pendingBattle ? 'none' : '';
     this.skillBar.el.style.display = this.skillsOpen && !game.battle ? '' : 'none';

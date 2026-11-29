@@ -18,6 +18,7 @@ import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
+import { ELEMENT_COLOR, MELEE_REACH, defaultPreview, mapActions, reachDist, reachTargets, skillCostOf, type Element, type MapAction, type Opener } from './ranged';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
 import { alertOf, exposure, partySurprised, perceive, resolveAmbush, threatOf, type StealthCtx } from './stealth';
@@ -172,7 +173,9 @@ export type SfxId =
   | 'critico_grave' | 'turno' | 'ding' | 'victoria_acorde' | 'desintegra' | 'combate'
   // Interfaz, pasos y botín (v0.12)
   | 'ui' | 'compra' | 'loot_comun' | 'loot_raro' | 'loot_epico' | 'loot_legendario'
-  | 'paso_hierba' | 'paso_piedra' | 'paso_arena' | 'paso_nieve' | 'paso_agua' | 'paso_madera' | 'fanfarria' | 'derrota';
+  | 'paso_hierba' | 'paso_piedra' | 'paso_arena' | 'paso_nieve' | 'paso_agua' | 'paso_madera' | 'fanfarria' | 'derrota'
+  // Captura de bestias (v0.21.1)
+  | 'cap_lanza' | 'cap_absorbe' | 'cap_tick' | 'cap_rompe' | 'cap_exito' | 'cap_exito_raro';
 
 /** Efectos visuales efímeros (el renderizador los dibuja). */
 export type Fx =
@@ -260,7 +263,11 @@ export class Game {
   /** Batalla en curso (la escena la reproduce; mientras exista, el mapa está en pausa). */
   battle: Battle | null = null;
   /** Grupo de enemigos que ha iniciado una batalla y espera a la transición. */
-  pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean } } | null = null;
+  pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean }; opener?: Opener & { targetUid: number } } | null = null;
+  /** Modo apuntar (v0.21): acción elegida y enemigo marcado. */
+  aim: { act: MapAction; target: Enemy | null } | null = null;
+  /** Acción cuyo alcance se dibuja sin apuntar (desplegable de habilidades abierto). */
+  preview: MapAction | null = null;
   /** Modo sigilo (agachado: más lento y más difícil de ver). */
   sneaking = false;
   /** Te has movido en este turno (para el ruido). */
@@ -387,6 +394,14 @@ export class Game {
     if (!this.zone.inBounds(x, y) || this.phase === 'dead') return;
     const from = this.isMoving ? this.view.to : this.playerPos;
     this.pendingTalk = null;
+    if (this.aim) {
+      const en = this.enemyAt(x, y);
+      if (en && this.actionTargets(this.aim.act).includes(en)) {
+        if (this.aim.target === en) this.castFromMap();
+        else this.aim.target = en;
+      } else this.msg('Toca un enemigo marcado, o cancela.', 'info');
+      return;
+    }
     // Tocar a la mascota = abrir sus órdenes.
     if (this.petAt(x, y) && this.canAct) {
       this.cancelPath();
@@ -472,7 +487,10 @@ export class Game {
     const p = this.playerPos;
     const cands: Array<{ pri: number; d: number; kind: 'hablar' | 'abrir' | 'minar' | 'recoger' | 'entrar' | 'emboscar'; icon: string; label: string; x: number; y: number }> = [];
     const amb = this.ambushTarget();
-    if (amb) cands.push({ pri: -1, d: dist(p.x, p.y, amb.x, amb.y), kind: 'emboscar', icon: '🗡️', label: `Emboscar ${amb.def.name}`, x: amb.x, y: amb.y });
+    if (amb) {
+      const shoot = this.derived.weapon.range > 1 && dist(p.x, p.y, amb.x, amb.y) > 1.5;
+      cands.push({ pri: -1, d: dist(p.x, p.y, amb.x, amb.y), kind: 'emboscar', icon: shoot ? '🏹' : '🗡️', label: `${shoot ? 'Disparar a' : 'Emboscar'} ${amb.def.name}`, x: amb.x, y: amb.y });
+    }
     for (const n of this.npcs) {
       const d = dist(p.x, p.y, n.x, n.y);
       if (d <= 2) cands.push({ pri: 0, d, kind: 'hablar', icon: '💬', label: `Hablar con ${n.name}`, x: n.x, y: n.y });
@@ -510,6 +528,7 @@ export class Game {
   update(dt: number): void {
     this.state.playTimeSec += dt;
     this.updateAnimations(dt);
+    if (this.aim && (this.heldDir || this.view.stepT >= 0 || this.phase !== 'player')) this.aim = null;
     // Transición de entrada en batalla: tras el «!» de quien te ha visto.
     if (this.pendingBattle) {
       this.pendingBattle.timer -= dt;
@@ -825,7 +844,77 @@ export class Game {
 
   /** Botón «Emboscar» (o toque en la ficha): inicia la batalla tú, con sorpresa si no te notan. */
   ambushEnemy(e: Enemy): void {
-    if (this.canAct && !this.inCombat && e.hp > 0) this.startEncounter(e, 'player');
+    if (!this.canAct || this.inCombat || e.hp <= 0) return;
+    // Con arma a distancia y el enemigo lejos, abres fuego: el disparo es la apertura.
+    if (this.derived.weapon.range > 1 && dist(this.playerPos.x, this.playerPos.y, e.x, e.y) > 1.5) {
+      this.startEncounter(e, 'player', { kind: 'attack', id: 'arma', targetUid: e.uid });
+    } else this.startEncounter(e, 'player');
+  }
+
+  // ============================================================ lanzar desde el mapa (v0.21)
+  /** Acciones ofensivas disponibles desde el mapa (ataque a distancia, habilidades, arrojadizos). */
+  mapActions(): MapAction[] {
+    return mapActions(this.state, this.cls);
+  }
+
+  /** Enemigos a tiro de una acción: dentro del radio, vistos y con línea de visión. */
+  actionTargets(act: MapAction): Enemy[] {
+    return reachTargets(this.playerPos, this.enemies, act.reach, { los: (a, b) => this.los(a, b), visible: (x, y) => this.isVisible(x, y) });
+  }
+
+  /** Entra en modo apuntar (si hay un solo objetivo lo marca). Devuelve un aviso si no se puede. */
+  startAim(act: MapAction): string | null {
+    if (!this.canAct || this.inCombat || this.battle || this.pendingBattle) return 'Ahora no.';
+    if (act.kind === 'skill' && this.state.player.mp < act.cost) return `Falta ${this.cls.resource.name.toLowerCase()}.`;
+    const t = this.actionTargets(act);
+    if (!t.length) return `${act.name}: sin objetivo a tiro.`;
+    this.cancelPath();
+    this.heldDir = null;
+    this.aim = { act, target: t.length === 1 ? t[0]! : null };
+    this.preview = null;
+    return null;
+  }
+
+  /** El desplegable de habilidades pide (o deja de pedir) el anillo de alcance por defecto. */
+  setPreview(open: boolean): void {
+    if (this.aim) return;
+    this.preview = open ? defaultPreview(this.mapActions()) : null;
+  }
+
+  cancelAim(): void {
+    this.aim = null;
+  }
+
+  /** Confirma «Lanzar»: empieza la batalla con la acción como apertura. */
+  castFromMap(): string | null {
+    const a = this.aim;
+    if (!a) return null;
+    const e = a.target;
+    if (!e || e.hp <= 0 || !this.actionTargets(a.act).includes(e)) return 'Elige un enemigo a tiro.';
+    if (a.act.kind === 'skill') {
+      const sk = this.cls.skills.find((x) => x.id === a.act.id);
+      if (!sk || this.state.player.mp < skillCostOf(this.state.player, sk)) return 'No tienes recurso suficiente.';
+    }
+    this.aim = null;
+    this.startEncounter(e, 'player', { kind: a.act.kind, id: a.act.id, targetUid: e.uid }, a.act.element);
+    return null;
+  }
+
+  /** Cuánto «llega» el alcance a una casilla (0..1): línea de visión desde ti y niebla de exploración. */
+  rangeVis(tx: number, ty: number): number {
+    if (!this.zone.inBounds(tx, ty) || this.blocksSight(tx, ty)) return 0;
+    const fog = this.isVisible(tx, ty) ? 1 : this.isExplored(tx, ty) ? 0.35 : 0;
+    const p = this.playerPos;
+    return fog * (this.los(p, { x: tx, y: ty }) ? 1 : 0.08);
+  }
+
+  /** Datos para dibujar el alcance (anillo) y los enemigos a tiro; null si no hay nada que mostrar. */
+  rangeView(): { x: number; y: number; reach: number; element: Element; color: string; targets: Enemy[]; selected: Enemy | null; aiming: boolean } | null {
+    if (this.battle || this.pendingBattle || this.isDead) return null;
+    const act = this.aim?.act ?? this.preview;
+    if (!act) return null;
+    const targets = this.actionTargets(act);
+    return { x: this.view.rx, y: this.view.ry, reach: act.reach, element: act.element, color: ELEMENT_COLOR[act.element], targets, selected: this.aim?.target ?? null, aiming: !!this.aim };
   }
 
   /** Datos de la ficha rápida de un enemigo. */
@@ -893,7 +982,7 @@ export class Game {
 
   // ============================================================ batalla (entrada y salida)
   /** Un enemigo te ha visto (o lo has embestido): se prepara la batalla con su grupo. */
-  startEncounter(first: Enemy, by: 'enemy' | 'player' = 'enemy'): void {
+  startEncounter(first: Enemy, by: 'enemy' | 'player' = 'enemy', opener?: { kind: Opener['kind']; id: string; targetUid: number }, element: Element = 'neutro'): void {
     if (this.battle || this.pendingBattle || this.isDead) return;
     const group = this.enemies
       .filter((e) => e === first || (e.hp > 0 && dist(e.x, e.y, first.x, first.y) <= 3))
@@ -914,6 +1003,13 @@ export class Game {
       } else this.msg(`${first.def.name} te ha notado: no hay ventaja.`, 'warn');
       this.floatText(first.x, first.y - 0.5, r.surprised.length ? '⚔' : '!', r.surprised.length ? '#f0d060' : '#ff5040');
       timer = 0.25;
+      if (opener) {
+        // Proyectil desde el mapa: vuela hacia el objetivo mientras empieza la escena.
+        const p0 = this.playerPos;
+        this.fx.push({ kind: 'bolt', fx: p0.x, fy: p0.y, tx: first.x, ty: first.y, color: ELEMENT_COLOR[element], t: 0, life: 0.4 });
+        timer = 0.45;
+        if (reachDist(p0.x, p0.y, first.x, first.y) <= MELEE_REACH && opener.kind === 'attack') timer = 0.25;
+      }
     } else {
       const ambushed = partySurprised(this.rng, { playerLevel: this.state.player.level, classId: this.state.player.classId, enemyLevel: first.def.level, enemyVisible: this.isVisible(first.x, first.y) });
       for (const e of group) e.alerted = true;
@@ -921,16 +1017,19 @@ export class Game {
       this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
       this.msg(ambushed ? `¡${first.def.name} te sorprende!` : `¡${first.def.name} te ha visto!`, 'warn');
     }
-    this.pendingBattle = { enemies: group, timer, ...(surprise ? { surprise } : {}) };
+    this.pendingBattle = { enemies: group, timer, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}) };
     this.events.emit('battleSoon', {});
   }
 
   /** Crea la batalla (la escena de la interfaz la reproduce). */
   beginBattle(enemies: Enemy[], surprise = this.pendingBattle?.surprise): Battle {
+    const opener = this.pendingBattle?.opener;
     this.pendingBattle = null;
+    this.aim = null;
+    this.preview = null;
     const party = this.state.party;
     if (this.ally && party.down) this.msg(`${this.companionDef?.name ?? 'Tu compañero'} está caído y no lucha.`, 'warn');
-    const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(surprise ? { surprise } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
+    const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
     b.petOrders = { ...this.petOrders };
     this.petOrders = {};
     this.battle = b;

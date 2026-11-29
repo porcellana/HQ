@@ -55,6 +55,10 @@ export interface Settings {
   petsOnMap: 'ninguna' | 'una' | 'todas';
   /** Cono de visión tenue de los enemigos (v0.20). */
   showVision: boolean;
+  /** Animaciones de captura de bestias (v0.21.1). */
+  captureAnim: 'completa' | 'corta' | 'sin';
+  /** Anillo de alcance al lanzar desde el mapa (v0.21). */
+  showRange: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -82,6 +86,8 @@ export const DEFAULT_SETTINGS: Settings = {
   minimapRot: false,
   petsOnMap: 'una',
   showVision: false,
+  captureAnim: 'completa',
+  showRange: true,
 };
 
 const KEY = 'ecos.settings';
