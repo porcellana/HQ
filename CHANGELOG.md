@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.20.0 · 2026-11-29 — Sigilo, percepción y emboscadas
+
+- **Ver mejor a los enemigos**: halo suave por amenaza (verde/ámbar/naranja/rojo según nivel y grupo), tamaño algo mayor, nombre y nivel al acercarte o tocarlos, icono de estado sobre la cabeza (💤 dormido, ❔ patrulla, ❗ alerta, ❗❗ te ha visto), ficha rápida al tocar un enemigo lejano (nombre, nivel, tipo, grupo, amenaza, estado) y cámara con mirada adelantada. Ajuste «Mostrar visión de enemigos» (cono tenue).
+- **Percepción y sigilo (reglas 5e adaptadas)**: estados dormido/patrulla/alerta/persecución; cono de visión (140°), radio de oído, ruido (correr, armadura pesada), luz (noche/cueva) y Sigilo (Destreza + competencia; ventaja del pícaro, explorador y druida) contra Percepción pasiva. Botón 🥷 **Sigilo** (más lento, más difícil de ver) con indicador Oculto/Discreto/Visible.
+- **Emboscada**: con «Emboscar» (o tocando al enemigo, o a distancia con arma a distancia) tiras Sigilo por cada enemigo del grupo; los que no te notan quedan **sorprendidos**: pierden su primera acción, actúas primero con ventaja, +50 % de daño, crítico más probable y dados furtivos del pícaro. Si te notan, no hay ventaja.
+- **Simétrico**: si un enemigo te detecta sin que lo vieras y supera tu Percepción pasiva, «¡Te sorprenden!»: ellos actúan primero y los tuyos pierden su primera acción. Avisos discretos y icono 😮 en etiquetas y marcador de turnos.
+- Sin cambios de guardado (los enemigos no se guardan).
+
 ## v0.19.0 · 2026-11-29 — Equipo de mascotas, heridas y marcador de turnos
 
 - **Equipo de hasta 3 mascotas** (constante en datos) que combaten a la vez: modelos 3D, etiquetas, iniciativa, IA y órdenes propias. XP completa a las que luchan y mitad a las del equipo que no. El excedente va a la **granja de Tobías** (equipo ↔ granja desde la pantalla de Mascotas). Migración save v13.

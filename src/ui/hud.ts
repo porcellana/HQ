@@ -3,6 +3,8 @@
  * registro de mensajes y barra de acciones con botones grandes.
  */
 import type { Game } from '@/game/game';
+import type { Enemy } from '@/game/combat/entities';
+import { THREAT_COLOR } from '@/game/stealth';
 import { levelProgress } from '@/game/rules/progression';
 import type { Settings } from '@/game/settings';
 import type { HumanoidColors } from '@/gfx/look';
@@ -87,7 +89,14 @@ export class Hud {
   /** Botón contextual «Interactuar» (hablar, abrir, minar, recoger). */
   private readonly ctxBtn: HTMLButtonElement;
   private ctxSig = '';
-  private ctxAct: { x: number; y: number } | null = null;
+  private ctxAct: { x: number; y: number; ambush: boolean } | null = null;
+  private game: Game | null = null;
+  private readonly sneakBtn: HTMLButtonElement;
+  private readonly sneakExp: HTMLElement;
+  private readonly enemyCard: HTMLElement;
+  private cardEnemy: Enemy | null = null;
+  private cardT = 0;
+  private expT = 0;
   private ctxT = 0;
   /** Desplegable de habilidades abierto. */
   skillsOpen = false;
@@ -156,11 +165,19 @@ export class Hud {
     };
     this.skillBar = new SkillBar(closing(actions.onSkill), closing(actions.onPotion));
     this.zoom = new ZoomControls(actions.onZoom, actions.onRotate);
+    this.sneakExp = h('span', { class: 'sneak-exp' });
+    this.sneakBtn = h('button', { class: 'zoom-btn small sneak', attrs: { 'aria-label': 'Sigilo' } }, [h('span', { text: '🥷' }), this.sneakExp]);
+    this.sneakBtn.addEventListener('click', () => { if (this.game) this.game.setSneaking(!this.game.sneaking); });
+    this.zoom.el.append(this.sneakBtn);
+    this.enemyCard = h('div', { class: 'enemy-card' });
+    this.enemyCard.style.display = 'none';
     this.ctxBtn = h('button', { class: 'ctx-btn', attrs: { 'aria-label': 'Interactuar' } });
     this.ctxBtn.style.display = 'none';
     this.ctxBtn.addEventListener('click', () => {
       const a = this.ctxAct;
-      if (a) actions.onTapTile(a.x, a.y);
+      const en = a?.ambush ? this.game?.enemyAt(a.x, a.y) : undefined;
+      if (en) this.game?.ambushEnemy(en);
+      else if (a) actions.onTapTile(a.x, a.y);
     });
     this.minimap.onTapTile = actions.onMinimapTap;
     this.tracker = new QuestTracker(actions.onOpenQuest, () => void 0);
@@ -172,6 +189,7 @@ export class Hud {
       this.log,
       this.dice.el,
       this.zoom.el,
+      this.enemyCard,
       this.ctxBtn,
       this.joystick.el,
       this.tracker.el,
@@ -181,8 +199,35 @@ export class Hud {
   }
 
   /** Enlaza la partida. */
-  setGame(_game: Game): void {
-    /* (reservado) */
+  setGame(game: Game): void {
+    this.game = game;
+    game.events.on('enemyInspect', ({ enemy }) => this.showEnemy(enemy));
+  }
+
+  /** Ficha rápida de un enemigo tocado: nombre, nivel, tipo, grupo y amenaza. */
+  private showEnemy(e: Enemy): void {
+    this.cardEnemy = e;
+    this.cardT = 5;
+    this.renderCard();
+  }
+
+  private renderCard(): void {
+    const g = this.game, e = this.cardEnemy;
+    if (!g || !e || e.hp <= 0) {
+      this.cardEnemy = null;
+      this.enemyCard.style.display = 'none';
+      return;
+    }
+    const b = g.enemyBrief(e);
+    const col = THREAT_COLOR[b.threat];
+    const kids: Array<HTMLElement | string> = [
+      h('div', { class: 'ec-name', text: `${b.name} · Nv ${b.level}` }),
+      h('div', { class: 'ec-sub' }, [`${b.family} · ${b.count > 1 ? `grupo de ${b.count}` : 'solo'} · `, (() => { const bb = h('b', { text: `amenaza ${b.threat}` }); bb.style.color = col; return bb; })(), ` · ${b.state}`]),
+    ];
+    if (g.ambushTarget() === e) kids.push(h('button', { class: 'ec-go', text: '🗡 Emboscar', onClick: () => g.ambushEnemy(e) }));
+    this.enemyCard.replaceChildren(...kids);
+    this.enemyCard.style.borderColor = col;
+    this.enemyCard.style.display = '';
   }
 
   /** Giro de la cámara para orientar el minimapa. */
@@ -277,13 +322,27 @@ export class Hud {
     if (this.ctxT <= 0) {
       this.ctxT = 0.2;
       const a = game.contextAction();
-      this.ctxAct = a ? { x: a.x, y: a.y } : null;
+      this.ctxAct = a ? { x: a.x, y: a.y, ambush: a.kind === 'emboscar' } : null;
       const sig = a ? `${a.kind}|${a.label}` : '';
       if (sig !== this.ctxSig) {
         this.ctxSig = sig;
         this.ctxBtn.style.display = a ? '' : 'none';
         if (a) this.ctxBtn.replaceChildren(h('span', { class: 'ico', text: a.icon }), h('span', { text: a.label }));
       }
+    }
+    if (this.cardEnemy) {
+      this.cardT -= dt;
+      if (this.cardT <= 0 || game.battle || game.pendingBattle) { this.cardEnemy = null; this.enemyCard.style.display = 'none'; game.inspected = null; }
+      else if (this.expT <= 0) this.renderCard();
+    }
+    this.expT -= dt;
+    if (this.expT <= 0) {
+      this.expT = 0.25;
+      const ex = game.exposure();
+      const lab = ex < 0.3 ? 'Oculto' : ex < 0.6 ? 'Discreto' : 'Visible';
+      this.sneakBtn.classList.toggle('active', game.sneaking);
+      if (this.sneakExp.textContent !== lab) this.sneakExp.textContent = lab;
+      this.sneakExp.dataset.lv = lab;
     }
     this.minimap.draw(game, dt);
     this.skillBar.update(game);

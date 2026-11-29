@@ -10,6 +10,8 @@ import { lookOf } from '@/game/pets/pets';
 import type { NpcDef } from '@/data/schema';
 import type { Point } from '@/engine/pathfinding';
 import { dangerLevel } from '@/game/combat/rules';
+import type { Enemy } from '@/game/combat/entities';
+import { CONE_HALF, THREAT_COLOR, alertOf, sightRange, threatOf } from '@/game/stealth';
 import { STATUS_INFO } from '@/game/combat/status';
 import type { Game } from '@/game/game';
 import { itemDef, rarityOf } from '@/game/items/items';
@@ -43,6 +45,8 @@ interface Ent {
   gx: number; gz: number; gy: number; yaw: number; scale: number; rig: Rig | null; mesh: Gpu | null; walk: number; flash: number; alpha: number;
   hover: number; tile: Point | null; kind: string; label?: string; subCol?: string; bar?: { v: number; col: string }; icons?: string[]; hop?: number; sx?: number; sy?: number;
   st?: AnimState; k?: number; sig?: SignalKind; seed?: number;
+  /** Enemigo del mapa: halo por amenaza, estado de alerta y cono de visión. */
+  halo?: string; ico?: string; en?: Enemy; alertCol?: string;
 }
 interface Anim { x: number; z: number; yaw: number; sp: number; t: number }
 
@@ -445,7 +449,9 @@ export class Renderer3D {
   }
 
   // --------------------------------------------------------------- render
+  private showVision = false;
   render(game: Game, dt: number, opts: RenderOptions): void {
+    this.showVision = !!opts.showVision;
     if (this.lost) return;
     const gl = this.gl;
     this.time += dt;
@@ -499,7 +505,9 @@ export class Renderer3D {
     const enclosed = style.enclosed;
     const pitch = enclosed ? Math.max(PITCH_MIN, Math.min(PITCH_MAX, 1.0 + (this.pitch - PITCH_DEFAULT))) : this.pitch;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const tgt: [number, number, number] = [this.cam.x, this.cam.y + 0.45, this.cam.z];
+    // Mirada adelantada: el punto de mira se desplaza hacia delante para ver más lejos (enemigos a distancia).
+    const ahead = enclosed ? 1.0 : 2.4;
+    const tgt: [number, number, number] = [this.cam.x - Math.sin(this.yaw) * ahead, this.cam.y + 0.45, this.cam.z - Math.cos(this.yaw) * ahead];
     this.eye = [tgt[0] + Math.sin(this.yaw) * cp * dist, tgt[1] + sp * dist, tgt[2] + Math.cos(this.yaw) * cp * dist];
     const aspect = Math.max(0.2, this.glCanvas.width / this.glCanvas.height);
     const proj = perspective(0.78, aspect, 0.4, 120);
@@ -1070,11 +1078,17 @@ export class Renderer3D {
       const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov));
       const an = this.animOf(en, en.rx + 0.5, en.ry + 0.5, dt, en.alerted ? face : undefined);
       const bump = lungeOffset(en.bumpT) / 16 * 2.2;
-      const sc = en.def.boss ? 1.55 : 1;
+      const sc = en.def.boss ? 1.55 : 1.12;
       const danger = dangerLevel(en.def.level, game.state.player.level);
       const col = { trivial: '#8a8a8a', facil: '#80c080', normal: '#ece6d6', dificil: '#f0a040', mortal: '#ff4040' }[danger];
       const e: Ent = { gx: en.rx + 0.5 + en.bumpDx * bump, gz: en.ry + 0.5 + en.bumpDy * bump, gy: gy(en.rx + 0.5, en.ry + 0.5), yaw: en.bumpT > 0 ? Math.atan2(en.bumpDx, en.bumpDy) : an.yaw, scale: sc, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: en.flashT, alpha: 1, hover: 0, tile: { x: en.x, y: en.y }, kind: en.def.boss ? 'boss' : 'enemy', label: `${danger === 'mortal' ? '☠' : ''}${en.def.level}`, subCol: col };
       if (en.def.boss || danger === 'mortal') e.sig = 'danger';
+      const st = alertOf(en);
+      const near = Math.hypot(en.x - p.x, en.y - p.y) <= 7 || game.inspected === en;
+      e.en = en;
+      e.halo = THREAT_COLOR[threatOf(en.def.level, game.state.player.level)];
+      e.ico = { dormido: '💤', patrulla: '❔', alerta: '❗', persecucion: '❗❗' }[st];
+      if (near) e.label = `${en.def.name} Nv ${en.def.level}`;
       this.setState(e, en.bumpT, en.flashT);
       if (en.statuses.length) e.icons = en.statuses.slice(0, 3).map((s) => STATUS_INFO[s.id].icon);
       (e as Ent & { anim?: Anim }).anim = an;
@@ -1212,6 +1226,10 @@ export class Renderer3D {
   }
 
   /** Señalización diegética: runas en el suelo, cristales flotantes, chispas y el espíritu guía. */
+  private visionCtx(game: Game): ReturnType<Game['stealthCtx']> {
+    return game.stealthCtx();
+  }
+
   private drawSignals(game: Game, geo: Geo, ents: Ent[], P: Prog, px: number, pz: number, showGuide: boolean): void {
     const gl = this.gl;
     const t = this.time;
@@ -1233,6 +1251,22 @@ export class Renderer3D {
       }
     };
     for (const e of ents) {
+      if (e.halo && e.en) {
+        // Halo suave a los pies y resplandor en el cuerpo: se distinguen a distancia, también en la niebla.
+        const c = hexRgb(e.halo);
+        const pulse = 0.85 + 0.15 * Math.sin(t * 3 + e.gx);
+        spr.add(e.gx, e.gy + 0.12, e.gz, 2.1 * e.scale, 0.85 * pulse, c[0], c[1], c[2]);
+        spr.add(e.gx, e.gy + 0.55 * e.scale, e.gz, 1.2 * e.scale, 0.3 * pulse, c[0], c[1], c[2]);
+        if (this.showVision && alertOf(e.en) !== 'dormido') {
+          const cx = this.visionCtx(game);
+          const R = sightRange(e.en.def.sight, cx);
+          const dir = e.en.dir ?? 0;
+          for (let i = 0; i <= 8; i++) {
+            const a = dir + (i / 8 * 2 - 1) * CONE_HALF;
+            for (const rr of [R * 0.5, R]) spr.add(e.gx + Math.cos(a) * rr, geo.heightAt(e.gx + Math.cos(a) * rr, e.gz + Math.sin(a) * rr) + 0.1, e.gz + Math.sin(a) * rr, 0.4, 0.5, 1, 0.55, 0.3);
+          }
+        }
+      }
       if (!e.sig) continue;
       const k = e.sig;
       const mo = crystalMotion(t, e.gx * 1.3 + e.gz);
@@ -1415,6 +1449,7 @@ export class Renderer3D {
       }
       if (e.kind === 'enemy' || e.kind === 'boss') {
         text(e.label ?? '', p.x, y, e.kind === 'boss' ? 13 : 11, e.subCol ?? '#fff');
+        if (e.ico) text(e.ico, p.x, y - px(e.icons ? 25 : 13), 15, '#fff', '#000', false);
         if (e.icons) { text(e.icons.join(''), p.x, y - px(12), 11, '#fff', '#000', false); }
       } else if (e.label) text(e.label, p.x, y, 10, '#ece6d6', '#000', false);
     }

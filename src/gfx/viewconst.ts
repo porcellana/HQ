@@ -9,6 +9,8 @@ export interface RenderOptions {
   dayNight?: boolean;
   /** Guía hacia la misión (espíritu y runas). */
   questGuide?: boolean;
+  /** Conos de visión de los enemigos (v0.20). */
+  showVision?: boolean;
 }
 
 /** Desplazamiento de una embestida según `b` (el motor lo baja de 1,3 a 0). */

@@ -53,6 +53,8 @@ export interface Settings {
   minimapRot: boolean;
   /** Mascotas del equipo que te siguen por el mapa (en batalla participan todas) (v0.19). */
   petsOnMap: 'ninguna' | 'una' | 'todas';
+  /** Cono de visión tenue de los enemigos (v0.20). */
+  showVision: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: false,
   minimapRot: false,
   petsOnMap: 'una',
+  showVision: false,
 };
 
 const KEY = 'ecos.settings';

@@ -738,7 +738,7 @@ export class App {
     this.audio.update(dt);
     // Con la escena de batalla abierta, el mapa no se dibuja (ahorra batería).
     if (this.scene) return;
-    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide });
+    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision });
     if (this.settings.showFps) this.showFps();
     this.hud?.setCamYaw(this.r3d?.cameraYaw ?? 0);
     this.hud?.update(game, dt);

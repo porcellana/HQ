@@ -131,7 +131,12 @@ describe('mapa y encuentros', () => {
     const e = g.spawnEnemy('goblin', spot.x, spot.y)!;
     const started: number[] = [];
     g.events.on('battleStart', ({ battle }) => started.push(battle.foes().length));
-    g.waitTurn();
+    // v0.20: te detecta tirando Percepción contra tu Sigilo, así que puede tardar unos turnos.
+    e.alert = 'patrulla';
+    for (let i = 0; i < 40 && !g.pendingBattle; i++) {
+      e.dir = Math.atan2(g.playerPos.y - e.y, g.playerPos.x - e.x);
+      g.waitTurn();
+    }
     expect(g.pendingBattle).not.toBeNull();
     expect(g.battle).toBeNull();
     for (let i = 0; i < 40 && !g.battle; i++) g.update(0.05);

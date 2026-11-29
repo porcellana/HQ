@@ -671,6 +671,10 @@ export class BattleScene {
       ctx.font = '10px sans-serif';
       st.slice(0, 4).forEach((s, i) => ctx.fillText(STATUS_INFO[s.id].icon, bx + bw + 9 + i * 11, by + 5));
     }
+    if (u.c.surprised) {
+      ctx.font = '11px sans-serif';
+      ctx.fillText('😮', bx + bw + 9 + Math.min(4, st.length) * 11, by + 5);
+    }
     // Marca de turno activo: gema flotante dorada sobre la etiqueta.
     if (this.activeId === u.id) {
       const ay = top - 6 + Math.sin(this.time * 6) * 2;
@@ -1687,7 +1691,7 @@ export class BattleScene {
       if (!u) continue;
       const max = Math.max(1, u.maxHp);
       const shown = Math.round(Math.max(0, u.hpShown));
-      const key = `${shown}|${b.mp().value}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}`;
+      const key = `${shown}|${b.mp().value}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}|${u.c.surprised}`;
       if ((r.el as HTMLElement & { _k?: string })._k === key) continue;
       (r.el as HTMLElement & { _k?: string })._k = key;
       r.hp.style.width = `${(100 * shown) / max}%`;
@@ -1710,6 +1714,11 @@ export class BattleScene {
       if (u.c.stealth > 0) {
         const e = h('span', { text: '🌑' });
         attachHold(e, () => ({ icon: '🌑', name: 'Sigilo', kind: 'Efecto activo', description: 'Tu próximo ataque será con ventaja.', chips: [], lines: [{ tone: 'good', text: 'Ventaja en el próximo ataque' }] }));
+        icons.push(e);
+      }
+      if (u.c.surprised) {
+        const e = h('span', { text: '😮' });
+        attachHold(e, () => ({ icon: '😮', name: 'Sorprendido', kind: 'Estado', description: 'Pierde su primera acción; los ataques contra él tienen ventaja y +50 % de daño.', chips: [], lines: [{ tone: 'bad', text: 'Sin acción en la ronda de sorpresa' }] }));
         icons.push(e);
       }
       r.st.replaceChildren(...icons);

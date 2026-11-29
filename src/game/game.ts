@@ -20,6 +20,7 @@ import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
+import { alertOf, exposure, partySurprised, perceive, resolveAmbush, threatOf, type StealthCtx } from './stealth';
 import { abilityModifier, roll, rollD20 } from './rules/dice';
 import { levelForXp } from './rules/progression';
 import { emptyParty, emptyRecord, recalcPlayer, type GameState } from './state';
@@ -143,6 +144,8 @@ export interface GameEvents extends Record<string, unknown> {
   petTapped: Record<string, never>;
   /** Un enemigo te ha visto: en un instante empieza la batalla. */
   battleSoon: Record<string, never>;
+  /** Tocaste a un enemigo lejano: ficha rápida (nombre, nivel, grupo, amenaza). */
+  enemyInspect: { enemy: Enemy };
   /** Empieza una batalla (la interfaz abre la escena). */
   battleStart: { battle: Battle };
   /** Terminó la batalla y ya se aplicó el resultado. */
@@ -257,7 +260,13 @@ export class Game {
   /** Batalla en curso (la escena la reproduce; mientras exista, el mapa está en pausa). */
   battle: Battle | null = null;
   /** Grupo de enemigos que ha iniciado una batalla y espera a la transición. */
-  pendingBattle: { enemies: Enemy[]; timer: number } | null = null;
+  pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean } } | null = null;
+  /** Modo sigilo (agachado: más lento y más difícil de ver). */
+  sneaking = false;
+  /** Te has movido en este turno (para el ruido). */
+  private moved = false;
+  /** Último enemigo tocado (ficha rápida). */
+  inspected: Enemy | null = null;
   /** Turnos de inmunidad tras huir: los enemigos no te detectan. */
   immunity = 0;
   /** Órdenes de cada mascota (por uid) para la próxima batalla (se pasan a Battle al empezar). */
@@ -413,6 +422,26 @@ export class Game {
       this.pendingFeature = featureKey(this.zone.def, x, y);
     }
     const enemy = this.enemyAt(x, y);
+    if (enemy && this.canAct && !this.inCombat) {
+      const near = dist(from.x, from.y, x, y) <= 1.5;
+      if (near) {
+        this.cancelPath();
+        this.startEncounter(enemy, 'player');
+        return;
+      }
+      // Primer toque: ficha rápida; el segundo camina hasta él (o abre fuego si puede).
+      if (this.inspected !== enemy) {
+        this.inspected = enemy;
+        this.cancelPath();
+        this.events.emit('enemyInspect', { enemy });
+        return;
+      }
+      if (this.ambushTarget() === enemy) {
+        this.cancelPath();
+        this.startEncounter(enemy, 'player');
+        return;
+      }
+    }
     if (from.x === x && from.y === y) {
       this.cancelPath();
       return;
@@ -438,10 +467,12 @@ export class Game {
    * Acción contextual («Interactuar»): lo más útil que tienes a mano (hasta 2 casillas):
    * hablar, abrir, minar o recoger. `tapTile` la ejecuta (camina y actúa si hace falta).
    */
-  contextAction(): { kind: 'hablar' | 'abrir' | 'minar' | 'recoger' | 'entrar'; icon: string; label: string; x: number; y: number } | null {
+  contextAction(): { kind: 'hablar' | 'abrir' | 'minar' | 'recoger' | 'entrar' | 'emboscar'; icon: string; label: string; x: number; y: number } | null {
     if (this.phase === 'dead' || this.inCombat || this.battle || this.pendingBattle) return null;
     const p = this.playerPos;
-    const cands: Array<{ pri: number; d: number; kind: 'hablar' | 'abrir' | 'minar' | 'recoger' | 'entrar'; icon: string; label: string; x: number; y: number }> = [];
+    const cands: Array<{ pri: number; d: number; kind: 'hablar' | 'abrir' | 'minar' | 'recoger' | 'entrar' | 'emboscar'; icon: string; label: string; x: number; y: number }> = [];
+    const amb = this.ambushTarget();
+    if (amb) cands.push({ pri: -1, d: dist(p.x, p.y, amb.x, amb.y), kind: 'emboscar', icon: '🗡️', label: `Emboscar ${amb.def.name}`, x: amb.x, y: amb.y });
     for (const n of this.npcs) {
       const d = dist(p.x, p.y, n.x, n.y);
       if (d <= 2) cands.push({ pri: 0, d, kind: 'hablar', icon: '💬', label: `Hablar con ${n.name}`, x: n.x, y: n.y });
@@ -471,6 +502,7 @@ export class Game {
   waitTurn(): void {
     if (!this.canAct) return;
     this.cancelPath();
+    this.moved = false;
     this.endPlayerTurn();
   }
 
@@ -487,18 +519,19 @@ export class Game {
     if (this.battle || this.phase !== 'player') return;
     const v = this.view;
     // Posición lógica del paso (curva con aceleración/frenado) y persecución suave de la visual.
+    const sd = this.stepDuration * (this.sneaking ? 1.6 : 1);
     if (v.stepT >= 0) {
-      v.stepT += dt / this.stepDuration;
+      v.stepT += dt / sd;
       let guard = 0;
       while (v.stepT >= 1 && guard++ < 3) {
-        const extra = (v.stepT - 1) * this.stepDuration;
+        const extra = (v.stepT - 1) * sd;
         this.finishStep();
         if (this.phase !== 'player' || this.battle || this.pendingBattle) return;
         // Encadena el siguiente paso sin parón y le descuenta el tiempo sobrante.
         if (v.stepT < 0) this.tryStartStep();
         if (v.stepT >= 0) {
           this.stepChained = true;
-          v.stepT = extra / this.stepDuration;
+          v.stepT = extra / sd;
         }
       }
     } else if (this.phase === 'player' && !this.pendingBattle) {
@@ -552,7 +585,7 @@ export class Game {
         // Empujar el joystick contra un enemigo = lanzarse al combate.
         this.heldDir = null;
         this.cancelPath();
-        this.startEncounter(enemy);
+        this.startEncounter(enemy, 'player');
         return;
       }
       next = this.resolveHeldStep(pos, this.heldDir);
@@ -560,6 +593,12 @@ export class Game {
       v.path = [next];
     }
     if (!next) return;
+    const bumped = this.enemyAt(next.x, next.y);
+    if (bumped && v.target && v.target.x === bumped.x && v.target.y === bumped.y) {
+      this.cancelPath();
+      this.startEncounter(bumped, 'player');
+      return;
+    }
     if (!this.playerCanWalk(next.x, next.y)) {
       this.cancelPath();
       return;
@@ -581,6 +620,7 @@ export class Game {
       eu.x = pos.x;
       eu.y = pos.y;
     }
+    this.moved = true;
     v.from = pos;
     v.to = { x: next.x, y: next.y };
     if (next.x !== pos.x) v.facing = next.x > pos.x ? 'right' : 'left';
@@ -704,19 +744,96 @@ export class Game {
       if (this.battle || this.pendingBattle) break;
       this.enemyMapTurn(e);
     }
+    this.moved = false;
     this.startPlayerTurn();
   }
 
-  /** Turno de un enemigo en el mapa: si te ve, se lanza la batalla; si no, deambula. */
+  /** Contexto de sigilo del jugador ahora mismo. */
+  stealthCtx(): StealthCtx {
+    const p = this.state.player;
+    const chest = p.equipment.pecho;
+    const md = chest ? itemDef(chest).armor?.maxDex : undefined;
+    const kind = this.zone.def.kind;
+    const night = kind === 'dungeon' ? 0 : nightAmount(this.state.turn) * 0.8;
+    return {
+      classId: p.classId, level: p.level, dexMod: abilityModifier(this.derived.stats.DES), sneaking: this.sneaking,
+      motion: !this.moved ? 'quieto' : this.stepDuration < 0.2 ? 'rapida' : 'normal',
+      heavyArmor: md !== undefined && md <= 2,
+      dark: Math.max(night, this.zone.def.darkness ?? 0, kind === 'dungeon' ? 0.5 : 0),
+    };
+  }
+
+  setSneaking(on: boolean): void {
+    this.sneaking = on;
+    this.msg(on ? '🥷 Sigilo: te mueves despacio y con cuidado.' : 'Sigilo desactivado.', 'info');
+  }
+
+  /** Cuánto te ven los enemigos (0 oculto … 1 expuesto). */
+  exposure(): number {
+    return exposure({ ...this.stealthCtx(), motion: this.moved || this.view.stepT >= 0 ? this.stepDuration < 0.2 ? 'rapida' : 'normal' : 'quieto' });
+  }
+
+  /** Turno de un enemigo en el mapa: percepción (vista/oído contra tu Sigilo) y deambular. */
   private enemyMapTurn(e: Enemy): void {
     if (e.hp <= 0) return;
     const p = this.playerPos;
-    const d = dist(e.x, e.y, p.x, p.y);
-    if (this.immunity <= 0 && !this.isDead && d <= e.def.sight && this.los(e, p)) {
-      this.startEncounter(e);
+    const st = alertOf(e);
+    if (this.immunity <= 0 && !this.isDead) {
+      const r = perceive(this.rng, e, p, this.stealthCtx(), this.los(e, p));
+      if (r.detected) {
+        e.dir = Math.atan2(p.y - e.y, p.x - e.x);
+        if (r.how === 'vista' && st !== 'dormido') {
+          e.alert = 'persecucion';
+          this.startEncounter(e);
+          return;
+        }
+        // Oído: despierta o se pone en alerta y va a ver qué pasa.
+        if (st === 'dormido' || st === 'patrulla') this.floatText(e.x, e.y - 0.5, '❔', '#f0d060');
+        e.alert = 'alerta';
+        e.calm = 5;
+        if (st !== 'dormido') this.stepEnemy(e, { x: e.x + Math.sign(p.x - e.x), y: e.y + Math.sign(p.y - e.y) });
+        return;
+      }
+    }
+    if (st === 'dormido') return;
+    if (st === 'alerta') {
+      e.calm = (e.calm ?? 5) - 1;
+      if (e.calm <= 0) e.alert = 'patrulla';
+      else if (this.rng.chance(0.5)) this.stepEnemy(e, { x: e.x + Math.sign(p.x - e.x), y: e.y + Math.sign(p.y - e.y) });
       return;
     }
     if (this.rng.chance(0.3)) this.stepEnemy(e, { x: e.x + this.rng.int(-1, 1), y: e.y + this.rng.int(-1, 1) });
+    else if (this.rng.chance(0.25)) e.dir = (e.dir ?? 0) + (this.rng.chance(0.5) ? 1 : -1) * (Math.PI / 4);
+  }
+
+  /** ¿Hay un enemigo al que puedas emboscar desde aquí (aún no te ha visto)? */
+  ambushTarget(): Enemy | null {
+    if (this.phase !== 'player' || this.battle || this.pendingBattle || this.isDead) return null;
+    const p = this.playerPos;
+    const ranged = this.derived.weapon.range > 1;
+    const reach = ranged ? Math.min(6, this.derived.weapon.range) : 1.5;
+    let best: Enemy | null = null;
+    let bd = Infinity;
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || alertOf(e) === 'persecucion' || !this.isVisible(e.x, e.y)) continue;
+      const d = dist(p.x, p.y, e.x, e.y);
+      if (d > reach || (d > 1.5 && !this.los(p, e))) continue;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  /** Botón «Emboscar» (o toque en la ficha): inicia la batalla tú, con sorpresa si no te notan. */
+  ambushEnemy(e: Enemy): void {
+    if (this.canAct && !this.inCombat && e.hp > 0) this.startEncounter(e, 'player');
+  }
+
+  /** Datos de la ficha rápida de un enemigo. */
+  enemyBrief(e: Enemy): { name: string; level: number; family: string; count: number; threat: 'baja' | 'media' | 'alta' | 'mortal'; state: string } {
+    const count = this.enemies.filter((o) => o.hp > 0 && (o === e || dist(o.x, o.y, e.x, e.y) <= 3)).length;
+    const st = alertOf(e);
+    const stateName = { dormido: 'Dormido', patrulla: 'Patrullando', alerta: 'En alerta', persecucion: 'Te ha visto' }[st];
+    return { name: e.def.name, level: e.def.level, family: e.def.family, count, threat: threatOf(e.def.level, this.state.player.level, count), state: stateName };
   }
 
   /** El compañero caído se recupera solo fuera de batalla. */
@@ -755,6 +872,7 @@ export class Game {
     if (to.x === e.x && to.y === e.y) return false;
     if (!this.freeForEnemy(to.x, to.y) || this.zone.exitAt(to.x, to.y)) return false;
     if (to.x !== e.x) e.facing = to.x > e.x ? 'right' : 'left';
+    e.dir = Math.atan2(to.y - e.y, to.x - e.x);
     e.x = to.x;
     e.y = to.y;
     pushStep(e, to);
@@ -775,27 +893,44 @@ export class Game {
 
   // ============================================================ batalla (entrada y salida)
   /** Un enemigo te ha visto (o lo has embestido): se prepara la batalla con su grupo. */
-  startEncounter(first: Enemy): void {
+  startEncounter(first: Enemy, by: 'enemy' | 'player' = 'enemy'): void {
     if (this.battle || this.pendingBattle || this.isDead) return;
     const group = this.enemies
       .filter((e) => e === first || (e.hp > 0 && dist(e.x, e.y, first.x, first.y) <= 3))
       .sort((a, b) => dist(a.x, a.y, first.x, first.y) - dist(b.x, b.y, first.x, first.y))
       .slice(0, 4);
-    for (const e of group) e.alerted = true;
     this.cancelPath();
     this.heldDir = null;
-    this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
-    this.msg(`¡${first.def.name} te ha visto!`, 'warn');
-    this.pendingBattle = { enemies: group, timer: 0.55 };
+    this.inspected = null;
+    let surprise: { foes?: number[]; party?: boolean } | undefined;
+    let timer = 0.55;
+    if (by === 'player') {
+      // Emboscada: Sigilo contra la Percepción pasiva de cada uno (grupo mixto).
+      const r = resolveAmbush(this.rng, group, this.stealthCtx(), first);
+      for (const e of group) e.alerted = true;
+      if (r.surprised.length) {
+        surprise = { foes: r.surprised.map((e) => e.uid) };
+        this.msg(`🗡 ¡Emboscada! ${r.surprised.length === group.length ? '' : `Sorprendes a ${r.surprised.length} de ${group.length}. `}Atacas primero.`, 'good');
+      } else this.msg(`${first.def.name} te ha notado: no hay ventaja.`, 'warn');
+      this.floatText(first.x, first.y - 0.5, r.surprised.length ? '⚔' : '!', r.surprised.length ? '#f0d060' : '#ff5040');
+      timer = 0.25;
+    } else {
+      const ambushed = partySurprised(this.rng, { playerLevel: this.state.player.level, classId: this.state.player.classId, enemyLevel: first.def.level, enemyVisible: this.isVisible(first.x, first.y) });
+      for (const e of group) e.alerted = true;
+      if (ambushed) surprise = { party: true };
+      this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
+      this.msg(ambushed ? `¡${first.def.name} te sorprende!` : `¡${first.def.name} te ha visto!`, 'warn');
+    }
+    this.pendingBattle = { enemies: group, timer, ...(surprise ? { surprise } : {}) };
     this.events.emit('battleSoon', {});
   }
 
   /** Crea la batalla (la escena de la interfaz la reproduce). */
-  beginBattle(enemies: Enemy[]): Battle {
+  beginBattle(enemies: Enemy[], surprise = this.pendingBattle?.surprise): Battle {
     this.pendingBattle = null;
     const party = this.state.party;
     if (this.ally && party.down) this.msg(`${this.companionDef?.name ?? 'Tu compañero'} está caído y no lucha.`, 'warn');
-    const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
+    const b = new Battle({ state: this.state, rng: this.rng, enemies, ...(surprise ? { surprise } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
     b.petOrders = { ...this.petOrders };
     this.petOrders = {};
     this.battle = b;
@@ -844,7 +979,7 @@ export class Game {
     const party = this.state.party;
     // Los enemigos vencidos o vinculados desaparecen del mapa.
     this.enemies = this.enemies.filter((e) => !res.removed.includes(e));
-    for (const e of this.enemies) e.alerted = false;
+    for (const e of this.enemies) { e.alerted = false; e.alert = 'patrulla'; }
     // El compañero caído se levanta al acabar.
     if (party.active && party.down && res.outcome !== 'defeat') {
       party.down = false;

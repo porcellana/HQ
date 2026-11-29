@@ -131,6 +131,7 @@ export function settingsScreen(
       row('Niebla de exploración', 'fog', onOff),
       row('Minimapa gira con la cámara', 'minimapRot', onOff),
       row('Resplandor (calidad alta)', 'bloom', onOff),
+      row('Mostrar visión de enemigos', 'showVision', onOff),
       row('Contador de fps', 'showFps', onOff),
       row('Cámara: invertir giro', 'cameraInvert', onOff),
       row('Cámara: sensibilidad', 'cameraSens', [

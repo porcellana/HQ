@@ -31,6 +31,7 @@ import { abilityModifier, roll } from '../rules/dice';
 import { emptyRecord, type GameState } from '../state';
 import { skillMods, talentEffects } from '../talents';
 import { skillTargetOf } from './describe';
+import { SURPRISE_DMG, sneakDice } from '../stealth';
 import { getClass, getBackground } from '@/data/registry';
 
 export type Side = 'party' | 'foe';
@@ -59,6 +60,8 @@ export interface Combatant {
   pet?: Pets.PetInstance;
   defending: boolean;
   stealth: number;
+  /** Sorprendido: pierde su primera acción y recibe ataques con ventaja y daño extra. */
+  surprised: boolean;
   skipNext: boolean;
   /** Ya cayó (no actúa ni es objetivo). */
   dead: boolean;
@@ -119,6 +122,8 @@ export interface BattleOptions {
   dungeonId?: string;
   /** Bioma de la zona (botín extra de materiales). */
   biome?: string;
+  /** Sorpresa (v0.20): uids de enemigos sorprendidos y/o tu grupo sorprendido. */
+  surprise?: { foes?: number[]; party?: boolean };
 }
 
 export interface Hooks {
@@ -192,9 +197,16 @@ export class Battle {
     for (const pi of Pets.fighters(this.state.pets)) this.add({ id: `pet:${pi.uid}`, kind: 'pet', side: 'party', name: Pets.petName(pi), pet: pi });
     for (const e of opt.enemies) {
       if (e.hp <= 0) continue;
-      this.add({ id: `e${e.uid}`, kind: 'enemy', side: 'foe', name: e.def.name, enemy: e, boss: !!e.def.boss });
+      const c = this.add({ id: `e${e.uid}`, kind: 'enemy', side: 'foe', name: e.def.name, enemy: e, boss: !!e.def.boss });
+      if (opt.surprise?.foes?.includes(e.uid)) c.surprised = true;
     }
+    if (opt.surprise?.party) for (const c of this.combatants) if (c.side === 'party') c.surprised = true;
+    this.opening = opt.surprise?.party ? 'party' : this.combatants.some((c) => c.surprised) ? 'foes' : null;
+    if (this.opening === 'foes') this.emit({ t: 'info', text: '¡Emboscada!', kind: 'good' });
+    else if (this.opening === 'party') this.emit({ t: 'info', text: '¡Te sorprenden!', kind: 'warn' });
   }
+  /** Quién tiene la sorpresa en la primera ronda: tú (`foes` sorprendidos), ellos (`party`) o nadie. */
+  readonly opening: 'foes' | 'party' | null = null;
 
   // ============================================================== consultas
   get companionDef(): CompanionDef | null {
@@ -339,9 +351,11 @@ export class Battle {
     return v;
   }
 
-  private sortedRound(): Combatant[] {
+  private sortedRound(round = this.round): Combatant[] {
+    // Ronda de sorpresa: quien sorprende actúa siempre primero.
+    const first = round === 1 && this.opening ? (this.opening === 'foes' ? 'party' : 'foe') : null;
     return this.alive()
-      .map((c, i) => ({ c, i, v: this.initiative(c) }))
+      .map((c, i) => ({ c, i, v: this.initiative(c) + (c.side === first ? 1000 : 0) }))
       .sort((a, b) => b.v - a.v || (a.c.side === b.c.side ? a.i - b.i : a.c.side === 'party' ? -1 : 1))
       .map((x) => x.c);
   }
@@ -357,7 +371,7 @@ export class Battle {
       const c = this.queue[i]!;
       if (!c.dead && !order.includes(c.id)) order.push(c.id);
     }
-    return { round: this.round, order, next: this.sortedRound().map((c) => c.id) };
+    return { round: this.round, order, next: this.sortedRound(this.round + 1).map((c) => c.id) };
   }
 
   drain(): BattleEvent[] {
@@ -372,7 +386,7 @@ export class Battle {
   private add(o: { id: string; kind: CombatantKind; side: Side; name: string; enemy?: Enemy; boss?: boolean; pet?: Pets.PetInstance }): Combatant {
     const c: Combatant = {
       id: o.id, kind: o.kind, side: o.side, name: o.name, statuses: [], buffs: [], cooldowns: {}, petBuffs: [],
-      defending: false, stealth: 0, skipNext: false, dead: false, boss: o.boss ?? false, ...(o.enemy ? { enemy: o.enemy } : {}), ...(o.pet ? { pet: o.pet } : {}),
+      defending: false, stealth: 0, surprised: false, skipNext: false, dead: false, boss: o.boss ?? false, ...(o.enemy ? { enemy: o.enemy } : {}), ...(o.pet ? { pet: o.pet } : {}),
     };
     this.combatants.push(c);
     return c;
@@ -427,6 +441,12 @@ export class Battle {
       if (c.dead) return;
     }
     if (this.ended) return;
+    // Sorprendido: pierde su primera acción.
+    if (c.surprised) {
+      this.emit({ t: 'say', text: `${c.name}: sorprendido` });
+      this.skipTurn(c);
+      return;
+    }
     // Aturdido: pierde el turno. Ralentizado: actúa uno de cada dos.
     if (consumeStun(c.statuses)) {
       this.emit({ t: 'say', text: `${c.name}: aturdido` });
@@ -451,6 +471,7 @@ export class Battle {
 
   private finishTurn(c: Combatant): void {
     this.skipping.delete(c);
+    c.surprised = false;
     for (const k of Object.keys(c.cooldowns)) c.cooldowns[k] = Math.max(0, (c.cooldowns[k] ?? 0) - 1);
     for (const b of c.buffs) b.turns--;
     c.buffs = c.buffs.filter((b) => b.turns > 0);
@@ -497,6 +518,7 @@ export class Battle {
   damage(t: Combatant, raw: number, type: DamageType, o: { crit?: boolean; src?: Combatant | null; ctx?: 'weapon' | 'spell' | 'ally' | 'other'; half?: boolean } = {}): number {
     const d = t.kind === 'enemy' ? applyDefenses(raw, type, t.enemy!.def) : { amount: raw, note: '' as const };
     let amount = Math.max(1, d.amount);
+    if (t.surprised && o.src && o.src.side !== t.side) amount = Math.max(1, Math.round(amount * SURPRISE_DMG));
     if (t.kind === 'pet') {
       const ps = this.petPassive(t);
       if (ps?.id === 'tenaz') amount = Math.max(1, amount - ps.power);
@@ -834,13 +856,14 @@ export class Battle {
     const p = this.state.player;
     if (!opt.noAnim) this.emit({ t: 'attack', from: me.id, to: [t.id], style: weapon.range > 1 ? 'ranged' : 'melee', dmgType: weapon.damageType });
     let mode: RollMode = 'normal';
-    const adv = me.stealth > 0;
+    const hidden = me.stealth > 0;
+    const adv = hidden || t.surprised;
     const dis = hasStatus(me.statuses, 'veneno');
     if (adv && !dis) mode = 'ventaja';
     if (dis && !adv) mode = 'desventaja';
-    if (adv) me.stealth = 0;
+    if (me.stealth > 0) me.stealth = 0;
     const toHit = d.toHit + this.buffTotal(me, 'ataque') + (opt.toHitBonus ?? 0);
-    const critRange = Math.min(weapon.critRange, opt.critRange ?? 20);
+    const critRange = Math.min(weapon.critRange, opt.critRange ?? 20) - (t.surprised ? 1 : 0);
     const r = attackRoll(this.rng, toHit, this.ac(t), mode, critRange);
     if (!r.hit) {
       this.emit({ t: 'miss', id: t.id, text: r.fumble ? '¡Pifia!' : 'Fallo' });
@@ -852,6 +875,8 @@ export class Battle {
     if (opt.extraDice) dmg += damageRoll(this.rng, opt.extraDice, 0, r.crit).total;
     if (opt.comboDice) dmg += damageRoll(this.rng, opt.comboDice, 0, r.crit).total;
     for (const extra of opt.moreDice ?? []) dmg += damageRoll(this.rng, extra, 0, r.crit).total;
+    const sneak = t.surprised ? sneakDice(p.classId, p.level) : null;
+    if (sneak) dmg += damageRoll(this.rng, sneak, 0, r.crit).total;
     const dealt = this.damage(t, dmg, weapon.damageType, { crit: r.crit, src: me, ctx: 'weapon' });
     const steal = talentEffects(p, 'lifesteal').reduce((a, x) => a + x.pct, 0);
     if (steal > 0) this.heal(me, Math.max(1, Math.round((dealt * steal) / 100)), true);
@@ -866,7 +891,7 @@ export class Battle {
     for (const st of opt.moreStatus ?? []) this.applyStatus(t, st);
     if (r.crit) for (const c of talentEffects(p, 'onCrit')) this.applyStatus(t, c.status);
     for (const ps of talentEffects(p, 'poisonStrike')) this.applyStatus(t, { id: 'veneno', chance: ps.chance, turns: ps.turns });
-    if (adv && talentEffects(p, 'stealthStun').length) {
+    if (adv && talentEffects(p, 'stealthStun').length && hidden) {
       this.emit({ t: 'info', text: '¡Golpe desde la sombra!', kind: 'good' });
       this.applyStatus(t, { id: 'aturdido', turns: 1 });
     }
@@ -1050,7 +1075,8 @@ export class Battle {
     const atk = e.def.attack;
     this.emit({ t: 'say', text: atk.name });
     this.emit({ t: 'attack', from: c.id, to: [tgt.id], style: atk.range > 1 ? 'ranged' : 'melee', dmgType: atk.damageType });
-    const mode: RollMode = hasStatus(c.statuses, 'veneno') ? 'desventaja' : 'normal';
+    const poisoned = hasStatus(c.statuses, 'veneno');
+    const mode: RollMode = tgt.surprised && !poisoned ? 'ventaja' : poisoned && !tgt.surprised ? 'desventaja' : 'normal';
     const r = attackRoll(this.rng, atk.toHit + e.toHitBonus, this.ac(tgt), mode);
     const p = this.state.player;
     if (!r.hit) {
@@ -1162,7 +1188,7 @@ export class Battle {
     const st = allyStatsFor(def, this.state.player.level);
     this.emit({ t: 'say', text: def.attack.name });
     this.emit({ t: 'attack', from: c.id, to: [t.id], style: def.attack.range > 1 ? 'ranged' : 'melee', dmgType: def.attack.damageType });
-    const r = attackRoll(this.rng, st.toHit + this.buffTotal(c, 'ataque'), this.ac(t));
+    const r = attackRoll(this.rng, st.toHit + this.buffTotal(c, 'ataque'), this.ac(t), t.surprised ? 'ventaja' : 'normal');
     if (!r.hit) {
       this.emit({ t: 'miss', id: t.id, text: 'Fallo' });
       return;

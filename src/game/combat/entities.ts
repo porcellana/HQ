@@ -1,3 +1,4 @@
+import { initialAlert, initialDir, type AlertState } from '../stealth';
 /** Enemigos en tiempo de ejecución (no se guardan: las zonas se repueblan al entrar). */
 import type { EnemyDef } from '@/data/schema';
 import type { Rng } from '@/engine/rng';
@@ -17,6 +18,12 @@ export interface Enemy {
   statuses: StatusInstance[];
   /** Ha visto al jugador y le persigue. */
   alerted: boolean;
+  /** Estado de alerta (v0.20): dormido, patrulla, alerta o persecución. */
+  alert?: AlertState;
+  /** Dirección de la mirada (radianes). */
+  dir?: number;
+  /** Turnos de alerta que le quedan antes de volver a patrullar. */
+  calm?: number;
   cooldowns: Record<string, number>;
   /** Fases de jefe ya activadas. */
   phase: number;
@@ -41,7 +48,7 @@ let nextUid = 1;
 export function createEnemy(def: EnemyDef, x: number, y: number, rng: Rng, hpMul = 1): Enemy {
   const maxHp = Math.max(1, Math.round(roll(rng, def.hp).total * hpMul));
   return {
-    uid: nextUid++, def, x, y, rx: x, ry: y, hp: maxHp, maxHp, statuses: [], alerted: false, cooldowns: {},
+    uid: nextUid++, def, x, y, rx: x, ry: y, hp: maxHp, maxHp, statuses: [], alerted: false, alert: initialAlert(x, y, !!def.boss), dir: initialDir(x, y), cooldowns: {},
     phase: 0, toHitBonus: 0, damageBonus: 0, facing: 'left', bumpT: 0, bumpDx: 0, bumpDy: 0, flashT: 0, skipNext: false,
   };
 }
