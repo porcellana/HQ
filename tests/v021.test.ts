@@ -195,6 +195,22 @@ describe('Game: apuntar y lanzar', () => {
     expect(g.state.player.mp).toBeLessThan(mp0);
     expect(g.aim).toBeNull();
   });
+  it('v0.24.1: con varios objetivos, tocar a uno lo elige y lanza al instante', () => {
+    const g = mkGame();
+    const act = g.mapActions().find((a) => a.kind === 'skill' && a.reach === 5)!;
+    const p = g.playerPos;
+    const spots = [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, -3], [3, -3], [-3, 3]]
+      .map(([dx, dy]) => ({ x: p.x + dx!, y: p.y + dy! }))
+      .filter((q) => g.zone.isWalkable(q.x, q.y) && g.los(p, q));
+    expect(spots.length).toBeGreaterThanOrEqual(2);
+    const es = spots.slice(0, 2).map((q, i) => mk(q.x, q.y, 'goblin', i + 1));
+    g.enemies.push(...es);
+    expect(g.startAim(act)).toBeNull();
+    expect(g.aim?.target).toBeNull();
+    g.tapTile(es[1]!.x, es[1]!.y);
+    expect(g.pendingBattle?.opener?.targetUid).toBe(es[1]!.uid);
+    expect(g.aim).toBeNull();
+  });
   it('sin maná no se puede apuntar y cancelar limpia el modo', () => {
     const g = mkGame();
     g.state.player.mp = 0;

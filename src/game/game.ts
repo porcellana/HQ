@@ -400,8 +400,14 @@ export class Game {
     if (this.aim) {
       const en = this.enemyAt(x, y);
       if (en && this.actionTargets(this.aim.act).includes(en)) {
-        if (this.aim.target === en) this.castFromMap();
-        else this.aim.target = en;
+        // Hechizos y ataques: tocar a un enemigo a tiro lo elige y lanza al instante. La runa de vínculo
+        // pide confirmar (se ve antes la probabilidad): 1.er toque elige, 2.º toque o «Vincular» lanza.
+        const confirm = this.aim.act.bind && this.aim.target !== en;
+        this.aim.target = en;
+        if (!confirm) {
+          const err = this.castFromMap();
+          if (err) this.msg(err, 'warn');
+        }
       } else this.msg('Toca un enemigo marcado, o cancela.', 'info');
       return;
     }

@@ -390,11 +390,24 @@ export class Renderer3D {
   }
 
   // ---------------------------------------------------------------- picking
+  /** Al apuntar: la casilla (de entre `tiles`) cuya criatura queda más cerca del toque, con tolerancia generosa (~64 px CSS). */
+  nearestPick(sx: number, sy: number, tiles: Point[]): Point | null {
+    let best: { d: number; tile: Point } | null = null;
+    const maxD = 64 * this.pixelRatio;
+    for (const p of this.pickables) {
+      if (!tiles.some((t) => t.x === p.tile.x && t.y === p.tile.y)) continue;
+      const d = Math.hypot(sx - p.sx, sy - p.sy);
+      if (d < maxD && (!best || d < best.d)) best = { d, tile: p.tile };
+    }
+    return best ? best.tile : null;
+  }
+
   screenToTile(sx: number, sy: number): Point {
     // Primero criaturas y objetos tocables (su cuerpo está por encima del suelo).
     let best: { d: number; tile: Point } | null = null;
     for (const p of this.pickables) {
-      const d = Math.hypot(sx - p.sx, sy - p.sy) / p.r;
+      // Radio mínimo cómodo para un dedo (~26 px CSS).
+      const d = Math.hypot(sx - p.sx, sy - p.sy) / Math.max(p.r, 26 * this.pixelRatio);
       if (d < 1 && (!best || d - p.pri * 0.2 < best.d)) best = { d: d - p.pri * 0.2, tile: p.tile };
     }
     if (best) return best.tile;

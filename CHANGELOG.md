@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.24.1 · 2026-11-29 — Lanzar al tocar al enemigo
+
+- Al apuntar un hechizo o ataque a distancia desde el mapa, **tocar a un enemigo a tiro lo elige y lanza al instante** (antes con varios objetivos hacía falta un segundo toque o el botón y parecía que «no pasaba nada»). La Runa de vínculo sigue pidiendo confirmar para ver antes la probabilidad.
+- Zona de toque generosa: al apuntar se elige el enemigo a tiro más cercano al dedo (~64 px) y las criaturas tienen un radio mínimo de toque más cómodo.
+- Si el lanzamiento falla (sin recurso, objetivo fuera de alcance…) ahora sale el motivo.
+
 ## v0.24.0 · 2026-11-29 — Colisiones con sentido y zonas de tamaño variable
 
 - **Colisiones**: lo bajo ya no bloquea. Nuevos decorados que se pisan (`guijarros`, `matorral`, `tronco` caído; `arbusto` ahora también se pisa) repartidos por todos los biomas; sólo bloquean troncos de árbol (una casilla por árbol, copas un 20 % más pequeñas), rocas grandes, montañas, agua profunda, muros y edificios. Los árboles salen en **grupos con huecos**: como mucho 2 vecinas bloqueantes y nunca más de 3 seguidos en línea ni en diagonal (sin muros). Las montañas son **macizos** de ruido (cobertura exacta por bioma: p. ej. 20 % en montaña, 6-10 % en el resto) en vez de casillas sueltas, y el borde de la costa ya no es de rocas. El movimiento sigue siendo por casillas con **deslizamiento** en diagonal; ni compañeros, mascotas ni escoltas bloquean (se intercambian el sitio) y no existe bloqueo por altura.

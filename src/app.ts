@@ -805,7 +805,10 @@ export class App {
     // Un toque en el mapa con el desplegable de habilidades abierto sólo lo cierra.
     if (this.hud?.dismissDrawer()) return;
     if (this.scene || this.game.battle || this.game.pendingBattle) return;
-    const t = this.renderer.screenToTile(sx, sy);
+    // Apuntando un hechizo: el toque elige al enemigo a tiro más cercano al dedo (zona de toque generosa).
+    const aim = this.game.aim;
+    const near = aim ? this.renderer.nearestPick(sx, sy, this.game.actionTargets(aim.act).map((e) => ({ x: e.x, y: e.y }))) : null;
+    const t = near ?? this.renderer.screenToTile(sx, sy);
     this.game.tapTile(t.x, t.y);
   }
 
