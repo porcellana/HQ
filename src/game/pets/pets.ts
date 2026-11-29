@@ -371,10 +371,13 @@ export function familyType(family: EnemyFamily): PetType {
  */
 export function captureChance(rarity: PetSpeciesDef['rarity'], hpRatio: number): number {
   const r = Math.max(0, Math.min(1, hpRatio));
-  const mult = rarity === 'comun' ? 1 : rarity === 'raro' ? 0.7 : 0.45;
-  const base = 0.1 + 0.8 * (1 - r) + (r <= 0.25 ? 0.1 : 0);
-  return Math.max(0.05, Math.min(0.95, base * mult));
+  const mult = rarity === 'comun' ? 1 : rarity === 'raro' ? 0.8 : 0.62;
+  const base = 0.16 + 0.74 * Math.pow(1 - r, 1.4) + (r <= 0.25 ? 0.12 : 0);
+  return Math.max(0.06, Math.min(0.95, base * mult));
 }
+/** Mínimo garantizado con PV muy bajos (≤ 20 %), según rareza. */
+export const LOW_HP_FLOOR: Record<PetSpeciesDef['rarity'], number> = { comun: 0.7, raro: 0.52, epico: 0.38 };
+export const LOW_HP_RATIO = 0.2;
 
 // ------------------------------------------------------------------ establo
 /** XP por hora real en el establo (más cuanto mayor es la mascota). */

@@ -19,7 +19,7 @@ import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
 import { turnBarPlan } from '@/game/battle/turnbar';
 import { bondBlock } from './bondCard';
-import { GOOD_CHANCE, TONE_COLOR, captureInfo, enemyOdds, toneOf } from '@/game/pets/captureInfo';
+import { GOOD_CHANCE, TONE_COLOR, captureInfo, foeOdds, toneOf } from '@/game/pets/captureInfo';
 import { LEVEL_COLOR, levelOf, levelTone, unitInfo } from '@/game/battle/info';
 import {
   ITEM_CATS, SKILL_CATS, describeAttack, describeItem, describePetMove, describeSkill, describeStatus, fleeChance, itemCategory, skillCategory, usedCats,
@@ -772,7 +772,7 @@ export class BattleScene {
     if (foe && this.d.showBindable !== false && u.c.enemy?.def.pet) {
       const pet = u.c.enemy.def.pet;
       const sp = Pets.getSpecies(pet.species);
-      const ch = enemyOdds({ def: u.c.enemy.def, hp: u.c.enemy.hp, maxHp: u.c.enemy.maxHp, statuses: u.c.statuses, alert: u.c.enemy.alert, alerted: u.c.enemy.alerted }, this.d.game.state.player.level)?.chance ?? 0;
+      const ch = foeOdds(u.c.enemy, u.c.statuses, this.d.game.state)?.chance ?? 0;
       const good = ch >= GOOD_CHANCE;
       const rich = !!pet.shiny || sp.rarity !== 'comun';
       const cx = Math.max(12, ux - bw / 2 - 15), cy = top + lh / 2, R = 8 + (good ? 1.2 * pulse : 0);
@@ -1496,7 +1496,7 @@ export class BattleScene {
       i.resist.length ? row('Resiste', i.resist.join(', ')) : null,
       i.immune.length ? row('Inmune', i.immune.map((s) => STATUS_INFO[s].name).join(', ')) : null,
       ...i.notes.map((n) => h('small', { class: 'in', text: n })),
-      u.c.enemy ? bondBlock(captureInfo(u.c.enemy, this.d.game.state)) : null,
+      u.c.enemy ? bondBlock(captureInfo(u.c.enemy, this.d.game.state, u.c.statuses)) : null,
     ];
     this.infoEl.replaceChildren(...kids.filter((k): k is HTMLElement => !!k));
     this.infoEl.classList.add('show');
@@ -2041,6 +2041,6 @@ export class BattleScene {
 function bindCell(b: Battle): { extra: string; why?: string } {
   const foes = b.foes().filter((f) => f.enemy?.def.pet);
   if (!foes.length) return { extra: 'bindrune dim', why: 'Aquí no hay criatura vinculable' };
-  const best = Math.max(...foes.map((f) => enemyOdds({ def: f.enemy!.def, hp: f.enemy!.hp, maxHp: f.enemy!.maxHp, statuses: f.statuses }, b.state.player.level)?.chance ?? 0));
+  const best = Math.max(...foes.map((f) => foeOdds(f.enemy!, f.statuses, b.state)?.chance ?? 0));
   return { extra: 'bindrune', why: `Probabilidad ${Math.round(best * 100)}%` };
 }

@@ -32,6 +32,7 @@ import { PET_CARE_PRICE } from '@/data/config/pet_team';
 import { greet, questMoodFor, type Greeting } from './dialog/greeting';
 import { SHINY_CHANCE, pickWildSpecies, wildEnemyDef, wildLevel, wildSpeciesIn } from './pets/wild';
 import { SKILLS, skillBonus } from './rules/skills';
+import { activeWants, biasedWeight, huntBias as huntBiasFor } from './quests/hunt';
 import { enemiesDropping, enemyMatches, nextHop, questGoalZone, questStep, zoneName, type GoalKind } from './quests/guide';
 import { addItem, countItem, equip, removeQty, unequip } from './items/inventory';
 import { displayName, itemDef, rarityOf, type ItemInstance } from './items/items';
@@ -45,6 +46,7 @@ import { encounterXpBonus } from './economy/curve';
 import type { EquipSlot } from '@/data/schema';
 import { buildZone, type Zone, type ZoneExit } from './world/zone';
 import { activateGenWorld, assignQuests, createEscortQuest, emptyGen, ensureZone, genZoneDef, activeSeed } from './world/procgen';
+import { plannedNeighbors } from './world/procgen/plan';
 import { computeVisible, decodeExplored, encodeExplored, fogApplies, visionRadius } from './fog';
 import { baseZoneId, checkFastTravel, type TravelCheck } from './world/fastTravel';
 import { nightAmount } from '@/gfx/viewconst';
@@ -1402,6 +1404,13 @@ export class Game {
     if (this.rng.chance(enc.perStepChance)) this.spawnGroup();
   }
 
+  /** Sesgo de spawn por misiones activas en esta zona (y vecinas): ver quests/hunt.ts. */
+  huntBias(): Map<string, number> {
+    const wants = activeWants(this.state, (q) => questGoalZone(this.state, q));
+    if (!wants.length) return new Map();
+    return huntBiasFor(wants, this.zone.id, (id) => { try { return plannedNeighbors(activeSeed(), id); } catch { return []; } });
+  }
+
   /** Crea un grupo aleatorio lejos del jugador y fuera de su vista si es posible. */
   spawnGroup(): Enemy[] {
     const enc = this.zone.def.encounters;
@@ -1413,7 +1422,8 @@ export class Game {
       const w = this.spawnWildPet(this.pickWild(wild));
       if (w) return [w];
     }
-    const g = this.rng.weighted(enc.groups, (x) => x.weight);
+    const bias = this.huntBias();
+    const g = this.rng.weighted(enc.groups, (x) => biasedWeight(x.weight, x.enemy, bias));
     const def = getEnemy(g.enemy);
     if (!def) {
       console.warn(`[encuentros] enemigo desconocido: ${g.enemy}`);

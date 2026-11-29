@@ -8,7 +8,7 @@ import type { PetSpeciesDef } from '@/data/schema';
 import type { GameState } from '../state';
 import { itemDef } from '../items/items';
 import * as Pets from './pets';
-import { captureOdds, type Odds } from './capture';
+import { captureOdds, lowChanceReason, type Odds } from './capture';
 import { alertOf } from '../stealth';
 import type { StatusId } from '@/data/schema';
 
@@ -93,7 +93,12 @@ export function hasBindRune(state: GameState): boolean {
   return state.player.inventory.some((it) => !!itemDef(it).use?.bind);
 }
 
-export function captureInfo(enemy: EnemyLike, state: GameState): CaptureInfo {
+/** Probabilidad EXACTA que usa la batalla (misma función que la tirada): estados del combatiente + mejor runa. */
+export function foeOdds(enemy: EnemyLike, statuses: ReadonlyArray<{ id: StatusId }> | undefined, state: GameState): Odds | null {
+  return enemyOdds({ ...enemy, statuses: statuses ?? enemy.statuses ?? [] }, state.player.level, runeBonusOf(state));
+}
+
+export function captureInfo(enemy: EnemyLike, state: GameState, statuses?: ReadonlyArray<{ id: StatusId }>): CaptureInfo {
   const pet = enemy.def.pet;
   if (!pet) {
     return { capturable: false, reason: whyNot(enemy.def), chance: 0, tone: 'baja', rarity: null, species: null, speciesName: '', shiny: false, owned: false, collection: null, hasRune: false, parts: [], hopeless: false, runeBonus: 0, goodMoment: false, tip: '' };
@@ -101,12 +106,13 @@ export function captureInfo(enemy: EnemyLike, state: GameState): CaptureInfo {
   const sp = Pets.getSpecies(pet.species);
   const ratio = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1;
   const runeBonus = runeBonusOf(state);
-  const od = enemyOdds(enemy, state.player.level, runeBonus)!;
+  const od = foeOdds(enemy, statuses, state)!;
   const chance = od.chance;
   const ps = state.pets;
   const owned = ps.caught.includes(sp.id) || ps.team.some((p) => p.species === sp.id) || ps.stable.some((p) => p.species === sp.id);
   const hasRune = hasBindRune(state);
   const goodMoment = chance >= GOOD_CHANCE;
-  const tip = od.hopeless ? 'Nivel muy superior: casi imposible.' : !hasRune ? 'Necesitas una Runa de vínculo.' : goodMoment ? '¡Buen momento para vincular!' : ratio > 0.6 ? 'Debilítala primero.' : 'Un poco más de daño y será fácil.';
+  const why = lowChanceReason(od, ratio);
+  const tip = why ? (!hasRune ? `${why} Necesitas una Runa de vínculo.` : why) : !hasRune ? 'Necesitas una Runa de vínculo.' : goodMoment ? '¡Buen momento para vincular!' : ratio > 0.6 ? 'Debilítala primero.' : 'Un poco más de daño y será fácil.';
   return { capturable: true, reason: '', chance, tone: toneOf(chance), rarity: sp.rarity, species: sp.id, speciesName: sp.name, shiny: !!pet.shiny, owned, collection: owned ? 'ya' : 'nueva', hasRune, parts: od.parts, hopeless: od.hopeless, runeBonus, goodMoment, tip };
 }

@@ -126,12 +126,15 @@ describe('la batalla emite el evento de captura', () => {
 });
 
 describe('piezas de la cinemática', () => {
-  it('la duración total cabe en 3-6 s y varía por modo', () => {
+  it('v0.26: animación ≈2-3 s + resultado ≥1,5 s; corta aún más breve', () => {
     for (const n of [1, 2, 3]) {
       const full = captureTimeline(n, 'completa').total;
-      expect(full).toBeGreaterThan(3);
-      expect(full).toBeLessThan(6.2);
-      expect(captureTimeline(n, 'corta').total).toBeLessThan(full * 0.6);
+      const t = captureTimeline(n, 'completa'), c = captureTimeline(n, 'corta');
+      expect(full - t.result).toBeLessThanOrEqual(3);
+      expect(full - t.result).toBeGreaterThan(1.2);
+      expect(t.result).toBeGreaterThanOrEqual(1.5);
+      expect(c.result).toBeGreaterThanOrEqual(1.5);
+      expect(c.total - c.result).toBeLessThan((full - t.result) * 0.7);
     }
     expect(captureTimeline(3, 'sin').total).toBe(0);
     expect(captureTimeline(3, 'completa').total).toBeGreaterThan(captureTimeline(1, 'completa').total);

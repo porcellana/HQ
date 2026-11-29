@@ -77,11 +77,11 @@ describe('probabilidad con modificadores', () => {
     expect(odds({ runeBonus: 0.1 }).chance).toBeCloseTo(odds().chance + 0.1, 6);
   });
   it('nivel superior penaliza, muy superior es casi imposible, inferior ayuda', () => {
-    expect(odds({ level: 5 }).chance).toBeLessThan(odds().chance);
+    expect(odds({ level: 6 }).chance).toBeLessThan(odds().chance);
     expect(odds({ level: 1 }).chance).toBeGreaterThan(odds().chance);
     const h = odds({ level: 12, hpRatio: 0.05, alert: 'dormido' });
     expect(h.hopeless).toBe(true);
-    expect(h.chance).toBeLessThanOrEqual(0.05);
+    expect(h.chance).toBeLessThanOrEqual(0.12);
   });
   it('siempre entre 2 % y 95 %', () => {
     expect(odds({ hpRatio: 0, alert: 'dormido', runeBonus: 0.3, level: 1 }).chance).toBeLessThanOrEqual(0.95);

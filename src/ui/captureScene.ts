@@ -142,8 +142,10 @@ export class CaptureDirector {
     if (mode === 'sin') {
       host.anim('player', 'cast', 0.5);
       await this.tw(0.5, () => void 0);
+      this.banner(ev.success);
       if (ev.success) await this.successCard(name);
-      else host.foe.flash = 1;
+      else { host.foe.flash = 1; await this.hold(1.6); }
+      this.unbanner();
       this.finish();
       return;
     }
@@ -272,9 +274,43 @@ export class CaptureDirector {
     await this.wait(tl.gap * 1.6);
 
     // ----------------------------------------------------------- el resultado
+    const t0 = performance.now();
+    this.banner(ev.success);
     if (ev.success) await this.success(name, restX, restZ, tl.result);
-    else await this.fail(name, restX, restZ, tl.result);
+    else {
+      await this.fail(name, restX, restZ, tl.result);
+      // Al saltar, la bestia reaparece al instante: el aviso sigue ≥ 1,5 s.
+      await this.hold(Math.max(0, 1.5 - (performance.now() - t0) / 1000));
+    }
+    this.unbanner();
     this.finish();
+  }
+
+  private bannerEl: HTMLElement | null = null;
+  /** Resultado inequívoco en pantalla: «¡Capturado!» o «¡Se ha escapado!» con la probabilidad usada. */
+  private banner(ok: boolean): void {
+    this.unbanner();
+    const pct = `Probabilidad: ${Math.round(this.ev.chance * 100)} %`;
+    this.skipBtn?.remove();
+    this.skipBtn = null;
+    const el = h('div', { class: `cap-result ${ok ? 'ok' : 'ko'}` }, [
+      h('b', { text: ok ? '¡Capturado!' : '¡Se ha escapado!' }),
+      h('small', { text: ok ? pct : `${pct}${this.ev.chance >= 0.5 ? '' : ' · debilítala más'}` }),
+    ]);
+    this.bannerEl = el;
+    this.host.root.append(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+  }
+  private unbanner(): void {
+    const el = this.bannerEl;
+    this.bannerEl = null;
+    if (!el) return;
+    el.classList.remove('show');
+    window.setTimeout(() => el.remove(), 250);
+  }
+  /** Espera en tiempo real (no se acorta al saltar la animación). */
+  private hold(s: number): Promise<void> {
+    return new Promise((res) => window.setTimeout(res, s * 1000));
   }
 
   private finish(): void {
@@ -616,6 +652,8 @@ export class CaptureDirector {
     this.tapFn = null;
     this.skipBtn?.remove();
     this.cardEl?.remove();
+    this.bannerEl?.remove();
+    this.bannerEl = null;
     this.resolveCard?.();
     this.done = true;
   }

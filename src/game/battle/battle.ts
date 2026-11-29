@@ -21,8 +21,10 @@ import { createEnemy, enemySave, type Enemy } from '../combat/entities';
 import { applyDefenses, attackRoll, damageRoll, savingThrow, xpForKill, type RollMode } from '../combat/rules';
 import { STATUS_INFO, consumeStun, hasStatus, tickStatuses, tryApplyStatus, type StatusInstance } from '../combat/status';
 import { addItem, removeQty } from '../items/inventory';
-import { displayName, itemDef, type ItemInstance } from '../items/items';
+import { createItem, displayName, itemDef, type ItemInstance } from '../items/items';
 import { rollLoot } from '../items/loot';
+import { activeWants, questDropRolls } from '../quests/hunt';
+import { questGoalZone } from '../quests/guide';
 import { attemptCapture, captureTip } from '../pets/capture';
 import * as Pets from '../pets/pets';
 import * as Quests from '../quests/quests';
@@ -33,7 +35,7 @@ import { emptyRecord, type GameState } from '../state';
 import { skillMods, talentEffects } from '../talents';
 import { skillTargetOf } from './describe';
 import { SURPRISE_DMG, sneakDice } from '../stealth';
-import { enemyOdds } from '../pets/captureInfo';
+import { foeOdds } from '../pets/captureInfo';
 import { getClass, getBackground } from '@/data/registry';
 
 export type Side = 'party' | 'foe';
@@ -693,6 +695,16 @@ export class Battle {
     }
     void Quests.onKill(st, e.def);
     const loot = rollLoot(this.rng, e.def.lootTable, e.def.level, { playerLevel: lvl, ...(e.def.boss ? { boss: true } : {}), ...(this.biome ? { biome: this.biome } : {}), classId: st.player.classId });
+    // Objetos de misión: mínimo 40 % por baja y pity (v0.26).
+    const wants = activeWants(st, (q) => questGoalZone(st, q));
+    if (wants.length) {
+      const counters: Record<string, number> = {};
+      for (const w of wants) if (w.item) counters[w.item] = Number(st.flags[`pity:${w.item}`] ?? 0);
+      for (const r of questDropRolls(wants, e.def, new Set(loot.items.map((i) => i.id)), counters, this.rng)) {
+        st.flags[`pity:${r.item}`] = r.pity;
+        if (r.give) loot.items.push(createItem(r.item, 'comun', this.rng, { qty: 1, level: e.def.level }));
+      }
+    }
     this.giveLoot(loot.items, loot.gold);
     // Talentos «al matar» (sólo si lo has matado tú).
     if (src?.kind === 'player' && (ctx === 'weapon' || ctx === 'spell')) this.onKillTalents(e, ctx);
@@ -1094,10 +1106,11 @@ export class Battle {
     const t = targetId ? this.get(targetId) : this.foes().find((f) => f.enemy?.def.pet);
     if (!t || t.dead || t.side !== 'foe' || !t.enemy?.def.pet) return { ok: false, error: 'Elige una criatura salvaje.' };
     const e = t.enemy;
-    removeQty(this.state.player, rune.uid, 1);
     const sp = Pets.getSpecies(e.def.pet!.species);
     const hpRatio = e.hp / e.maxHp;
-    const odds = enemyOdds({ def: e.def, hp: e.hp, maxHp: e.maxHp, statuses: t.statuses, alert: e.alert, alerted: e.alerted, ...(e.bindAlert ? { bindAlert: e.bindAlert } : {}) }, this.state.player.level, itemDef(rune).use?.bindBonus ?? 0)!;
+    // Mismas cuentas que la ficha y la etiqueta (foeOdds); la runa se gasta DESPUÉS de calcular.
+    const odds = foeOdds(e, t.statuses, this.state)!;
+    removeQty(this.state.player, rune.uid, 1);
     // La tirada y su aplicación son lógica pura (pets/capture.ts); la escena sólo la anima.
     const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, hpRatio, chance: odds.chance, rng: this.rng, now: Date.now() });
     this.emit({ t: 'say', text: 'Runa de vínculo' });

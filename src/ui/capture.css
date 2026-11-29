@@ -18,3 +18,11 @@
 .cap-btn.primary { background: linear-gradient(180deg, #e8b84a, #b07a1c); color: #1c1204; border-color: rgba(255,230,150,.6); }
 .cap-btn:disabled { opacity: .4; }
 .cap-input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 7px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.35); color: #fff; }
+
+/* v0.26: resultado inequívoco de la captura */
+.cap-result { position: absolute; left: 50%; top: 22%; transform: translate(-50%, -8px) scale(.96); opacity: 0; transition: opacity .2s, transform .2s; z-index: 22; pointer-events: none; text-align: center; padding: 8px 18px; border-radius: 14px; background: rgba(16,12,28,.86); border: 1px solid rgba(255,255,255,.25); color: #fff; max-width: 86%; box-shadow: 0 6px 22px rgba(0,0,0,.5); }
+.cap-result.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.cap-result b { display: block; font-size: 20px; line-height: 1.2; }
+.cap-result small { display: block; font-size: 11px; color: #d6dcea; margin-top: 2px; }
+.cap-result.ok { border-color: rgba(126,224,138,.8); } .cap-result.ok b { color: #9cf0a6; }
+.cap-result.ko { border-color: rgba(255,138,128,.8); } .cap-result.ko b { color: #ff9a90; }

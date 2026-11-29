@@ -14,7 +14,6 @@ import { heroPortrait } from '@/gfx/world3d/studio';
 import { h } from './dom';
 import { iconEl, type IconName } from './icons';
 import * as Pets from '@/game/pets/pets';
-import { petName } from '@/game/pets/pets';
 import type { SkillDef } from '@/data/schema';
 import type { MapAction } from '@/game/ranged';
 import { DiceRoller } from './dice';
@@ -22,6 +21,7 @@ import { Joystick } from './joystick';
 import { Minimap } from './minimap';
 import { SkillBar } from './skillbar';
 import './v021.css';
+import './v026.css';
 import * as Quests from '@/game/quests/quests';
 import { QuestTracker } from './questTracker';
 import { ZoomControls } from './zoomControls';
@@ -116,7 +116,7 @@ export class Hud {
   /** Mini barra del compañero. */
   private readonly allyEl: HTMLDivElement;
   private allySig = '';
-  private readonly petEl: HTMLDivElement;
+  private readonly petEl: HTMLSpanElement;
   private petSig = '';
   private layoutTick = 0;
   readonly tracker: QuestTracker;
@@ -136,16 +136,15 @@ export class Hud {
     this.lvlEl = h('span', { class: 'hud-lvl' });
     this.goldEl = h('span', { class: 'hud-gold' });
     this.allyEl = h('div', { class: 'hud-ally' });
-    this.petEl = h('div', { class: 'hud-ally hud-pet', attrs: { role: 'button', 'aria-label': 'Órdenes de la mascota' } });
+    this.petEl = h('span', { class: 'hud-pets', attrs: { role: 'button', 'aria-label': 'Mascotas' } });
     this.petEl.addEventListener('click', () => actions.onPetOrders());
     const panel = h('div', { class: 'hud-panel' }, [
       h('div', { class: 'hud-face' }, [this.portrait, this.lvlEl]),
-      h('div', { class: 'hud-name' }, [this.nameEl, this.goldEl]),
+      h('div', { class: 'hud-name' }, [this.nameEl, this.petEl, this.goldEl]),
       this.hp.el,
       this.mp.el,
       this.xp.el,
       this.allyEl,
-      this.petEl,
     ]);
     this.banner = h('div', { class: 'zone-banner' });
     this.log = h('div', { class: 'log' });
@@ -405,21 +404,15 @@ export class Hud {
       const bottom = this.petEl.closest('.hud-panel')?.getBoundingClientRect().bottom ?? 0;
       if (bottom > 0) this.leftCol.style.top = `${Math.round(bottom + 4)}px`;
     }
-    // Mascota: nombre, nivel y vida (tócala para darle órdenes)
+    // Mascotas: sólo un indicador diminuto (🐾 n) junto al nombre; el detalle está en la pantalla Mascotas.
     const team = game.petTeam;
-    const psig = team.map((pi) => `${pi.uid}|${pi.species}|${pi.nickname ?? ''}|${pi.hp}|${Pets.petStats(pi).hp}|${pi.down}|${pi.level}|${game.petOrders[pi.uid] ?? ''}|${game.evoReady(pi) ? 1 : 0}`).join(';');
+    const ready = team.some((pi) => game.evoReady(pi));
+    const hurt = team.some((pi) => Pets.isKO(pi));
+    const psig = `${team.length}|${ready ? 1 : 0}|${hurt ? 1 : 0}`;
     if (psig !== this.petSig) {
       this.petSig = psig;
-      this.allySig = '';
       this.petEl.style.display = team.length ? '' : 'none';
-      this.petEl.replaceChildren(...team.map((pi) => {
-        const pmax = Pets.petStats(pi).hp;
-        const ko = Pets.isKO(pi);
-        return h('div', { class: `pet-line${ko ? ' ko' : ''}` }, [
-          h('span', { class: 'ally-name pet-name', text: `🐾 ${petName(pi)} Nv${pi.level}${ko ? ' 💤' : ''}${game.petOrders[pi.uid] ? ' ⚑' : ''}${game.evoReady(pi) ? ' 🧬' : ''}` }),
-          h('div', { class: 'bar hp thin petbar' }, [h('i', { attrs: { style: `width:${ko ? 0 : (100 * pi.hp) / Math.max(1, pmax)}%` } })]),
-        ]);
-      }));
+      this.petEl.textContent = `🐾${team.length}${hurt ? '💤' : ''}${ready ? '🧬' : ''}`;
     }
     if (asig !== this.allySig) {
       this.allySig = asig;

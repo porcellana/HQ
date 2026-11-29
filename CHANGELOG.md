@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.26.0 · 2026-11-29 — HUD compacto, capturas claras y misiones de caza
+
+- HUD superior más pequeño: sin tarjetas de mascotas (sólo un chip 🐾n), retrato y barras finas; el minimapa ya nunca se corta (360/393 px).
+- Captura: secuencia más corta (≈2,5 s + resultado ≥1,5 s; «Corta» ≈1,4 s) con cartel «¡Capturado!» / «¡Se ha escapado!» y la probabilidad usada. Probabilidad más generosa (PV ≤ 20 %: mínimo 70/52/38 % según rareza), nivel superior penaliza menos, ficha, etiqueta, menú y tirada usan exactamente la misma cuenta (antes ignoraban estados/runa). Tras fallar: «Probabilidad era X %» y el motivo si es baja.
+- Misiones de matar/conseguir objetos: la zona objetivo genera ×4 sus enemigos (×2 en vecinas); objetos de misión con ≥40 % por baja y drop seguro tras 3 bajas sin él; diario «Aparecen en: …». Lógica pura `quests/hunt.ts`. Tests `v026`. Sin cambio de guardado.
+
 ## v0.25.1 · 2026-11-29 — Pantalla de Mascotas rediseñada
 
 - Corregido el desbordamiento horizontal de la hoja de Mascotas (texto cortado, segmentado fuera de pantalla, línea sobrante) en todas las pestañas.

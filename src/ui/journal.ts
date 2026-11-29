@@ -161,6 +161,7 @@ function activeCard(game: Game, q: QuestDef, isTracked: boolean, story: Set<stri
         h('div', { class: 'tx' }, [
           h('span', { text: o.label }),
           p.need > 1 ? h('small', { class: 'muted', text: ok ? `Completado (${p.need})` : label }) : null,
+          !ok && q.zoneHint && (o.type === 'kill' || o.type === 'collect') ? h('small', { class: 'muted', text: `Aparecen en: ${zoneName(q.zoneHint)}` }) : null,
           p.need > 1 ? h('div', { class: 'qj-bar' }, [h('i', { attrs: { style: `width:${Math.round((100 * Math.min(p.have, p.need)) / p.need)}%` } })]) : null,
         ]),
       ]);

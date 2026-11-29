@@ -55,12 +55,12 @@ const STATUS_BONUS: Partial<Record<StatusId, [string, number]>> = {
   aturdido: ['Aturdida', 0.15], ralentizado: ['Ralentizada', 0.08], veneno: ['Envenenada', 0.05], sangrado: ['Sangrando', 0.05], quemado: ['Quemada', 0.05],
 };
 /** Diferencia de nivel a partir de la cual es casi imposible. */
-export const HOPELESS_GAP = 6;
+export const HOPELESS_GAP = 8;
 
 /**
  * Probabilidad de vínculo con desglose (pura): base por PV y rareza + dormida (+30 %), sin notarte (+8 %),
- * estados alterados (hasta +20 %), nivel inferior (+3 %/nivel, hasta +10 %), nivel superior (−6 %/nivel
- * por encima de +1) y la runa. Con ≥6 niveles de diferencia el tope es 5 %.
+ * estados alterados (hasta +20 %), nivel inferior (+3 %/nivel, hasta +10 %), nivel superior (−4 %/nivel
+ * por encima de +2, hasta −30 %) y la runa. Con PV ≤ 20 % hay un mínimo por rareza. Con ≥8 niveles de diferencia el tope es 12 %.
  */
 export function captureOdds(i: OddsIn): Odds {
   const base = Pets.captureChance(i.rarity, i.hpRatio);
@@ -75,13 +75,18 @@ export function captureOdds(i: OddsIn): Odds {
   }
   if (st > 0) parts.push({ label: names.join(' + '), delta: Math.min(0.2, st) });
   const gap = i.level - i.playerLevel;
-  if (gap > 1) parts.push({ label: `Nivel +${gap}`, delta: -0.06 * (gap - 1) });
+  if (gap > 2) parts.push({ label: `Es de nivel superior (+${gap})`, delta: -Math.min(0.3, 0.04 * (gap - 2)) });
   else if (gap < -1) parts.push({ label: `Nivel ${gap}`, delta: Math.min(0.1, 0.03 * (-gap - 1)) });
   if (i.runeBonus) parts.push({ label: 'Runa', delta: i.runeBonus });
   const hopeless = gap >= HOPELESS_GAP;
   let chance = base + parts.reduce((a, p) => a + p.delta, 0);
-  chance = Math.max(0.02, Math.min(0.95, chance));
-  if (hopeless) chance = Math.min(chance, 0.05);
+  // Con PV muy bajos hay un mínimo razonable (la runa, el sueño y los estados ya suman por encima).
+  if (i.hpRatio <= Pets.LOW_HP_RATIO && !hopeless) {
+    const floor = Pets.LOW_HP_FLOOR[i.rarity];
+    if (chance < floor) { parts.push({ label: 'Muy debilitada (mínimo)', delta: floor - chance }); chance = floor; }
+  }
+  chance = Math.max(0.03, Math.min(0.95, chance));
+  if (hopeless) chance = Math.min(chance, 0.12);
   return { chance, base, parts, hopeless };
 }
 
@@ -130,7 +135,18 @@ export function stageName(stage: 1 | 2 | 3): string {
 
 /** Consejo discreto tras un fallo (según lo cerca que estuvo). */
 export function captureTip(chance: number, shakes: Shakes): string {
-  if (shakes >= 3) return '¡Casi! Prueba otra vez.';
-  if (chance < 0.35) return 'Con menos vida es más fácil.';
-  return 'Inténtalo de nuevo.';
+  const pct = `Probabilidad era ${Math.round(chance * 100)} %.`;
+  if (shakes >= 3) return `¡Casi! ${pct}`;
+  if (chance < 0.35) return `${pct} Con menos vida es más fácil.`;
+  return `${pct} Inténtalo de nuevo.`;
+}
+
+/** Motivo principal de una probabilidad baja (null si no lo es). Usa el desglose real. */
+export function lowChanceReason(o: Odds, hpRatio: number): string | null {
+  if (o.chance >= 0.45) return null;
+  if (o.hopeless) return 'Es de nivel muy superior: casi imposible.';
+  const lvl = o.parts.find((p) => p.delta < 0);
+  if (lvl && hpRatio <= 0.5) return `${lvl.label}: ${Math.round(lvl.delta * 100)} %`;
+  if (hpRatio > 0.5) return 'Tiene muchos PV: debilítala.';
+  return lvl ? `${lvl.label}: ${Math.round(lvl.delta * 100)} %` : 'Es una especie difícil de vincular.';
 }

@@ -1,0 +1,18 @@
+/* ===== v0.26: HUD superior compacto (sin tarjetas de mascotas; el minimapa nunca se corta) ===== */
+.hud .hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; }
+.hud .hud-panel { flex: 0 1 auto; min-width: 0; width: min(54vw, 214px); box-sizing: border-box; grid-template-columns: auto minmax(0, 1fr); gap: 2px 7px; padding: 4px 8px 4px 4px; border-radius: 16px; overflow: hidden; }
+.hud .hud-face, .hud .hud-face .hud-portrait { width: 38px; height: 38px; }
+.hud .hud-face { grid-row: span 4; }
+.hud .hud-lvl { min-width: 16px; height: 16px; font-size: 9.5px; right: -4px; bottom: -3px; border-radius: 8px; }
+.hud .hud-name { display: flex; align-items: baseline; gap: 5px; min-width: 0; font-size: 11px; line-height: 1.1; }
+.hud .hud-name b { font-size: 12px; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud .hud-gold { flex: none; font-size: 10.5px; }
+.hud .hud-pets { flex: none; pointer-events: auto; font-size: 10px; padding: 0 5px; border-radius: 8px; background: rgba(255,255,255,0.1); color: #e8f0ff; white-space: nowrap; }
+.hud .hud-panel .bar { height: 9px; border-radius: 5px; }
+.hud .hud-panel .bar > em { font-size: 8.5px; line-height: 9px; letter-spacing: 0; }
+.hud .hud-panel .bar.thin { height: 5px; }
+.hud .hud-panel .hud-ally { font-size: 10px; }
+.hud .mini-frame { flex: none; margin-left: auto; }
+.hud .mini-frame .minimap { width: calc(96px * var(--ui-scale, 1)); height: calc(96px * var(--ui-scale, 1)); }
+.hud .hud-panel { max-width: calc(100vw - 38px - (96px * var(--ui-scale, 1) + 8px) - var(--sa-l, 0px) - var(--sa-r, 0px)); }
+.hud .zoom-ctl { top: calc(12px + 108px * var(--ui-scale, 1) + env(safe-area-inset-top)); }
