@@ -407,7 +407,7 @@ export class Hud {
     }
     // Mascota: nombre, nivel y vida (tócala para darle órdenes)
     const team = game.petTeam;
-    const psig = team.map((pi) => `${pi.uid}|${pi.species}|${pi.nickname ?? ''}|${pi.hp}|${Pets.petStats(pi).hp}|${pi.down}|${pi.level}|${game.petOrders[pi.uid] ?? ''}`).join(';');
+    const psig = team.map((pi) => `${pi.uid}|${pi.species}|${pi.nickname ?? ''}|${pi.hp}|${Pets.petStats(pi).hp}|${pi.down}|${pi.level}|${game.petOrders[pi.uid] ?? ''}|${game.evoReady(pi) ? 1 : 0}`).join(';');
     if (psig !== this.petSig) {
       this.petSig = psig;
       this.allySig = '';
@@ -416,7 +416,7 @@ export class Hud {
         const pmax = Pets.petStats(pi).hp;
         const ko = Pets.isKO(pi);
         return h('div', { class: `pet-line${ko ? ' ko' : ''}` }, [
-          h('span', { class: 'ally-name pet-name', text: `🐾 ${petName(pi)} Nv${pi.level}${ko ? ' 💤' : ''}${game.petOrders[pi.uid] ? ' ⚑' : ''}` }),
+          h('span', { class: 'ally-name pet-name', text: `🐾 ${petName(pi)} Nv${pi.level}${ko ? ' 💤' : ''}${game.petOrders[pi.uid] ? ' ⚑' : ''}${game.evoReady(pi) ? ' 🧬' : ''}` }),
           h('div', { class: 'bar hp thin petbar' }, [h('i', { attrs: { style: `width:${ko ? 0 : (100 * pi.hp) / Math.max(1, pmax)}%` } })]),
         ]);
       }));

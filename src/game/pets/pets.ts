@@ -6,7 +6,7 @@
  *  - Eficacia de tipos, probabilidad de vínculo (captura) y entrenamiento en el
  *    establo con el paso del tiempo real.
  */
-import { FAMILY_TYPE, PET_MOVES, PET_NATURES, PET_SPECIES, PET_TYPE_MAP } from '@/data/registry';
+import { BIOMES, FAMILY_TYPE, PET_MOVES, PET_NATURES, PET_SPECIES, PET_TYPE_MAP } from '@/data/registry';
 import { PET_FARM_MAX, PET_TEAM_MAX } from '@/data/config/pet_team';
 import type { EnemyFamily, PetEvolution, PetMoveDef, PetNatureDef, PetSpeciesDef, PetStats, PetType } from '@/data/schema';
 
@@ -57,6 +57,8 @@ export interface PetsState {
   /** Especies vistas y vinculadas (bestiario). */
   seen: string[];
   caught: string[];
+  /** Especies a las que se ha llegado evolucionando (colección, v0.25). Opcional: partidas antiguas no lo tienen. */
+  evolved?: string[];
 }
 
 export function emptyPets(): PetsState {
@@ -237,18 +239,41 @@ export function resolveMove(p: PetInstance, move: string, forget: string | null)
   if (i >= 0) p.moves[i] = move;
 }
 
-/** ¿Cumple la rama sus condiciones? (el objeto sólo cuenta si se indica `hasItem`). */
-export function evolutionMet(p: PetInstance, e: PetEvolution, hasItem?: (id: string) => boolean): boolean {
+/** Entorno que las condiciones de evolución miran (v0.25): hora, bioma, lugar y el resto del equipo. */
+export interface EvoEnv {
+  /** 0 = pleno día, 1 = noche cerrada. */
+  night?: number;
+  biome?: string | undefined;
+  place?: string | undefined;
+  /** Resto del equipo (sin la mascota que evoluciona). */
+  allies?: ReadonlyArray<Pick<PetInstance, 'species'>>;
+}
+
+/** ¿Se cumple el aliado pedido (`especie` o `tipo:<tipo>`)? */
+export function allyMet(ally: string, env?: EvoEnv): boolean {
+  if (!env?.allies) return false;
+  if (ally.startsWith('tipo:')) return env.allies.some((a) => PET_SPECIES.get(a.species)?.type === ally.slice(5));
+  return env.allies.some((a) => a.species === ally);
+}
+
+export const isNightNow = (env?: EvoEnv): boolean => (env?.night ?? 0) > 0.5;
+
+/** ¿Cumple la rama sus condiciones? (el objeto sólo cuenta si se indica `hasItem`; hora/lugar/aliado, si se indica `env`). */
+export function evolutionMet(p: PetInstance, e: PetEvolution, hasItem?: (id: string) => boolean, env?: EvoEnv): boolean {
   if (p.level < e.level) return false;
   if (e.minBond !== undefined && p.bond < e.minBond) return false;
   if (e.natures && !e.natures.includes(p.nature)) return false;
   if (e.item && !(hasItem?.(e.item))) return false;
+  if (e.time && (!env || env.night === undefined || (e.time === 'noche') !== isNightNow(env))) return false;
+  if (e.biome && !(env?.biome && e.biome.includes(env.biome))) return false;
+  if (e.place && !(env?.place && e.place.includes(env.place as never))) return false;
+  if (e.ally && !allyMet(e.ally, env)) return false;
   return true;
 }
 
 /** Ramas disponibles ahora. Sin `hasItem` sólo se consideran las que no piden objeto. */
-export function evolutionOptions(p: PetInstance, hasItem?: (id: string) => boolean): PetEvolution[] {
-  return (getSpecies(p.species).evolutions ?? []).filter((e) => (hasItem || !e.item) && evolutionMet(p, e, hasItem));
+export function evolutionOptions(p: PetInstance, hasItem?: (id: string) => boolean, env?: EvoEnv): PetEvolution[] {
+  return (getSpecies(p.species).evolutions ?? []).filter((e) => (hasItem || !e.item) && evolutionMet(p, e, hasItem, env));
 }
 
 /** Texto de las condiciones de una rama. */
@@ -257,31 +282,66 @@ export function evolutionCondition(e: PetEvolution, itemName?: (id: string) => s
   if (e.minBond) parts.push(`vínculo ${e.minBond}+`);
   if (e.natures) parts.push(`naturaleza ${e.natures.map((n) => getNature(n)?.name ?? n).join('/')}`);
   if (e.item) parts.push(itemName ? itemName(e.item) : e.item);
+  if (e.time) parts.push(e.time === 'noche' ? 'de noche' : 'de día');
+  if (e.biome) parts.push(`bioma ${e.biome.map((b) => BIOMES.get(b)?.name ?? b).join('/')}`);
+  if (e.place) parts.push(`lugar ${e.place.join('/')}`);
+  if (e.ally) parts.push(`aliado ${e.ally.startsWith('tipo:') ? `de ${e.ally.slice(5)}` : (PET_SPECIES.get(e.ally)?.name ?? e.ally)}`);
   return parts.join(', ');
 }
 
+/** Resultado detallado de evolucionar (para la ceremonia y los avisos). */
+export interface EvolveResult {
+  from: PetSpeciesDef;
+  to: PetSpeciesDef;
+  before: PetStats;
+  after: PetStats;
+  /** Movimientos aprendidos al instante y movimientos que esperan elección (no cabían). */
+  learned: string[];
+  pending: string[];
+  healed: number;
+  bondGain: number;
+  special: boolean;
+}
+
+/** Curación parcial y vínculo al evolucionar. */
+export const EVO_HEAL_FRAC = 0.3;
+export const EVO_BOND_GAIN = 5;
+
 /**
- * Evoluciona. `to` elige la rama (por defecto la primera disponible sin objeto).
- * Mantiene la proporción de vida. Devuelve la nueva especie o null.
+ * Evoluciona con detalle. `to` elige la rama (por defecto la primera disponible sin objeto).
+ * Mantiene la proporción de vida y la sube un 30 % de la vida máxima (si no está herida); +5 de vínculo.
  */
-export function evolve(p: PetInstance, to?: string, hasItem?: (id: string) => boolean): PetSpeciesDef | null {
+export function evolveDetailed(p: PetInstance, to?: string, hasItem?: (id: string) => boolean, env?: EvoEnv): EvolveResult | null {
   const sp = getSpecies(p.species);
-  const opts = evolutionOptions(p, hasItem ?? (to ? () => true : undefined));
-  const pick = to ? opts.find((e) => e.species === to) : opts[0] ?? (sp.evolutions ?? []).find((e) => !e.item && p.level >= e.level);
+  const opts = evolutionOptions(p, hasItem ?? (to ? () => true : undefined), env);
+  const pick = to ? opts.find((e) => e.species === to) : opts[0] ?? (sp.evolutions ?? []).find((e) => !e.item && p.level >= e.level && !e.time && !e.biome && !e.place && !e.ally);
   if (!pick) {
     p.pendingEvolution = false;
     return null;
   }
-  const ratio = p.down ? 0 : p.hp / Math.max(1, petStats(p).hp);
+  const before = petStats(p);
+  const ratio = p.down ? 0 : p.hp / Math.max(1, before.hp);
   p.species = pick.species;
   p.pendingEvolution = false;
   delete p.declinedEvolutionAt;
-  p.hp = Math.max(p.down ? 0 : 1, Math.round(petStats(p).hp * ratio));
-  // Al evolucionar aprende lo que le tocaba hasta su nivel y no sabía (si hay hueco).
+  const oldBond = p.bond;
+  p.bond = Math.min(100, p.bond + EVO_BOND_GAIN);
+  const after = petStats(p);
+  const hp0 = p.down ? 0 : Math.max(1, Math.round(after.hp * ratio));
+  p.hp = p.down ? 0 : Math.min(after.hp, hp0 + Math.round(after.hp * EVO_HEAL_FRAC));
+  const learned: string[] = [];
+  const pending: string[] = [];
+  // Al evolucionar aprende lo que le tocaba hasta su nivel y no sabía; si no hay hueco queda pendiente.
   for (const l of getSpecies(p.species).learnset.filter((x) => x.level <= p.level)) {
-    if (p.moves.length < MAX_MOVES && !p.moves.includes(l.move)) p.moves.push(l.move);
+    if (p.moves.includes(l.move) || p.pendingMoves.includes(l.move)) continue;
+    if (p.moves.length < MAX_MOVES) { p.moves.push(l.move); learned.push(l.move); } else { p.pendingMoves.push(l.move); pending.push(l.move); }
   }
-  return getSpecies(p.species);
+  return { from: sp, to: getSpecies(p.species), before, after, learned, pending, healed: p.down ? 0 : p.hp - hp0, bondGain: p.bond - oldBond, special: !!pick.special };
+}
+
+/** Evoluciona. Devuelve la nueva especie o null. */
+export function evolve(p: PetInstance, to?: string, hasItem?: (id: string) => boolean, env?: EvoEnv): PetSpeciesDef | null {
+  return evolveDetailed(p, to, hasItem, env)?.to ?? null;
 }
 
 /** Detiene la evolución: se volverá a ofrecer al subir otro nivel. */

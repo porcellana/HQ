@@ -55,7 +55,7 @@ const SECTIONS: Array<[string, string[]]> = [
     'Hay 42 especies de 8 tipos (❄ hielo y ⚡ rayo incluidos); cada bioma tiene las suyas. Sus movimientos salen en el menú ✨ Movimientos cuando le toca el turno.',
     'Hay más criaturas por el mundo: cada bioma y hora tiene las suyas (de noche salen más las de sombra y hielo), con un aviso discreto 🐾 al acercarte. Algunas son variantes raras ✨ (otros colores, +8 % de estadísticas). También hay huevos 🥚 (úsalos para criar una cría) y crías en eventos del camino.',
     '🍬 Caramelo de experiencia: sube un nivel a una mascota (tiendas, cofres, eventos). En Mascotas → 🧬 Evoluciones ves el árbol de cada especie, qué necesita cada rama y qué tan cerca están tus mascotas de evolucionar.',
-    'Evolucionan por nivel, vínculo, naturaleza o piedra (se compran en el establo). Si hay varias ramas, tú eliges. Acaricia a tu mascota (cada 30 min) para subir el vínculo: a 50 se recarga antes y a 80 resiste un golpe mortal.',
+    'Evolucionan por nivel, vínculo, naturaleza, piedra, hora del día, bioma, lugar o aliado en el equipo. Al pulsar 🧬 Evolucionar (Mascotas) ves una ficha que compara las ramas (estadísticas antes → después, movimientos, requisitos y «Te falta: …»); elige una o di «Todavía no». La evolución se ve en una ceremonia 3D (toca para saltarla; Ajustes → Animación de evolución). Las formas especiales ✦ (Ignivor, Leviatán, Silvarrey) piden nivel 30, vínculo 100, una Reliquia ancestral (establo) y un lugar o momento concreto. Acaricia a tu mascota (cada 30 min) para subir el vínculo: a 50 se recarga antes y a 80 resiste un golpe mortal.',
   ]],
   ['🎒 Botín y equipo', [
     'Lo que sueltan los enemigos brilla en el suelo con el color de su rareza: písalo para recogerlo.',

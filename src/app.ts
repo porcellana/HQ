@@ -35,6 +35,8 @@ import { shopScreen } from '@/ui/shop';
 import { journalScreen } from '@/ui/journal';
 import { zoneMapScreen } from '@/ui/zoneMap';
 import { worldMapScreen } from '@/ui/worldMap';
+import { configureEvolution, openEvolutionSheet } from '@/ui/evoSheet';
+import { playEvolution } from '@/ui/evoScene';
 import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen } from '@/ui/pets';
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
@@ -81,6 +83,12 @@ export class App {
   ) {
     this.glCanvas = glCanvas;
     this.loop = new GameLoop((dt) => this.tick(dt));
+    configureEvolution(() => ({
+      mode: this.settings.quality === 'baja' && this.settings.evoAnim === 'completa' ? 'corta' : this.settings.evoAnim,
+      low: this.settings.quality === 'baja',
+      sfx: (id) => this.sfx.play(id, 0, 1),
+      vibrate: (ms) => buzz(this.settings.vibration, ms),
+    }));
     new Input(canvas, {
       onTap: (x, y) => this.onTap(x, y),
       onHeldDir: (d) => this.setHeldDir(d),
@@ -144,6 +152,24 @@ export class App {
             box.append(cell);
           }
           document.body.append(box);
+        },
+        evoSheet: (species: string, level: number, bond: number, env?: Record<string, unknown>) => {
+          const g = this.game!;
+          const p = Pets.createPet(species, level);
+          p.bond = bond;
+          g.state.pets.team = [p];
+          if (env?.place) (g.zone.def as { generated?: unknown }).generated = { cx: 0, cy: 0, biome: env.biome ?? 'bosque', place: env.place, music: 'x', battle: 'x' };
+          openEvolutionSheet(this.ui, g, p.uid, () => void 0);
+        },
+        evoPlay: (species: string, to: string, special = false, mode: 'completa' | 'corta' | 'sin' = 'completa', shiny = false) => {
+          const p = Pets.createPet(species, 30);
+          if (shiny) p.shiny = true;
+          const e = Pets.getSpecies(species).evolutions?.find((x) => x.species === to);
+          const env: Pets.EvoEnv = { night: e?.time === 'dia' ? 0 : 1, biome: e?.biome?.[0], place: e?.place?.[0], allies: [{ species: 'gotin' }, { species: 'chispon' }, { species: 'brotin' }] };
+          p.bond = 100;
+          p.nature = e?.natures?.[0] ?? p.nature;
+          const r = Pets.evolveDetailed(p, to, () => true, env)!;
+          return playEvolution(this.ui, { ...r, special }, p, { mode, low: false, sfx: () => void 0, vibrate: () => void 0 });
         },
         newGame: (classId = 'guerrero', zone?: string, x?: number, y?: number) => {
           const st = createNewGame({ name: 'Test', classId, portrait: 3, seed: 1234, stats: { FUE: 15, DES: 13, CON: 14, INT: 10, SAB: 12, CAR: 8 }, background: 'aventurero' });
@@ -705,6 +731,7 @@ export class App {
 
   /** Los márgenes del HUD cambian (barra de habilidades, objetivo): se revisan a menudo. */
   private insetTimer = 0;
+  private evoScanT = 0;
 
   private fpsEl: HTMLElement | null = null;
   private fpsT = 0;
@@ -726,6 +753,11 @@ export class App {
     const game = this.game;
     if (!game) return;
     this.checkPetPending();
+    this.evoScanT -= dt;
+    if (this.evoScanT <= 0 && !game.inCombat) {
+      this.evoScanT = 1.5;
+      game.scanEvolutions();
+    }
     this.insetTimer -= dt;
     if (this.insetTimer <= 0 && this.hud) {
       this.insetTimer = 0.5;

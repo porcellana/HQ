@@ -1053,6 +1053,16 @@ export interface PetEvolution {
   natures?: string[];
   /** Objeto (piedra) que se consume al evolucionar; se usa desde la pantalla de mascotas. */
   item?: string;
+  /** Momento del día en que puede evolucionar (v0.25). */
+  time?: 'dia' | 'noche';
+  /** Biomas (id de data/biomes) donde puede evolucionar. */
+  biome?: string[];
+  /** Tipos de lugar (PlaceKind) donde puede evolucionar (p. ej. 'ruinas', 'cueva'). */
+  place?: PlaceKind[];
+  /** Aliado en el equipo: id de especie o `tipo:<PetType>`. */
+  ally?: string;
+  /** Evolución especial/final rara (ritual): ceremonia más épica. */
+  special?: boolean;
 }
 
 /** Poder pasivo: regen (PV/turno), cuidador (cura al jugador/turno), furia (+ataque/magia con <50 % PV),

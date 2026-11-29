@@ -27,6 +27,7 @@ import { abilityModifier, roll, rollD20 } from './rules/dice';
 import { levelForXp } from './rules/progression';
 import { emptyParty, emptyRecord, recalcPlayer, type GameState } from './state';
 import * as Pets from './pets/pets';
+import * as Evo from './pets/evolution';
 import { PET_CARE_PRICE } from '@/data/config/pet_team';
 import { greet, questMoodFor, type Greeting } from './dialog/greeting';
 import { SHINY_CHANCE, pickWildSpecies, wildEnemyDef, wildLevel, wildSpeciesIn } from './pets/wild';
@@ -176,7 +177,9 @@ export type SfxId =
   | 'ui' | 'compra' | 'loot_comun' | 'loot_raro' | 'loot_epico' | 'loot_legendario'
   | 'paso_hierba' | 'paso_piedra' | 'paso_arena' | 'paso_nieve' | 'paso_agua' | 'paso_madera' | 'fanfarria' | 'derrota'
   // Captura de bestias (v0.21.1)
-  | 'cap_lanza' | 'cap_absorbe' | 'cap_tick' | 'cap_rompe' | 'cap_exito' | 'cap_exito_raro';
+  | 'cap_lanza' | 'cap_absorbe' | 'cap_tick' | 'cap_rompe' | 'cap_exito' | 'cap_exito_raro'
+  // Evolución de mascotas (v0.25)
+  | 'evo_inicio' | 'evo_crece' | 'evo_destello' | 'evo_final' | 'evo_epico';
 
 /** Efectos visuales efímeros (el renderizador los dibuja). */
 export type Fx =
@@ -2421,7 +2424,8 @@ export class Game {
     }
     for (const m of gain.learned) this.msg(`${name} aprende ${Pets.getMove(m)?.name ?? m}.`, 'good');
     if (pi.pendingMoves.length) this.events.emit('petEvent', { kind: 'movimiento', text: `${name} quiere aprender un movimiento nuevo.` });
-    if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `¡${name} está evolucionando!` });
+    if (gain.levels > 0 && !pi.pendingEvolution && pi.declinedEvolutionAt !== pi.level && this.evoReady(pi)) pi.pendingEvolution = true;
+    if (pi.pendingEvolution) { this.events.emit('petEvent', { kind: 'evolucion', text: `🧬 ¡${name} puede evolucionar!` }); this.msg(`🧬 ¡${name} puede evolucionar!`, 'good'); }
   }
 
   /** Reparte la XP del combate: completa a las que lucharon, la mitad al resto del equipo. */
@@ -2497,7 +2501,7 @@ export class Game {
     for (const m of gain.learned) this.msg(`${name} aprende ${Pets.getMove(m)?.name ?? m}.`, 'good');
     if (pets.team.includes(pi)) {
       if (pi.pendingMoves.length) this.events.emit('petEvent', { kind: 'movimiento', text: `${name} quiere aprender un movimiento nuevo.` });
-      if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `¡${name} está evolucionando!` });
+      if (pi.pendingEvolution) this.events.emit('petEvent', { kind: 'evolucion', text: `🧬 ¡${name} puede evolucionar!` });
     }
     return null;
   }
@@ -2589,17 +2593,78 @@ export class Game {
     return `${Pets.petName(pi)} se acurruca contigo. Vínculo ${Math.round(pi.bond)}.`;
   }
 
-  /** Evoluciona con un objeto (piedra): comprueba condiciones y lo consume. */
-  evolvePetWithItem(to: string, uid?: string): string | null {
+  /** Entorno de las condiciones de evolución: hora, bioma, lugar y el resto del equipo. */
+  evoEnv(pi?: Pets.PetInstance | null): Pets.EvoEnv {
+    const z = this.zone.def;
+    const gen = z.generated;
+    return {
+      night: z.kind === 'dungeon' ? 0.8 : nightAmount(this.state.turn),
+      biome: gen?.biome,
+      place: z.dungeon ? 'mazmorra' : gen?.place,
+      allies: this.petTeam.filter((x) => x !== pi),
+    };
+  }
+
+  /** Contexto para `Evo.*` (objetos de la mochila + entorno). */
+  evoCtx(pi?: Pets.PetInstance | null): Evo.EvoCtx {
+    const pl = this.state.player;
+    return { hasItem: (id) => countItem(pl, id) > 0, itemName: (id) => getItem(id)?.name ?? id, env: this.evoEnv(pi) };
+  }
+
+  /** ¿Puede evolucionar ya (alguna rama con todo cumplido)? */
+  evoReady(pi: Pets.PetInstance): boolean {
+    return Evo.readyBranches(pi, this.evoCtx(pi)).length > 0;
+  }
+
+  /** Aviso discreto cuando una mascota pasa a poder evolucionar (hora, lugar, objeto...). Se llama a menudo. */
+  private evoSeen = new Set<string>();
+  scanEvolutions(): void {
+    for (const pi of this.petTeam) {
+      const keys = Evo.readyBranches(pi, this.evoCtx(pi)).map((e) => `${pi.uid}:${e.species}`);
+      const fresh = keys.filter((k) => !this.evoSeen.has(k));
+      for (const k of [...this.evoSeen]) if (k.startsWith(`${pi.uid}:`) && !keys.includes(k)) this.evoSeen.delete(k);
+      for (const k of keys) this.evoSeen.add(k);
+      if (fresh.length && !pi.pendingEvolution) this.msg(`🧬 ${Pets.petName(pi)} puede evolucionar (Mascotas > Evoluciones).`, 'good');
+    }
+  }
+
+  /**
+   * Evoluciona (comprueba condiciones y consume el objeto). Devuelve el resultado detallado para la
+   * ceremonia o un texto de error. Registra la colección y avisa de los logros.
+   */
+  requestEvolution(to: string, uid?: string): Pets.EvolveResult | string {
     const pi = this.petByUid(uid);
     if (!pi) return 'No llevas mascota.';
+    const ctx = this.evoCtx(pi);
+    const e = (Pets.getSpecies(pi.species).evolutions ?? []).find((x) => x.species === to);
+    if (!e) return 'Esa evolución no existe.';
+    const missing = Evo.evoMissing(pi, e, ctx);
+    if (missing.length) return `Te falta: ${missing.join(', ')}.`;
     const pl = this.state.player;
-    const opt = Pets.evolutionOptions(pi, (id) => countItem(pl, id) > 0).find((e) => e.species === to && e.item);
-    if (!opt) return 'Aún no cumple las condiciones.';
-    const stack = pl.inventory.find((x) => x.id === opt.item);
-    if (!stack || !removeQty(pl, stack.uid, 1)) return 'Te falta el objeto.';
-    this.evolvePet(to, pi.uid);
-    return null;
+    if (e.item) {
+      const stack = pl.inventory.find((x) => x.id === e.item);
+      if (!stack || !removeQty(pl, stack.uid, 1)) return 'Te falta el objeto.';
+    }
+    const before = Pets.getSpecies(pi.species).name;
+    const res = Pets.evolveDetailed(pi, to, () => true, ctx.env);
+    if (!res) return 'Aún no cumple las condiciones.';
+    const pets = this.state.pets;
+    Pets.markSeen(pets, res.to.id);
+    if (!pets.caught.includes(res.to.id)) pets.caught.push(res.to.id);
+    const evolved = (pets.evolved ??= []);
+    const first = evolved.length === 0;
+    if (!evolved.includes(res.to.id)) evolved.push(res.to.id);
+    this.msg(`¡${before} ha evolucionado en ${res.to.name}!`, 'good');
+    if (first) this.msg('🏆 Primera evolución registrada en tu colección.', 'good');
+    else if (res.special) this.msg(`🏆 Forma especial lograda: ${res.to.name}.`, 'good');
+    this.sfx('nivel');
+    return res;
+  }
+
+  /** Evoluciona con un objeto (piedra): comprueba condiciones y lo consume. */
+  evolvePetWithItem(to: string, uid?: string): string | null {
+    const r = this.requestEvolution(to, uid);
+    return typeof r === 'string' ? r : null;
   }
 
   /** Compra una piedra de evolución en el establo. */
@@ -2614,15 +2679,18 @@ export class Game {
     return null;
   }
 
+  /** Evoluciona sin comprobar condiciones externas (herramientas y pruebas). */
   evolvePet(to?: string, uid?: string): Pets.PetInstance | null {
     const pi = this.petByUid(uid);
     if (!pi) return null;
     const before = Pets.getSpecies(pi.species).name;
-    const sp = Pets.evolve(pi, to);
-    if (sp) {
-      Pets.markSeen(this.state.pets, sp.id);
-      if (!this.state.pets.caught.includes(sp.id)) this.state.pets.caught.push(sp.id);
-      this.msg(`¡${before} ha evolucionado en ${sp.name}!`, 'good');
+    const res = Pets.evolveDetailed(pi, to, undefined, this.evoEnv(pi));
+    if (res) {
+      Pets.markSeen(this.state.pets, res.to.id);
+      if (!this.state.pets.caught.includes(res.to.id)) this.state.pets.caught.push(res.to.id);
+      const ev = (this.state.pets.evolved ??= []);
+      if (!ev.includes(res.to.id)) ev.push(res.to.id);
+      this.msg(`¡${before} ha evolucionado en ${res.to.name}!`, 'good');
       this.sfx('nivel');
     }
     return pi;

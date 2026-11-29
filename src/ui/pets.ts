@@ -14,6 +14,8 @@ import type { Game } from '@/game/game';
 import * as Pets from '@/game/pets/pets';
 import { petPortrait as petSpriteCanvas } from '@/gfx/world3d/studio';
 import { showDialog } from './dialogs';
+import { openEvolutionSheet } from './evoSheet';
+import { evolutionProgress } from '@/game/pets/evolution';
 import { h } from './dom';
 import './v015.css';
 
@@ -77,7 +79,7 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
     ]);
     const body: HTMLElement[] = [];
     if (tab === 'bestiario') body.push(bestiary(game));
-    else if (tab === 'evoluciones') body.push(evolutionsView(game, () => { onChanged(); render(); }));
+    else if (tab === 'evoluciones') body.push(evolutionsView(root, game, () => { onChanged(); render(); }));
     else if (!pi) {
       body.push(h('div', { class: 'panel' }, [
         h('p', { text: 'Tu equipo está vacío.' }),
@@ -128,7 +130,7 @@ export function petScreen(game: Game, onClose: () => void, onChanged: () => void
               s.evolutions?.[0] && i < line.length - 1 ? h('small', { class: 'muted', text: `Nv ${s.evolutions[0].level} →` }) : null,
             ]);
           })),
-          ...branchRows(pi, sp, game, onChanged, render),
+          ...branchRows(root, pi, game, changed, render),
         ]),
         farmPanel(game, changed, (n) => { note = n; }),
       );
@@ -257,18 +259,23 @@ function farmPanel(game: Game, changed: () => void, say: (n: string) => void): H
   ]);
 }
 
-/** Ramas evolutivas de la especie actual con sus condiciones (y botón si hace falta una piedra). */
-function branchRows(pi: Pets.PetInstance, sp: PetSpeciesDef, game: Game, onChanged: () => void, render: () => void): HTMLElement[] {
-  const has = (id: string) => game.state.player.inventory.some((x) => x.id === id);
-  return (sp.evolutions ?? []).map((e) => {
-    const to = Pets.getSpecies(e.species);
-    const ok = Pets.evolutionMet(pi, e, has);
-    return h('div', { class: 'pet-branch' }, [
-      petSpriteCanvas(to.look, to.stage, 'evo-canvas', !game.state.pets.seen.includes(to.id)),
-      h('small', { class: 'muted', text: `→ ${game.state.pets.seen.includes(to.id) ? to.name : '???'}: ${Pets.evolutionCondition(e, itemName)}` }),
-      e.item && ok ? h('button', { class: 'primary', text: `Usar ${itemName(e.item)}`, onClick: () => { game.evolvePetWithItem(to.id, pi.uid); onChanged(); render(); } }) : null,
-    ]);
-  });
+/** Progreso hacia cada rama evolutiva («Evolución: Nv 18/20 · Vínculo 3/4 · Piedra ✓») y botón para abrir la ficha. */
+function branchRows(root: HTMLElement, pi: Pets.PetInstance, game: Game, onChanged: () => void, render: () => void): HTMLElement[] {
+  const prog = evolutionProgress(pi, game.evoCtx(pi));
+  if (!prog.length) return [h('p', { class: 'muted', text: 'Esta especie ya no evoluciona más.' })];
+  const rows = prog.map((p) => h('div', { class: `evo-prog${p.ready ? ' ready' : ''}` }, [
+    h('div', { class: 'pet-branch' }, [
+      petSpriteCanvas(p.to.look, p.to.stage, 'evo-canvas', !game.state.pets.seen.includes(p.to.id)),
+      h('small', { class: p.ready ? '' : 'muted', text: `${p.branch.special ? '✦ ' : ''}→ ${game.state.pets.seen.includes(p.to.id) ? p.to.name : '???'}: ${p.text}${p.ready ? ' · ¡lista!' : ''}` }),
+    ]),
+    h('div', { class: 'bar xp thin' }, [h('i', { attrs: { style: `width:${Math.round(p.frac * 100)}%` } })]),
+  ]));
+  const ready = prog.some((p) => p.ready);
+  return [
+    h('small', { class: 'muted', text: 'Evolución' }),
+    ...rows,
+    h('button', { class: ready ? 'primary' : '', text: ready ? '🧬 ¡Evolucionar!' : '🧬 Ver ramas y requisitos', onClick: () => openEvolutionSheet(root, game, pi.uid, () => { onChanged(); render(); }) }),
+  ];
 }
 
 /** Poder pasivo, bonos de vínculo y caricias. */
@@ -357,74 +364,15 @@ export function moveChoice(root: HTMLElement, game: Game, done: () => void): voi
   ]);
 }
 
-/** Pantalla de evolución animada: destellos alternando los dos sprites. */
-export function evolutionScreen(root: HTMLElement, game: Game, done: () => void, chosen?: string, uid?: string): void {
+/** Ficha de evolución de la primera mascota con una evolución pendiente (tras subir de nivel). */
+export function evolutionScreen(root: HTMLElement, game: Game, done: () => void, _chosen?: string, uid?: string): void {
   const pi = (uid ? Pets.findPet(game.state.pets, uid) : game.petTeam.find((p) => p.pendingEvolution)) ?? null;
   if (!pi?.pendingEvolution) return done();
-  const from = Pets.getSpecies(pi.species);
-  const opts = Pets.evolutionOptions(pi);
-  if (!opts.length) {
+  if (!game.evoReady(pi)) {
     pi.pendingEvolution = false;
     return done();
   }
-  if (opts.length > 1) {
-    // Rama elegible: el jugador decide en qué se convierte.
-    const back = h('div', { class: 'modal-back evo-back' }, [h('div', { class: 'modal evo-modal' }, [
-      h('h3', { text: `¡${Pets.petName(pi)} puede evolucionar!` }),
-      h('p', { class: 'muted', text: 'Elige su camino:' }),
-      ...opts.map((o) => {
-        const t = Pets.getSpecies(o.species);
-        return h('button', { class: 'class-card', onClick: () => { back.remove(); evolutionScreen(root, game, done, o.species, pi.uid); } }, [
-          petSpriteCanvas(t.look, t.stage, 'class-sprite'), h('strong', { text: t.name }), typeBadge(t), h('small', { text: Pets.evolutionCondition(o, itemName) }),
-        ]);
-      }),
-      h('button', { class: 'danger', text: 'Ahora no', onClick: () => { back.remove(); game.declinePetEvolution(pi.uid); done(); } }),
-    ])]);
-    root.append(back);
-    return;
-  }
-  const to = Pets.getSpecies(chosen ?? opts[0]!.species);
-  const name = Pets.petName(pi);
-  const a = petSpriteCanvas(Pets.lookOf(from, pi.shiny), from.stage, 'pet-canvas');
-  const b = petSpriteCanvas(Pets.lookOf(to, pi.shiny), to.stage, 'pet-canvas', true);
-  const stage = h('div', { class: 'evo-anim evo3d' }, [a, b]);
-  const text = h('p', { class: 'evo-text', text: `¿Qué le pasa a ${name}?` });
-  const stop = h('button', { class: 'danger', text: '✋ ¡Detener la evolución!' });
-  const back = h('div', { class: 'modal-back evo-back' }, [h('div', { class: 'modal evo-modal' }, [h('h3', { text: '¡Evolución!' }), stage, text, stop])]);
-  root.append(back);
-  let t = 0;
-  let stopped = false;
-  b.style.opacity = '0';
-  const timer = window.setInterval(() => {
-    t++;
-    // Parpadeo cada vez más rápido
-    const on = Math.floor(t / Math.max(1, 6 - Math.floor(t / 6))) % 2 === 0;
-    a.style.opacity = on ? '1' : '0';
-    b.style.opacity = on ? '0' : '1';
-    if (t === 10) text.textContent = `${name} brilla con fuerza...`;
-    if (t >= 36) {
-      window.clearInterval(timer);
-      if (stopped) return;
-      game.evolvePet(to.id, pi.uid);
-      const nb = petSpriteCanvas(Pets.lookOf(to, pi.shiny), to.stage, 'pet-canvas');
-      stage.replaceChildren(nb);
-      stage.classList.add('done');
-      text.textContent = `¡${from.name} ha evolucionado en ${to.name}!`;
-      stop.className = 'primary';
-      stop.textContent = '¡Genial!';
-      stop.onclick = () => {
-        back.remove();
-        done();
-      };
-    }
-  }, 90);
-  stop.onclick = () => {
-    stopped = true;
-    window.clearInterval(timer);
-    game.declinePetEvolution(pi.uid);
-    back.remove();
-    showDialog(root, 'Evolución detenida', `${name} se queda como está. Volverá a intentarlo cuando suba de nivel.`, [{ label: 'Vale', action: () => void done() }]);
-  };
+  openEvolutionSheet(root, game, pi.uid, done);
 }
 
 // ------------------------------------------------------------------- establo
@@ -478,7 +426,7 @@ export function stableScreen(game: Game, report: Pets.TrainingReport[], onClose:
       ]));
       parts.push(h('div', { class: 'panel' }, [
         h('h3', { text: 'Piedras y cuidados' }),
-        ...['piedra_trueno', 'piedra_escarcha', 'piedra_solar', 'vendaje_criatura', 'hierba_sanadora', 'ceniza_vital', 'pluma_fenix'].map((id) => {
+        ...['piedra_trueno', 'piedra_escarcha', 'piedra_solar', 'reliquia_ancestral', 'vendaje_criatura', 'hierba_sanadora', 'ceniza_vital', 'pluma_fenix'].map((id) => {
           const d = getItem(id);
           return d ? h('div', { class: 'pet-branch' }, [
             h('small', { text: `${d.name} (tienes ${game.state.player.inventory.filter((x) => x.id === id).reduce((a, x) => a + x.qty, 0)})` }),
@@ -519,35 +467,34 @@ function candyButton(game: Game, p: Pets.PetInstance, done: (note: string) => vo
   });
 }
 
-/** ¿Cuánto falta para la próxima evolución de una mascota? (null = no evoluciona o ya cumple). */
-function evoProgress(p: Pets.PetInstance): { levels: number; to: PetSpeciesDef } | null {
-  const sp = Pets.getSpecies(p.species);
-  const next = (sp.evolutions ?? []).filter((e) => !e.item).sort((a, b) => a.level - b.level)[0];
-  if (!next) return null;
-  return { levels: Math.max(0, next.level - p.level), to: Pets.getSpecies(next.species) };
-}
-
-/** Pestaña «Evoluciones»: tus mascotas cerca de evolucionar y el árbol de cada especie conocida. */
-function evolutionsView(game: Game, rerender: () => void): HTMLElement {
+/** Pestaña «Evoluciones»: tus mascotas con su progreso y el árbol de cada especie conocida. */
+function evolutionsView(root: HTMLElement, game: Game, rerender: () => void): HTMLElement {
   const pets = game.state.pets;
   const owned = [...pets.team, ...pets.stable];
   const known = (id: string) => pets.seen.includes(id) || pets.caught.includes(id) || owned.some((p) => p.species === id);
   const wrap = h('div', { class: 'evo-view' });
-  const mine = owned.map((p) => ({ p, prog: evoProgress(p) })).filter((x) => x.prog);
+  const mine = owned.map((p) => ({ p, prog: evolutionProgress(p, game.evoCtx(p)) })).filter((x) => x.prog.length);
+  const total = [...PET_SPECIES.values()].filter((s) => Pets.evolvesFrom(s.id).length > 0).length;
   wrap.append(h('div', { class: 'panel' }, [
     h('h3', { text: 'Tus mascotas' }),
+    h('small', { class: 'muted', text: `Formas evolucionadas conseguidas: ${(pets.evolved ?? []).length}/${total}` }),
     ...(mine.length ? mine.map(({ p, prog }) => {
       const sp = Pets.getSpecies(p.species);
-      const txt = prog!.levels === 0 ? '¡Lista para evolucionar!' : prog!.levels === 1 ? 'A 1 nivel de evolucionar' : `Faltan ${prog!.levels} niveles`;
-      return h('div', { class: `evo-mine${prog!.levels <= 1 ? ' near' : ''}` }, [
+      const best = [...prog].sort((a, b) => b.frac - a.frac)[0]!;
+      const ready = prog.some((x) => x.ready);
+      return h('div', { class: `evo-mine${ready || best.frac >= 0.85 ? ' near' : ''}` }, [
         petSpriteCanvas(Pets.lookOf(sp, p.shiny), sp.stage, 'evo-canvas'),
         h('div', { class: 'pet-card-info' }, [
-          h('b', { text: `${p.shiny ? '✨ ' : ''}${Pets.petName(p)} → ${known(prog!.to.id) ? prog!.to.name : '???'}` }),
-          h('small', { class: 'muted', text: `Nv ${p.level} · ${txt}` }),
+          h('b', { text: `${p.shiny ? '✨ ' : ''}${Pets.petName(p)} → ${prog.map((x) => (known(x.to.id) ? x.to.name : '???')).join(' / ')}` }),
+          h('small', { class: 'muted', text: `Nv ${p.level} · ${ready ? '¡Lista para evolucionar!' : best.text}` }),
+          h('div', { class: 'bar xp thin' }, [h('i', { attrs: { style: `width:${Math.round(best.frac * 100)}%` } })]),
         ]),
-        candyButton(game, p, () => rerender()),
+        h('div', { class: 'evo-mine-btns' }, [
+          h('button', { class: ready ? 'primary' : '', text: ready ? '🧬 Evolucionar' : 'Ver', onClick: () => openEvolutionSheet(root, game, p.uid, rerender) }),
+          candyButton(game, p, () => rerender()),
+        ]),
       ]);
-    }) : [h('p', { class: 'muted', text: 'Ninguna de tus mascotas tiene una evolución pendiente.' })]),
+    }) : [h('p', { class: 'muted', text: 'Ninguna de tus mascotas puede evolucionar más.' })]),
   ]));
   const roots = [...PET_SPECIES.values()].filter((s) => s.stage === 1 && Pets.evolvesFrom(s.id).length === 0 && (s.evolutions?.length ?? 0) > 0);
   const node = (sp: PetSpeciesDef, via: PetEvolutionLike | null, seen: Set<string>): HTMLElement => {
@@ -567,7 +514,7 @@ function evolutionsView(game: Game, rerender: () => void): HTMLElement {
   };
   wrap.append(h('div', { class: 'panel' }, [
     h('h3', { text: 'Árbol de cada especie' }),
-    h('p', { class: 'muted', text: 'Las especies que aún no has visto aparecen como siluetas. Las condiciones se leen «Nv, vínculo, naturaleza, objeto».' }),
+    h('p', { class: 'muted', text: 'Las especies que aún no has visto aparecen como siluetas. Las condiciones se leen «Nv, vínculo, naturaleza, objeto, hora, bioma, lugar, aliado». ✦ = forma especial.' }),
     ...roots.map((r) => node(r, null, new Set())),
   ]));
   return wrap;

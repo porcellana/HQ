@@ -108,6 +108,11 @@ export function settingsScreen(
         { value: 'corta', label: 'Corta' },
         { value: 'sin', label: 'Sin' },
       ]),
+      row('Animación de evolución', 'evoAnim', [
+        { value: 'completa', label: 'Completa' },
+        { value: 'corta', label: 'Corta' },
+        { value: 'sin', label: 'Sin' },
+      ]),
       row('Control de mascotas', 'petControl', [
         { value: 'manual', label: 'Manual' },
         { value: 'auto', label: 'Automático' },

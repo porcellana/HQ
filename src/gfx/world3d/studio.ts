@@ -135,7 +135,7 @@ export function heroPortrait(colors: HumanoidColors = DEFAULT_HERO_COLORS, class
 }
 
 /** Mayor alcance del modelo (altura, mitad de ancho o de largo) para encuadrarlo entero. */
-function extent(rig: Rig): number {
+export function extent(rig: Rig): number {
   let h = 0.2, w = 0.2, l = 0.2;
   for (const p of rig.parts) {
     for (let i = 0; i < p.mesh.length; i += 10) {

@@ -126,6 +126,12 @@ const RECIPES: Record<SfxId, Recipe> = {
   cap_rompe: (c, o, t) => { noise(c, o, t, 0.3, 4200, 0.35); [2600, 1900, 1400, 900].forEach((f, i) => tone(c, o, t + i * 0.04, f, 0.1, 'square', 0.07)); tone(c, o, t, 180, 0.3, 'sawtooth', 0.12, 70); },
   cap_exito: (c, o, t) => { [523, 659, 784, 1047].forEach((f, i) => tone(c, o, t + i * 0.1, f, i === 3 ? 0.7 : 0.2, 'triangle', 0.13)); [1568, 2093].forEach((f, i) => tone(c, o, t + 0.45 + i * 0.07, f, 0.35, 'sine', 0.06)); },
   cap_exito_raro: (c, o, t) => { [392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(c, o, t + i * 0.085, f, i === 6 ? 1.1 : 0.25, 'triangle', 0.12)); [[523, 659, 784]].forEach((ch) => ch.forEach((f) => tone(c, o, t + 0.6, f, 1.1, 'sine', 0.07))); sweep(c, o, t + 0.2, 0.9, 2500, 8000, 0.07, 'highpass'); [2093, 2637, 3136].forEach((f, i) => tone(c, o, t + 0.75 + i * 0.08, f, 0.5, 'sine', 0.05)); },
+  // Evolución (v0.25): inicio suave, crescendo, destello y fanfarria (la épica añade grave y brillo).
+  evo_inicio: (c, o, t) => { [392, 523, 659].forEach((f, i) => tone(c, o, t + i * 0.14, f, 0.5, 'sine', 0.09)); sweep(c, o, t, 0.8, 400, 2400, 0.08, 'bandpass', 2); },
+  evo_crece: (c, o, t) => { tone(c, o, t, 196, 2.8, 'sine', 0.13, 784); tone(c, o, t + 0.2, 294, 2.6, 'triangle', 0.06, 1175); sweep(c, o, t, 2.8, 300, 7000, 0.12, 'bandpass', 2.2); [1568, 2093, 2637, 3136].forEach((f, i) => tone(c, o, t + 1.2 + i * 0.35, f, 0.5, 'sine', 0.04)); },
+  evo_destello: (c, o, t) => { noise(c, o, t, 0.6, 7000, 0.3); sweep(c, o, t, 0.7, 6000, 500, 0.2, 'highpass'); [1047, 1568, 2093].forEach((f, i) => tone(c, o, t + i * 0.03, f, 0.9, 'sine', 0.07)); tone(c, o, t, 110, 0.5, 'sine', 0.2, 55); },
+  evo_final: (c, o, t) => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(c, o, t + i * 0.11, f, i === 4 ? 1 : 0.25, 'triangle', 0.12)); [523, 659, 784].forEach((f) => tone(c, o, t + 0.6, f, 1.4, 'sine', 0.06)); [2093, 2637].forEach((f, i) => tone(c, o, t + 0.8 + i * 0.1, f, 0.6, 'sine', 0.04)); },
+  evo_epico: (c, o, t) => { tone(c, o, t, 98, 2, 'sine', 0.2, 65); [392, 523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(c, o, t + i * 0.09, f, i === 7 ? 1.6 : 0.3, 'triangle', 0.12)); [262, 392, 523, 659, 784].forEach((f) => tone(c, o, t + 0.8, f, 2, 'sine', 0.06)); sweep(c, o, t + 0.2, 1.4, 2000, 9000, 0.08, 'highpass'); [2637, 3136, 3951].forEach((f, i) => tone(c, o, t + 1 + i * 0.12, f, 0.8, 'sine', 0.04)); },
   /** Las fanfarrias las compone el motor de audio (compose.ts); aquí sólo el aviso. */
   fanfarria: () => undefined,
   derrota: () => undefined,

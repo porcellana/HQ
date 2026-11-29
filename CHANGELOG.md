@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.25.0 · 2026-11-29 — Evolucionar es un momento especial
+
+- **Ceremonia 3D** (`ui/evoScene.ts`, `gfx/world3d/evo3d.ts`, escena propia saltable con un toque): el mundo se atenúa y la mascota se eleva; capullo de hélices de luz y anillos de runas del color de su elemento, partículas por elemento (ascienden, remolino, deriva, chispas); su silueta se vuelve luz, crece y gira cada vez más rápido, y en el pico del destello cambia la malla a la forma nueva; destello radial, pose de presentación y ficha compacta «antes → después» (PV/Ataque/Defensa/Velocidad/Magia con flechas verdes, cambio de tipo, movimientos y pasiva nuevos, +PV curados, +vínculo). Variaciones por elemento, rama y rareza (épicas y ✦ especiales: más larga, más anillos, jingle más épico). Sonidos `evo_*` (inicio, crescendo, destello, fanfarria, épico). Ajuste **Animación de evolución** (Completa por defecto / Corta / Sin; en calidad Baja la completa pasa a corta).
+- **Decisión con sentido**: al pulsar «Evolucionar» (pestaña 🧬 Evoluciones, ficha de la mascota o aviso al subir de nivel) sale una ficha que compara todas las ramas: retrato 3D, estadísticas antes → después, movimientos nuevos, pasiva, requisitos con ✓/✗, ventajas y desventajas, «Te falta: …» y botón **Evolucionar** (confirmación si es permanente). **Todavía no** la detiene (se vuelve a ofrecer al subir de nivel). Aviso discreto 🧬 en el HUD y mensaje cuando una mascota puede evolucionar ya.
+- **Condiciones nuevas** (`PetEvolution`): `time` (día/noche), `biome`, `place` (ruinas, cueva…), `ally` (especie o `tipo:X` en el equipo). Usadas: Umbracán→Noctámbulo de noche, Aurelión→Serafón de día. No hay clima en el motor, así que no hay condición de tormenta.
+- **Formas especiales** (ritual: nivel 30 + vínculo 100 + 🔮 Reliquia ancestral —se compra en el establo, 600— + condición): **Ignivor** (desde Volcandor, en ruinas), **Leviatán** (desde Tritonal, en la costa de noche), **Silvarrey** (desde Bosquerón, en el bosque con un aliado de agua). Aura propia, color distinto y un movimiento firma cada una (Ignición ancestral, Marea ancestral, Corteza del mundo).
+- **Progreso** en la ficha: «Nv 14/16 · Vínculo 35/70 · Piedra ✓» con barra por rama. Tras evolucionar: +30 % de PV máximos curados, +5 de vínculo, movimientos nuevos (los que no caben quedan para elegir), colección `pets.evolved` y mensaje de logro discreto.
+- Lógica pura `game/pets/evolution.ts` (`evoRequirements`, `previewEvolution`, `evolutionProgress`, `readyBranches`), `Pets.evolveDetailed`, `Game.requestEvolution/evoCtx/evoReady/scanEvolutions`. Test que recorre todas las cadenas y comprueba que ninguna rama es imposible. Guardado: sin cambio de versión (`pets.evolved` es opcional). Tests: `v025`.
+
 ## v0.24.1 · 2026-11-29 — Lanzar al tocar al enemigo
 
 - Al apuntar un hechizo o ataque a distancia desde el mapa, **tocar a un enemigo a tiro lo elige y lanza al instante** (antes con varios objetivos hacía falta un segundo toque o el botón y parecía que «no pasaba nada»). La Runa de vínculo sigue pidiendo confirmar para ver antes la probabilidad.

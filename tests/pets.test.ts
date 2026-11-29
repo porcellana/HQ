@@ -27,7 +27,7 @@ describe('datos de mascotas', () => {
       for (const e of s.evolutions ?? []) {
         const next = PET_SPECIES.get(e.species);
         expect(next, `evoluciona a ${e.species}`).toBeDefined();
-        expect(next!.stage).toBe(s.stage + 1);
+        expect(next!.stage).toBe(e.special ? s.stage : s.stage + 1);
         expect(e.level).toBeGreaterThan(1);
         if (e.item) expect(getItem(e.item), `objeto ${e.item}`).toBeDefined();
         for (const n of e.natures ?? []) expect(PET_NATURES.some((x) => x.id === n), `naturaleza ${n}`).toBe(true);
