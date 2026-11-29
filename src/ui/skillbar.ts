@@ -40,8 +40,8 @@ export class SkillBar {
     const actItem = (a: MapAction, desc: string) => {
       const n = tg.get(`${a.kind}:${a.id}`) ?? 0;
       const noMp = a.kind === 'skill' && p.mp < a.cost;
-      const why = noMp ? `Falta ${game.cls.resource.name.toLowerCase()}.` : n === 0 ? 'sin objetivo a tiro' : '';
-      const badge = why && !noMp ? 'sin objetivo' : a.kind === 'skill' ? `${a.cost}` : a.kind === 'item' ? `×${a.qty ?? 1}` : `${Math.round(a.reach)}`;
+      const why = noMp ? `Falta ${game.cls.resource.name.toLowerCase()}.` : n === 0 ? (a.bind ? 'sin criatura vinculable a tiro' : 'sin objetivo a tiro') : '';
+      const badge = why && !noMp ? (a.bind ? 'sin criatura' : 'sin objetivo') : a.kind === 'skill' ? `${a.cost}` : a.kind === 'item' ? `×${a.qty ?? 1}` : `${Math.round(a.reach)}`;
       return item(`act el-${a.element}${why ? ' blocked' : ''}`, a.icon, a.name, badge, () => this.onAct(a), why ? `${a.name}: ${why}` : `${desc} · alcance ${Math.round(a.reach)}`);
     };
     const attack = acts.find((a) => a.kind === 'attack');
@@ -56,7 +56,7 @@ export class SkillBar {
         const blocked = !heal || p.mp < sk.cost;
         return item(blocked ? 'blocked' : '', sk.icon, sk.name, heal ? `${sk.cost}` : 'batalla', () => this.onSkill(sk), sk.description);
       }),
-      ...acts.filter((a) => a.kind === 'item').map((a) => actItem(a, 'Arrojar')),
+      ...acts.filter((a) => a.kind === 'item').map((a) => actItem(a, a.bind ? 'Vincular a una criatura salvaje con una runa' : 'Arrojar')),
       ...(potions > 0 ? [item('potion', '🧪', 'Poción', `×${potions}`, this.onPotion, 'Beber una poción de curación')] : []),
     );
   }

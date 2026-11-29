@@ -1057,3 +1057,8 @@ Decisiones (sin preguntar):
 - La ficha usa `speciesPortrait` y mueve la mascota con `depositPet`/`withdrawPet`; se sincroniza `result.boundTeamPet` para que el mapa muestre o no a la mascota.
 - Pendiente: usar la Runa de vínculo desde el mapa con esta misma cinemática, variantes de runa por objeto (runas mejores).
 
+## v0.22.1 — Señalar criaturas vinculables
+
+Decisiones (sin preguntar): vinculable = la regla real de `Battle.bind` (`def.pet`); el resto da un motivo por familia/jefe (`whyNot`). `captureInfo` (pura, `game/pets/captureInfo.ts`) usa `Pets.captureChance`. «Nueva/Ya la tienes» sale de `pets.caught` + equipo + granja (sin migración). Mapa: `Renderer3D.drawBond` con sprites instanciados (sin mallas nuevas). Batalla: anillo de probabilidad en la etiqueta y resalte de la runa en el menú Objeto (`bindCell`). Ajuste `showBindable`. La Runa «mejora la probabilidad» no existe aún en las reglas, por eso el consejo no la menciona.
+
+Vincular desde el mapa (decisiones): la runa se lanza como **apertura** de la batalla (reutiliza `runOpener`, aim y cinemática de v0.21); `Game.castFromMap` anota `Enemy.bindAlert` (dormida / sin notarte) antes de iniciar. `captureOdds` (pura, `pets/capture.ts`) = base por PV y rareza + modificadores aditivos; `use.bindBonus` permite runas mejores (hoy todas 0). La runa se consume siempre (éxito o fallo). Un grupo cercano (≤3 casillas) también entra en la batalla si falla o si hay otros enemigos. Sin crítico especial en el fallo. Pendiente: usar la runa desde la Mochila y runas mejores en tiendas.

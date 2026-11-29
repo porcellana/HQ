@@ -13,6 +13,7 @@ export interface RenderOptions {
   showVision?: boolean;
   /** Anillo de alcance al apuntar (v0.21). */
   showRange?: boolean;
+  showBindable?: boolean;
 }
 
 /** Desplazamiento de una embestida según `b` (el motor lo baja de 1,3 a 0). */

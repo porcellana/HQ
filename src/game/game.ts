@@ -18,6 +18,7 @@ import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
+import { captureInfo, type CaptureInfo } from './pets/captureInfo';
 import { ELEMENT_COLOR, MELEE_REACH, defaultPreview, mapActions, reachDist, reachTargets, skillCostOf, type Element, type MapAction, type Opener } from './ranged';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
@@ -859,7 +860,7 @@ export class Game {
 
   /** Enemigos a tiro de una acción: dentro del radio, vistos y con línea de visión. */
   actionTargets(act: MapAction): Enemy[] {
-    return reachTargets(this.playerPos, this.enemies, act.reach, { los: (a, b) => this.los(a, b), visible: (x, y) => this.isVisible(x, y) });
+    return reachTargets(this.playerPos, this.enemies.filter((e) => !act.bind || !!e.def.pet), act.reach, { los: (a, b) => this.los(a, b), visible: (x, y) => this.isVisible(x, y) });
   }
 
   /** Entra en modo apuntar (si hay un solo objetivo lo marca). Devuelve un aviso si no se puede. */
@@ -896,6 +897,11 @@ export class Game {
       if (!sk || this.state.player.mp < skillCostOf(this.state.player, sk)) return 'No tienes recurso suficiente.';
     }
     this.aim = null;
+    if (a.act.bind) {
+      // Vincular desde el mapa: la runa es la acción de apertura (gratis). Se anota si dormía / no te había notado.
+      e.bindAlert = alertOf(e);
+      this.msg(`🐾 Lanzas una runa de vínculo a ${e.def.name}…`, 'info');
+    }
     this.startEncounter(e, 'player', { kind: a.act.kind, id: a.act.id, targetUid: e.uid }, a.act.element);
     return null;
   }
@@ -918,11 +924,11 @@ export class Game {
   }
 
   /** Datos de la ficha rápida de un enemigo. */
-  enemyBrief(e: Enemy): { name: string; level: number; family: string; count: number; threat: 'baja' | 'media' | 'alta' | 'mortal'; state: string } {
+  enemyBrief(e: Enemy): { name: string; level: number; family: string; count: number; threat: 'baja' | 'media' | 'alta' | 'mortal'; state: string; bond: CaptureInfo } {
     const count = this.enemies.filter((o) => o.hp > 0 && (o === e || dist(o.x, o.y, e.x, e.y) <= 3)).length;
     const st = alertOf(e);
     const stateName = { dormido: 'Dormido', patrulla: 'Patrullando', alerta: 'En alerta', persecucion: 'Te ha visto' }[st];
-    return { name: e.def.name, level: e.def.level, family: e.def.family, count, threat: threatOf(e.def.level, this.state.player.level, count), state: stateName };
+    return { name: e.def.name, level: e.def.level, family: e.def.family, count, threat: threatOf(e.def.level, this.state.player.level, count), state: stateName, bond: captureInfo(e, this.state) };
   }
 
   /** El compañero caído se recupera solo fuera de batalla. */

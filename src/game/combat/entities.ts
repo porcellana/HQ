@@ -20,6 +20,8 @@ export interface Enemy {
   alerted: boolean;
   /** Estado de alerta (v0.20): dormido, patrulla, alerta o persecución. */
   alert?: AlertState;
+  /** Estado de alerta anotado al vincular desde el mapa (v0.22.1). */
+  bindAlert?: AlertState;
   /** Dirección de la mirada (radianes). */
   dir?: number;
   /** Turnos de alerta que le quedan antes de volver a patrullar. */

@@ -59,6 +59,8 @@ export interface Settings {
   captureAnim: 'completa' | 'corta' | 'sin';
   /** Anillo de alcance al lanzar desde el mapa (v0.21). */
   showRange: boolean;
+  /** Señalar criaturas vinculables en mapa y batalla (v0.22.1). */
+  showBindable: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -88,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showVision: false,
   captureAnim: 'completa',
   showRange: true,
+  showBindable: true,
 };
 
 const KEY = 'ecos.settings';

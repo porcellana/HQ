@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.22.1 · 2026-11-29 — Señalar criaturas vinculables
+
+- **Mapa 3D**: las criaturas vinculables llevan un hilo de luz turquesa/ámbar que serpentea en espiral por sus patas, motas lentas y una **huella flotante** sobre la cabeza (a un lado del icono de alerta); las raras y ✨ con tercer hilo, destellos dorados y emblema dorado con estrellas orbitando. Pulsa cuando la probabilidad es alta («buen momento»). Convive con el halo de amenaza del suelo. Los no vinculables no llevan aura.
+- **Ficha rápida y ficha ⓘ de batalla**: «Vinculable» (rareza, especie, ¡Nueva!/Ya la tienes, barra de probabilidad verde/ámbar/roja y consejo) o «🔒 No vinculable · motivo» (es un no-muerto / persona / jefe...).
+- **Batalla**: anillo con huella junto a la etiqueta que se llena con la probabilidad actual (pulsa y brilla si es buen momento); la Runa de vínculo se resalta en Objeto con la probabilidad, o se atenúa con motivo si no hay criatura vinculable.
+- **Vincular desde el mapa**: con una Runa de vínculo aparece «🐾 Vincular» en ✨ Habilidad (atenuada con motivo si no hay criatura vinculable a tiro). Modo apuntar con anillo turquesa; la ficha muestra la probabilidad con **desglose en chips** (PV, dormida +30 %, sin notarte +8 %, estados hasta +20 %, nivel ±, runa) y aviso de «nivel muy superior: casi imposible» (tope 5 % con 6+ niveles de diferencia). La runa es la acción de apertura de la batalla: éxito = cinemática de captura y la criatura va al equipo o granja; fallo = la runa se pierde, la criatura se enfurece y sigue la batalla (con emboscada a tu favor si no te había visto). La misma probabilidad rige también dentro de la batalla (`captureOdds`).
+- Ajuste «Señalar criaturas vinculables» (Sí por defecto). Lógica pura `game/pets/captureInfo.ts` (`captureInfo`). Sin cambios de guardado (se usan `pets.seen/caught`). Tests: `v0221`.
+
 ## v0.21.1 · 2026-11-29 — Captura de bestias cinematográfica
 
 - **Secuencia 3D de 3-6 s, saltable con un toque** (sin carteles grandes): la cámara se desplaza y gira suavemente hacia la bestia, el escenario y el resto de combatientes se oscurecen y la bestia tiembla; el héroe alza la runa. La runa vuela en arco con estela de motas, al impactar la bestia **se disuelve en luz del color de su tipo y se absorbe en espiral** dentro de la runa, que cae, rebota y **se sacude 1-3 veces** (tic con tono creciente, brillo pulsante y luz del color de la rareza).

@@ -49,6 +49,8 @@ v0.21.0: **lanzar desde el mapa y rango visible**. `src/game/ranged.ts` (puro: `
 
 v0.21.1: **captura cinematográfica**. `game/pets/capture.ts` (puro: `rollCapture/attemptCapture/shakesFor/captureTip`; `Battle.bind` emite `{t:'capture'}`), `gfx/world3d/capture3d.ts` (puro: estilos por clase/tipo/rareza, `captureTimeline`, `orbArc/dropHeight/spiralMote`, mallas), `ui/captureScene.ts` (`CaptureDirector` + ficha DOM; `BattleScene.playCapture`), `Battle3D.Frame.props/lights/sceneDim/cam*` y `UnitDraw.dim`; ajuste `captureAnim` (completa/corta/sin), sfx `cap_*`. Tests: `v0211`.
 
+v0.22.1: **señalar vinculables**. `game/pets/captureInfo.ts` (puro: `captureInfo`, `whyNot`, `GOOD_CHANCE`), `Renderer3D.drawBond` (hilo en espiral + huella flotante, sprites), `ui/bondCard.ts` (ficha rápida y ⓘ), anillo en `battleScene.drawLabel`, `bindCell` en menú Objeto; ajuste `showBindable`. `captureOdds` (capture.ts: PV/rareza + dormida/estados/nivel/runa con desglose), `enemyOdds`, vincular desde el mapa (`MapAction.bind`, `Game.castFromMap` → apertura con la runa, `Enemy.bindAlert`). Sin cambio de guardado. Tests: `v0221`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

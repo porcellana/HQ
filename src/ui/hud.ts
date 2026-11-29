@@ -2,6 +2,8 @@
  * HUD en DOM superpuesto al canvas: vida, maná, XP, nivel, oro, minimapa,
  * registro de mensajes y barra de acciones con botones grandes.
  */
+import { bondBlock } from './bondCard';
+import { captureInfo } from '@/game/pets/captureInfo';
 import type { Game } from '@/game/game';
 import type { Enemy } from '@/game/combat/entities';
 import { THREAT_COLOR } from '@/game/stealth';
@@ -234,6 +236,7 @@ export class Hud {
       h('div', { class: 'ec-name', text: `${b.name} · Nv ${b.level}` }),
       h('div', { class: 'ec-sub' }, [`${b.family} · ${b.count > 1 ? `grupo de ${b.count}` : 'solo'} · `, (() => { const bb = h('b', { text: `amenaza ${b.threat}` }); bb.style.color = col; return bb; })(), ` · ${b.state}`]),
     ];
+    kids.push(bondBlock(b.bond));
     if (g.ambushTarget() === e) kids.push(h('button', { class: 'ec-go', text: '🗡 Emboscar', onClick: () => g.ambushEnemy(e) }));
     this.enemyCard.replaceChildren(...kids);
     this.enemyCard.style.borderColor = col;
@@ -248,17 +251,18 @@ export class Hud {
       return;
     }
     const n = game.actionTargets(aim.act).length;
-    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}`;
+    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}` : ''}`;
     if (sig === this.aimSig) return;
     this.aimSig = sig;
     const t = aim.target;
     const info = t ? `${t.def.name} · Nv ${t.def.level}` : n > 1 ? 'Toca un enemigo marcado' : 'Sin objetivo';
-    const go = h('button', { class: 'aim-go', text: `${aim.act.icon} Lanzar`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
+    const go = h('button', { class: 'aim-go', text: `${aim.act.icon} ${aim.act.bind ? 'Vincular' : 'Lanzar'}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
     if (!t) go.disabled = true;
     this.aimBar.replaceChildren(
       h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.reach)} · ${info}` })]),
       h('button', { class: 'aim-cancel', text: 'Cancelar', onClick: () => game.cancelAim() }),
       go,
+      ...(aim.act.bind && t ? [bondBlock(captureInfo(t, game.state))] : []),
     );
     this.aimBar.dataset.el = aim.act.element;
     this.aimBar.style.display = '';

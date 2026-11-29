@@ -7,6 +7,7 @@
  */
 import { PET_SPECIES } from '@/data/registry';
 import { lookOf } from '@/game/pets/pets';
+import { GOOD_CHANCE, enemyOdds } from '@/game/pets/captureInfo';
 import type { NpcDef } from '@/data/schema';
 import type { Point } from '@/engine/pathfinding';
 import { dangerLevel } from '@/game/combat/rules';
@@ -453,10 +454,12 @@ export class Renderer3D {
   // --------------------------------------------------------------- render
   private showVision = false;
   private showRange = true;
+  private showBindable = true;
   private rangeFx!: RangeFx;
   render(game: Game, dt: number, opts: RenderOptions): void {
     this.showVision = !!opts.showVision;
     this.showRange = opts.showRange !== false;
+    this.showBindable = opts.showBindable !== false;
     if (this.lost) return;
     const gl = this.gl;
     this.time += dt;
@@ -1242,6 +1245,65 @@ export class Renderer3D {
     return game.stealthCtx();
   }
 
+  /** Señal de «vinculable» (v0.22.1): hilo de luz en espiral por las patas, emblema de huella arriba y motas; las raras/shiny con destellos dorados. */
+  private drawBond(e: Ent, geo: Geo, t: number, plv: number): void {
+    const en = e.en!, pet = en.def.pet!;
+    const sp = PET_SPECIES.get(pet.species);
+    const rar = sp?.rarity ?? 'comun';
+    const shiny = !!pet.shiny;
+    const rich = shiny || rar !== 'comun';
+    const chance = enemyOdds(en, plv)?.chance ?? 0;
+    const good = chance >= GOOD_CHANCE;
+    const spr = this.spr;
+    const tq: [number, number, number] = [0.45, 1, 0.92], am: [number, number, number] = [1, 0.78, 0.35], gd: [number, number, number] = [1, 0.9, 0.45];
+    const sc = Math.max(0.8, e.scale);
+    const h = (e.rig ? e.rig.height * e.scale : 0.9);
+    const strands = rich ? 3 : 2;
+    const n = rich ? 9 : 7;
+    for (let k = 0; k < strands; k++) {
+      const c = k === 1 ? am : k === 2 ? gd : tq;
+      for (let i = 0; i < n; i++) {
+        const f = i / n;
+        const ang = t * 0.9 + f * 5.2 + (k * 6.283) / strands;
+        const r = (0.5 - f * 0.12) * sc;
+        const x = e.gx + Math.cos(ang) * r, z = e.gz + Math.sin(ang) * r;
+        const y = e.gy + 0.08 + f * h * 0.55;
+        spr.add(x, y, z, 0.24 - f * 0.07, 0.95 * (1 - f * 0.5), c[0], c[1], c[2]);
+      }
+    }
+    // Motas lentas que ascienden.
+    for (let i = 0; i < 3; i++) {
+      const ph = (t * 0.22 + i / 3 + e.gx * 0.13) % 1, a = t * 0.7 + i * 2.1;
+      spr.add(e.gx + Math.cos(a) * 0.35 * sc, e.gy + 0.2 + ph * (h + 0.4), e.gz + Math.sin(a) * 0.35 * sc, 0.13, 0.7 * Math.sin(ph * 3.14), tq[0], tq[1], tq[2]);
+    }
+    if (rich) {
+      for (let i = 0; i < 4; i++) {
+        const ph = (t * 0.5 + i * 0.25 + e.gz * 0.1) % 1, a = i * 1.7 + t * 1.3;
+        spr.add(e.gx + Math.cos(a) * 0.55 * sc, e.gy + 0.1 + ph * (h + 0.5), e.gz + Math.sin(a) * 0.55 * sc, 0.2 * (1 - ph * 0.4), 0.95 * Math.sin(ph * 3.14), gd[0], gd[1], gd[2]);
+      }
+    }
+    // Emblema: huella de cuatro dedos que flota sobre la cabeza (a un lado del icono de alerta), pulsa cuando es buen momento.
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const bob = Math.sin(t * 2 + e.gx) * 0.06;
+    const cx = e.gx - rx * 0.6, cz = e.gz - rz * 0.6, cy = e.gy + h + 1.0 + bob;
+    const pulse = good ? 1 + 0.22 * Math.sin(t * 6) : 1;
+    const col = rich ? gd : tq;
+    const pad = (ox: number, oy: number, sz: number, al: number): void => spr.add(cx + rx * ox * pulse, cy + oy * pulse, cz + rz * ox * pulse, sz * pulse, al, col[0], col[1], col[2]);
+    pad(0, -0.1, 0.34, 1);
+    pad(-0.3, 0.1, 0.16, 1);
+    pad(-0.11, 0.3, 0.17, 1);
+    pad(0.11, 0.3, 0.17, 1);
+    pad(0.3, 0.1, 0.16, 1);
+    spr.add(cx, cy + 0.05, cz, (rich ? 1.5 : 1.1) * pulse, (good ? 0.4 : 0.22) + (rich ? 0.1 : 0), col[0], col[1], col[2]);
+    if (rich) {
+      for (let i = 0; i < 3; i++) {
+        const a = t * 1.6 + i * 2.094;
+        spr.add(cx + rx * Math.cos(a) * 0.42, cy + 0.05 + Math.sin(a) * 0.2, cz + rz * Math.cos(a) * 0.42, 0.11, 0.9, 1, 0.95, 0.6);
+      }
+    }
+    void geo;
+  }
+
   private drawSignals(game: Game, geo: Geo, ents: Ent[], P: Prog, px: number, pz: number, showGuide: boolean): void {
     const gl = this.gl;
     const t = this.time;
@@ -1295,6 +1357,7 @@ export class Renderer3D {
           spr.add(e.gx, e.gy + top, e.gz, sel ? 1.3 : 0.8, sel ? 0.4 : 0.22, rc[0], rc[1], rc[2]);
           for (let j = 1; j <= 3; j++) spr.add(e.gx, e.gy + top - j * 0.13, e.gz, 0.16 - j * 0.03, (0.7 - j * 0.15) * (sel ? 1 : 0.7), rc[0], rc[1], rc[2]);
         }
+        if (this.showBindable && e.en.def.pet) this.drawBond(e, geo, t, game.state.player.level);
         if (this.showVision && alertOf(e.en) !== 'dormido') {
           const cx = this.visionCtx(game);
           const R = sightRange(e.en.def.sight, cx);

@@ -742,7 +742,7 @@ export class App {
     this.audio.update(dt);
     // Con la escena de batalla abierta, el mapa no se dibuja (ahorra batería).
     if (this.scene) return;
-    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision, showRange: this.settings.showRange });
+    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision, showRange: this.settings.showRange, showBindable: this.settings.showBindable });
     if (this.settings.showFps) this.showFps();
     this.hud?.setCamYaw(this.r3d?.cameraYaw ?? 0);
     this.hud?.update(game, dt);
@@ -764,6 +764,7 @@ export class App {
       fx: this.settings.combatFx,
       quality: this.settings.quality,
       captureMode: this.settings.captureAnim,
+      showBindable: this.settings.showBindable,
       sfx: (id, rate) => {
         if (id === 'fanfarria') this.audio.endBattle('victoria');
         else if (id === 'derrota') this.audio.endBattle('derrota');

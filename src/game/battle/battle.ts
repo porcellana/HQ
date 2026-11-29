@@ -33,6 +33,7 @@ import { emptyRecord, type GameState } from '../state';
 import { skillMods, talentEffects } from '../talents';
 import { skillTargetOf } from './describe';
 import { SURPRISE_DMG, sneakDice } from '../stealth';
+import { enemyOdds } from '../pets/captureInfo';
 import { getClass, getBackground } from '@/data/registry';
 
 export type Side = 'party' | 'foe';
@@ -1031,8 +1032,9 @@ export class Battle {
     removeQty(this.state.player, rune.uid, 1);
     const sp = Pets.getSpecies(e.def.pet!.species);
     const hpRatio = e.hp / e.maxHp;
+    const odds = enemyOdds({ def: e.def, hp: e.hp, maxHp: e.maxHp, statuses: t.statuses, alert: e.alert, alerted: e.alerted, ...(e.bindAlert ? { bindAlert: e.bindAlert } : {}) }, this.state.player.level, itemDef(rune).use?.bindBonus ?? 0)!;
     // La tirada y su aplicación son lógica pura (pets/capture.ts); la escena sólo la anima.
-    const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, hpRatio, rng: this.rng, now: Date.now() });
+    const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, hpRatio, chance: odds.chance, rng: this.rng, now: Date.now() });
     this.emit({ t: 'say', text: 'Runa de vínculo' });
     this.emit({ t: 'capture', to: t.id, success: out.success, shakes: out.shakes, chance: out.chance, species: sp.id, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, ...(out.where ? { where: out.where } : {}), ...(out.pet ? { uid: out.pet.uid } : {}) });
     if (!out.success) {

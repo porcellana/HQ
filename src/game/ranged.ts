@@ -12,18 +12,20 @@ import { skillMods } from './talents';
 
 /** Alcance máximo desde el mapa (casillas). */
 export const MAP_RANGE_MAX = 8;
+/** Alcance de la runa de vínculo (se lanza con la mano). */
+export const BIND_RANGE = 5;
 /** Alcance de un objeto arrojadizo. */
 export const THROW_RANGE = 5;
 /** Alcance del cuerpo a cuerpo (incluye diagonales). */
 export const MELEE_REACH = 1.5;
 
-export type Element = 'fuego' | 'hielo' | 'sagrado' | 'rayo' | 'veneno' | 'arcano' | 'neutro';
+export type Element = 'fuego' | 'hielo' | 'sagrado' | 'rayo' | 'veneno' | 'arcano' | 'neutro' | 'vinculo';
 
 export const ELEMENT_COLOR: Record<Element, string> = {
-  fuego: '#ff9a4a', hielo: '#6cc8ff', sagrado: '#ffd96a', rayo: '#b78cff', veneno: '#8fe070', arcano: '#e08cff', neutro: '#b8d4ff',
+  fuego: '#ff9a4a', hielo: '#6cc8ff', sagrado: '#ffd96a', rayo: '#b78cff', veneno: '#8fe070', arcano: '#e08cff', neutro: '#b8d4ff', vinculo: '#6ff0d8',
 };
 export const ELEMENT_NAME: Record<Element, string> = {
-  fuego: 'fuego', hielo: 'hielo', sagrado: 'sagrado', rayo: 'rayo', veneno: 'veneno', arcano: 'arcano', neutro: 'neutro',
+  fuego: 'fuego', hielo: 'hielo', sagrado: 'sagrado', rayo: 'rayo', veneno: 'veneno', arcano: 'arcano', neutro: 'neutro', vinculo: 'vínculo',
 };
 
 export function elementOf(t: DamageType | undefined): Element {
@@ -53,6 +55,8 @@ export interface MapAction {
   cost: number;
   /** Recurso que gasta (sólo habilidades). */
   qty?: number;
+  /** Runa de vínculo: sólo sirve contra criaturas vinculables (v0.22.1). */
+  bind?: boolean;
 }
 
 export interface Opener {
@@ -109,6 +113,8 @@ export function mapActions(state: GameState, cls: ClassDef): MapAction[] {
     const d = itemDef(it);
     out.push({ kind: 'item', id: it.uid, name: d.name, icon: '💣', reach: THROW_RANGE, element: elementOf(d.use!.damage!.type), area: false, cost: 0, qty: p.inventory.filter((x) => x.id === it.id).reduce((a, x) => a + x.qty, 0) });
   }
+  const rune = p.inventory.find((it) => !!itemDef(it).use?.bind);
+  if (rune) out.push({ kind: 'item', id: rune.uid, name: 'Vincular', icon: '🐾', reach: BIND_RANGE, element: 'vinculo', area: false, cost: 0, qty: p.inventory.filter((x) => !!itemDef(x).use?.bind).reduce((a, x) => a + x.qty, 0), bind: true });
   return out;
 }
 

@@ -138,6 +138,7 @@ export function settingsScreen(
       row('Resplandor (calidad alta)', 'bloom', onOff),
       row('Mostrar visión de enemigos', 'showVision', onOff),
       row('Mostrar rango de alcance', 'showRange', onOff),
+      row('Señalar criaturas vinculables', 'showBindable', onOff),
       row('Contador de fps', 'showFps', onOff),
       row('Cámara: invertir giro', 'cameraInvert', onOff),
       row('Cámara: sensibilidad', 'cameraSens', [

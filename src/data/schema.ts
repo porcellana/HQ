@@ -541,6 +541,8 @@ export interface ItemDef {
     egg?: boolean;
     /** Runa de vínculo: intenta vincular a la criatura salvaje más debilitada cerca. */
     bind?: boolean;
+    /** Bonificación a la probabilidad de vínculo de esta runa (0..0,3; v0.22.1). */
+    bindBonus?: number;
     /** Bomba: daño a un enemigo (sólo en batalla) con un estado opcional. */
     damage?: { dice: string; type: DamageType; status?: StatusApply };
   };

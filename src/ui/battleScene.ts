@@ -18,6 +18,8 @@ import { Battle, SPELL_COLORS, type BattleEvent, type BattleResult, type Combata
 import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
 import { turnBarPlan } from '@/game/battle/turnbar';
+import { bondBlock } from './bondCard';
+import { GOOD_CHANCE, TONE_COLOR, captureInfo, enemyOdds, toneOf } from '@/game/pets/captureInfo';
 import { LEVEL_COLOR, levelOf, levelTone, unitInfo } from '@/game/battle/info';
 import {
   ITEM_CATS, SKILL_CATS, describeAttack, describeItem, describePetMove, describeSkill, describeStatus, fleeChance, itemCategory, skillCategory, usedCats,
@@ -58,6 +60,8 @@ export interface BattleSceneDeps {
   quality: Quality;
   /** Animaciones de captura: completa / corta / sin (v0.21.1). */
   captureMode?: CaptureMode;
+  /** Señalar criaturas vinculables (v0.22.1). */
+  showBindable?: boolean;
   sfx(id: SfxId, rate?: number): void;
   vibrate(ms: number): void;
   /** Se pulsó «Continuar» tras la victoria/derrota (la partida aplica el resultado). */
@@ -745,6 +749,27 @@ export class BattleScene {
       ctx.font = '11px sans-serif';
       ctx.fillText('😮', bx + bw + 9 + Math.min(4, st.length) * 11, by + 5);
     }
+    // Emblema de vínculo (v0.22.1): huella con anillo que se llena según la probabilidad actual.
+    if (foe && this.d.showBindable !== false && u.c.enemy?.def.pet) {
+      const pet = u.c.enemy.def.pet;
+      const sp = Pets.getSpecies(pet.species);
+      const ch = enemyOdds({ def: u.c.enemy.def, hp: u.c.enemy.hp, maxHp: u.c.enemy.maxHp, statuses: u.c.statuses, alert: u.c.enemy.alert, alerted: u.c.enemy.alerted }, this.d.game.state.player.level)?.chance ?? 0;
+      const good = ch >= GOOD_CHANCE;
+      const rich = !!pet.shiny || sp.rarity !== 'comun';
+      const cx = Math.max(12, ux - bw / 2 - 15), cy = top + lh / 2, R = 8 + (good ? 1.2 * pulse : 0);
+      ctx.fillStyle = 'rgba(10,8,18,0.62)';
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.283); ctx.fill();
+      ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.beginPath(); ctx.arc(cx, cy, R - 1, 0, 6.283); ctx.stroke();
+      ctx.strokeStyle = TONE_COLOR[toneOf(ch)];
+      ctx.beginPath(); ctx.arc(cx, cy, R - 1, -1.5708, -1.5708 + 6.283 * ch); ctx.stroke();
+      ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = rich ? '#ffe08a' : '#6ff0d8';
+      ctx.fillText(rich ? '✨' : '🐾', cx, cy + 3.2);
+      if (good) { ctx.globalAlpha = 0.25 * pulse; ctx.strokeStyle = '#7ee08a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R + 2.5, 0, 6.283); ctx.stroke(); ctx.globalAlpha = 1; }
+      ctx.lineCap = 'butt';
+    }
     // Marca de turno activo: gema flotante dorada sobre la etiqueta.
     if (this.activeId === u.id) {
       const ay = top - 6 + Math.sin(this.time * 6) * 2;
@@ -1349,6 +1374,7 @@ export class BattleScene {
       i.resist.length ? row('Resiste', i.resist.join(', ')) : null,
       i.immune.length ? row('Inmune', i.immune.map((s) => STATUS_INFO[s].name).join(', ')) : null,
       ...i.notes.map((n) => h('small', { class: 'in', text: n })),
+      u.c.enemy ? bondBlock(captureInfo(u.c.enemy, this.d.game.state)) : null,
     ];
     this.infoEl.replaceChildren(...kids.filter((k): k is HTMLElement => !!k));
     this.infoEl.classList.add('show');
@@ -1545,8 +1571,8 @@ export class BattleScene {
     this.openSheet(kind);
   }
 
-  private cell(o: { icon: string | HTMLElement; name: string; badges?: Array<{ t: string; c?: string }>; why?: string | null; blocked?: boolean; on?: boolean; card?: () => Card | null; tap: () => void }): HTMLElement {
-    const el = h('button', { class: `bm-cell${o.blocked ? ' blocked' : ''}${o.on ? ' on' : ''}`, onClick: o.tap, attrs: { 'aria-label': o.name, ...(o.blocked ? { 'aria-disabled': 'true' } : {}) } }, [
+  private cell(o: { icon: string | HTMLElement; name: string; badges?: Array<{ t: string; c?: string }>; why?: string | null; blocked?: boolean; on?: boolean; extra?: string; card?: () => Card | null; tap: () => void }): HTMLElement {
+    const el = h('button', { class: `bm-cell${o.blocked ? ' blocked' : ''}${o.on ? ' on' : ''}${o.extra ? ` ${o.extra}` : ''}`, onClick: o.tap, attrs: { 'aria-label': o.name, ...(o.blocked ? { 'aria-disabled': 'true' } : {}) } }, [
       typeof o.icon === 'string' ? h('span', { class: 'ico', text: o.icon }) : o.icon,
       h('span', { class: `nm${o.name.length > 22 ? ' long' : ''}`, text: o.name }),
       o.badges?.length ? h('span', { class: 'bm-badges' }, o.badges.map((x) => h('span', { class: `bm-badge ${x.c ?? ''}`, text: x.t }))) : h('span'),
@@ -1619,6 +1645,7 @@ export class BattleScene {
           cat: itemCategory(def),
           el: this.cell({
             icon: itemIconElement(def.icon, 'dr-ico'), name: def.name, badges: [{ t: `×${it.qty}`, c: 'qty' }], card: () => describeItem(p, it),
+            ...(def.use?.bind ? bindCell(b) : {}),
             tap: () => {
               this.closeDrawer();
               this.lastSrc = 'item';
@@ -1819,4 +1846,12 @@ export class BattleScene {
     hideCard();
     this.el.remove();
   }
+}
+
+/** Runa de vínculo en el menú de objetos: resaltada si hay criatura vinculable a la vista; atenuada con motivo si no. */
+function bindCell(b: Battle): { extra: string; why?: string } {
+  const foes = b.foes().filter((f) => f.enemy?.def.pet);
+  if (!foes.length) return { extra: 'bindrune dim', why: 'Aquí no hay criatura vinculable' };
+  const best = Math.max(...foes.map((f) => enemyOdds({ def: f.enemy!.def, hp: f.enemy!.hp, maxHp: f.enemy!.maxHp, statuses: f.statuses }, b.state.player.level)?.chance ?? 0));
+  return { extra: 'bindrune', why: `Probabilidad ${Math.round(best * 100)}%` };
 }
