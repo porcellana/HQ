@@ -41,6 +41,8 @@ import type { HumanoidColors } from '@/gfx/look';
 import { ambientPos, ambientSpec, attackKind, damageStyle, elementOf, ghostStep, healStyle, hitStop, hpColor, missStyle, type AmbientSpec, type NumStyle } from '@/gfx/battleFx';
 import { drawAura, drawCritStar, drawExplosion, drawHealLight, drawShock, drawSlash, drawThrust, makeVignette } from './battleFxDraw';
 import { h } from './dom';
+import { CaptureDirector, type CaptureView } from './captureScene';
+import type { CaptureMode } from '@/gfx/world3d/capture3d';
 import { lootSummary } from './lootSummary';
 
 export type FxLevel = 'completos' | 'reducidos' | 'minimos';
@@ -54,7 +56,9 @@ export interface BattleSceneDeps {
   speed: 'normal' | 'rapida';
   fx: FxLevel;
   quality: Quality;
-  sfx(id: SfxId): void;
+  /** Animaciones de captura: completa / corta / sin (v0.21.1). */
+  captureMode?: CaptureMode;
+  sfx(id: SfxId, rate?: number): void;
   vibrate(ms: number): void;
   /** Se pulsó «Continuar» tras la victoria/derrota (la partida aplica el resultado). */
   onFinish(): void;
@@ -130,6 +134,9 @@ interface Unit {
   variant?: string;
   /** Posición vertical suavizada de la etiqueta. */
   ly?: number;
+  /** Aura de color forzada (enfado de la bestia tras una captura fallida) y color de desintegración. */
+  aura?: string | undefined;
+  dissolveCol?: string | undefined;
 }
 
 interface FloatText {
@@ -189,6 +196,8 @@ export class BattleScene {
   private vignette: HTMLCanvasElement | null = null;
   private amb: AmbientSpec;
   private tweens: Tween[] = [];
+  /** Cinemática de captura en curso (v0.21.1). */
+  private cap: CaptureDirector | null = null;
   private glCanvas: HTMLCanvasElement;
   private b3: Battle3D;
   private biome: Biome;
@@ -413,6 +422,7 @@ export class BattleScene {
     if (this.destroyed) return;
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
+    this.lastDt = dt;
     this.update(dt);
     this.drawGl(dt);
     this.render();
@@ -490,6 +500,8 @@ export class BattleScene {
     const ppu = this.b3.pixelsPerUnit, dpx = this.b3.depthPixels;
     const units: UnitDraw[] = [];
     let focus = 0;
+    const capView = this.capView();
+    const capFoe = this.cap ? this.capFoeId : '';
     for (const u of this.units.values()) {
       if (u.alpha <= 0.01 || u.dissolve >= 1) continue;
       const ps = this.poseState(u);
@@ -502,8 +514,9 @@ export class BattleScene {
       units.push({
         rig: u.rig, x: wxo, y: u.lift / ppu, z: u.wz + u.oy / dpx, yaw: toward * (Math.PI / 2 - 0.5), scale: u.scale,
         anim: { state: ps.state, k: ps.k, time: this.time, walkT: this.time * 1.5, walk: 0, seed: u.phase, ...(u.variant ? { variant: u.variant } : {}), ...(u.big ? { boss: true } : {}) },
-        flash: u.flash, squash: u.squash, dissolve: u.dissolve, shadow: u.alpha * Math.max(0.3, 1 - u.lift / 120), aura: status ? STATUS_INFO[status.id].color : undefined, ring,
-        dissolveCol: u.big ? '#c070ff' : '#ffcf70',
+        flash: u.flash, squash: u.squash, dissolve: u.dissolve, shadow: u.alpha * Math.max(0.3, 1 - u.lift / 120), aura: u.aura ?? (status ? STATUS_INFO[status.id].color : undefined), ring,
+        dissolveCol: u.dissolveCol ?? (u.big ? '#c070ff' : '#ffcf70'),
+        ...(capView && u.id !== capFoe && u.id !== 'player' && capView.dim > 0.01 ? { dim: capView.dim } : {}),
       });
       if (this.activeId === u.id) focus = (u.wx - STAGE_CENTER[0]) * 0.18;
     }
@@ -511,9 +524,65 @@ export class BattleScene {
     this.fx3.write((x, y, z, size, alpha, r, g, b) => sprites.push([x, y, z, size, alpha, r, g, b]));
     this.drawAmbientGl(sprites);
     const shake = this.shakeT > 0 && this.d.fx !== 'minimos' ? this.shakeMag * Math.min(1, this.shakeT * 4) : 0;
-    this.b3.draw(dt, { units, shakeX: Math.sin(this.time * 70) * shake, shakeY: Math.cos(this.time * 83) * shake, focusX: focus, sprites, projectiles: this.projectiles });
+    if (capView) {
+      units.push(...capView.units);
+      sprites.push(...capView.sprites);
+    }
+    this.b3.draw(dt, {
+      units, shakeX: Math.sin(this.time * 70) * shake, shakeY: Math.cos(this.time * 83) * shake, focusX: capView ? 0 : focus, sprites, projectiles: this.projectiles,
+      ...(capView ? { props: capView.props, lights: capView.lights, camYaw: capView.camYaw, camDx: capView.camDx, camDd: capView.camDd } : {}),
+    });
     this.projectiles = [];
   }
+
+  private capFoeId = '';
+  /** Vista de la cinemática de captura para este fotograma (o null si no hay). */
+  private capView(): CaptureView | null {
+    if (!this.cap?.active) return null;
+    const v: CaptureView = { props: [], sprites: [], lights: [], units: [], camYaw: 0, camDx: 0, camDd: 0, dim: 0, hideLabels: true };
+    this.cap.build(v, this.lastDt);
+    return v;
+  }
+
+  /** Cinemática de vínculo (v0.21.1): lanzamiento, absorción, sacudidas y resultado. */
+  private async playCapture(ev: Extract<BattleEvent, { t: 'capture' }>): Promise<void> {
+    const foe = this.units.get(ev.to);
+    if (!foe) return;
+    const sp = PET_SPECIES.get(ev.species);
+    const g = this.d.game, b = this.d.battle;
+    const host = {
+      fx: this.fx3, root: this.stage, mode: this.d.captureMode ?? 'completa', low: this.d.quality === 'baja', classId: g.state.player.classId,
+      foe, rarity: sp?.rarity ?? 'comun',
+      tween: (s: number, fn: (k: number) => void) => this.tween(s, fn),
+      sfx: (id: SfxId, rate?: number) => this.d.sfx(id, rate),
+      vibrate: (ms: number) => this.d.vibrate(ms),
+      say: (t: string, hold?: number) => this.say(t, hold),
+      shake: (m: number, t: number) => this.shake(m, t),
+      flash: (v: number) => { this.screenFlash = Math.max(this.screenFlash, v); },
+      body: (id: string, frac: number): [number, number, number] => { const u = this.units.get(id); const p = u ? this.body(u, frac) : { x: STAGE_CENTER[0], y: 0.5, z: STAGE_CENTER[2] }; return [p.x, p.y, p.z]; },
+      anim: (id: string, st: AnimState, dur: number) => { const u = this.units.get(id); if (u) this.setAnim(u, st, dur); },
+      petRig: (species: string, shiny: boolean) => { const s2 = PET_SPECIES.get(species)!; return beastRig(s2.look.shape, Pets.lookOf(s2, shiny)); },
+      sync: () => { b.result.boundTeamPet = !!ev.uid && g.state.pets.team.some((p) => p.uid === ev.uid); this.buildParty(); },
+      pets: g.state.pets, vibrateOn: true,
+    };
+    this.capFoeId = ev.to;
+    const dir = new CaptureDirector(host, ev);
+    this.cap = dir;
+    this.capSkip = () => dir.skip();
+    try {
+      await dir.run();
+    } finally {
+      dir.destroy();
+      this.cap = null;
+      this.capSkip = null;
+      foe.shake = 0;
+      foe.dissolveCol = undefined;
+      foe.aura = undefined;
+      if (ev.success) { foe.dead = true; this.layout(false); } else { foe.dead = false; foe.alpha = 1; foe.dissolve = 0; }
+    }
+  }
+  private capSkip: (() => void) | null = null;
+  private lastDt = 0.016;
 
   /** Ambiente del bioma: motas suaves en 3D (polen, brasas, nieve, esporas, niebla...). */
   private drawAmbientGl(out: Array<[number, number, number, number, number, number, number, number]>): void {
@@ -595,6 +664,7 @@ export class BattleScene {
     ctx.lineJoin = 'round';
     const byId = new Map<string, Unit>();
     const boxes: LabelBox[] = [];
+    if (this.cap?.active) return;
     for (const u of list) {
       if (u.alpha < 0.3 || u.dead) continue;
       const ppu = this.b3.pixelsPerUnit;
@@ -913,6 +983,9 @@ export class BattleScene {
         await this.wait(0.3);
         break;
       }
+      case 'capture':
+        await this.playCapture(ev);
+        break;
       case 'death': {
         const u = U(ev.id);
         if (!u) break;
@@ -1294,6 +1367,10 @@ export class BattleScene {
   }
 
   private onDown(e: PointerEvent): void {
+    if (this.capSkip) {
+      this.capSkip();
+      return;
+    }
     const r = this.canvas.getBoundingClientRect();
     const x = e.clientX - r.left, y = e.clientY - r.top;
     this.clearPress();
@@ -1731,6 +1808,7 @@ export class BattleScene {
 
   destroy(): void {
     this.destroyed = true;
+    this.cap?.destroy();
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect();
     this.b3.destroy();

@@ -105,9 +105,15 @@ export interface UnitDraw {
   shadow: number; aura?: string | undefined; ring?: string | undefined;
   /** Color de la desintegración. */
   dissolveCol?: string;
+  /** Atenuación 0..1 (cinemática de captura: el resto de combatientes se oscurece). */
+  dim?: number;
 }
 export interface Projectile { x: number; y: number; z: number; kind: 'orb' | 'arrow'; color: string; size: number; yaw?: number; pitch?: number }
-export interface Frame { units: UnitDraw[]; shakeX: number; shakeY: number; focusX: number; sprites: Array<[number, number, number, number, number, number, number, number]>; projectiles: Projectile[] }
+export interface Frame {
+  units: UnitDraw[]; shakeX: number; shakeY: number; focusX: number; sprites: Array<[number, number, number, number, number, number, number, number]>; projectiles: Projectile[];
+  /** Cinemática de captura (v0.21.1): piezas sueltas, luces dinámicas y giro/desplazamiento/empuje de cámara. */
+  props?: Array<{ mesh: Float32Array; m: Float32Array }>; lights?: Light[]; camYaw?: number; camDx?: number; camDd?: number;
+}
 
 const FOV = 0.62;
 const PITCH = 0.34;
@@ -379,7 +385,7 @@ export class Battle3D {
     gl.clearColor(env.fog[0], env.fog[1], env.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     // Cámara cinematográfica suave: respira, sigue un poco al que actúa y tiembla en los impactos.
-    const cam = this.camera(Math.sin(this.t * 0.21) * 0.045 + f.shakeX * 0.0006, f.focusX * 0.5 + Math.sin(this.t * 0.17) * 0.12, Math.sin(this.t * 0.13) * 0.012 + f.shakeY * 0.0004);
+    const cam = this.camera(Math.sin(this.t * 0.21) * 0.045 + f.shakeX * 0.0006 + (f.camYaw ?? 0), f.focusX * 0.5 + Math.sin(this.t * 0.17) * 0.12 + (f.camDx ?? 0), Math.sin(this.t * 0.13) * 0.012 + f.shakeY * 0.0004 + (f.camDd ?? 0));
     this.vp = cam.vp;
     this.eye = cam.eye;
     this.inv = invert(cam.vp);
@@ -426,11 +432,12 @@ export class Battle3D {
     gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
     gl.uniform1f(P.u.uDis!, 0);
     gl.uniform1f(P.u.uWin!, env.windows);
-    const nl = Math.min(this.lights.length, MAX_LIGHTS);
+    const allLights = f.lights?.length ? [...f.lights, ...this.lights] : this.lights;
+    const nl = Math.min(allLights.length, MAX_LIGHTS);
     const lp = new Float32Array(MAX_LIGHTS * 4), lc = new Float32Array(MAX_LIGHTS * 3);
     const k = 1;
     for (let i = 0; i < nl; i++) {
-      const l = this.lights[i]!;
+      const l = allLights[i]!;
       const fl = l.k === 'fire' ? flicker(this.t, l.x * 7.1 + l.z * 3.3) : l.k === 'window' ? env.windows * 1.1 : 1;
       lp.set([l.x, l.y, l.z, l.rad * (l.k === 'fire' ? 0.92 + (fl - 1) * 0.5 : 1 + 0.04 * Math.sin(this.t * 9 + i))], i * 4);
       lc.set([l.r * k * fl, l.g * k * fl, l.b * k * fl], i * 3);
@@ -477,7 +484,8 @@ export class Battle3D {
     for (const u of f.units) {
       const fl = Math.min(1, u.flash);
       const white = u.flash > 0;
-      gl.uniform4f(P.u.uFlash!, 1, white ? 0.85 : 0.3, white ? 0.8 : 0.25, Math.min(0.85, fl * 0.85));
+      if (!white && (u.dim ?? 0) > 0) gl.uniform4f(P.u.uFlash!, 0.02, 0.02, 0.06, Math.min(0.7, u.dim! * 0.62));
+      else gl.uniform4f(P.u.uFlash!, 1, white ? 0.85 : 0.3, white ? 0.8 : 0.25, Math.min(0.85, fl * 0.85));
       gl.uniform1f(P.u.uDis!, u.dissolve);
       gl.uniform1f(P.u.uDisY!, u.y);
       const dc = hexRgb(u.dissolveCol ?? '#ffcf70');
@@ -515,6 +523,12 @@ export class Battle3D {
       this.attr(g.buf);
       gl.drawArrays(gl.TRIANGLES, 0, g.n);
     }
+    // Piezas sueltas de la cinemática de captura (runa, esquirlas, anillos de runas).
+    if (f.props) for (const pr of f.props) {
+      gl.uniformMatrix4fv(P.u.uModel!, false, pr.m);
+      this.attr(this.bufFor(pr.mesh));
+      gl.drawArrays(gl.TRIANGLES, 0, pr.mesh.length / STRIDE);
+    }
     this.noInst();
     // Partículas luminosas, halos de antorchas y proyectiles de energía.
     for (const s of f.sprites) this.spr.add(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
@@ -524,7 +538,7 @@ export class Battle3D {
       this.spr.add(p.x, p.y, p.z, p.size * 2.6, 0.45, c[0], c[1], c[2]);
       this.spr.add(p.x, p.y, p.z, p.size * 1.1, 0.95, 1, 1, 1);
     }
-    for (const l of this.lights.slice(0, nl)) if (l.k === 'crystal') this.spr.add(l.x, l.y, l.z, 0.45 + l.rad * 0.06, 0.16, l.r * 1.4, l.g * 1.4, l.b * 1.4);
+    for (const l of allLights.slice(0, nl)) if (l.k === 'crystal') this.spr.add(l.x, l.y, l.z, 0.45 + l.rad * 0.06, 0.16, l.r * 1.4, l.g * 1.4, l.b * 1.4);
     this.spr.flush(vp, (this.canvas.height / (2 * Math.tan(FOV / 2))));
   }
 

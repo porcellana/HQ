@@ -119,6 +119,13 @@ const RECIPES: Record<SfxId, Recipe> = {
   paso_nieve: (c, o, t) => { sweep(c, o, t, 0.1, 2600 + Math.random() * 600, 1200, 0.07, 'bandpass', 2); noise(c, o, t, 0.03, 4000, 0.04); },
   paso_agua: (c, o, t) => { sweep(c, o, t, 0.16, 500, 1400, 0.1, 'bandpass', 3); tone(c, o, t + 0.05, 700 + Math.random() * 200, 0.07, 'sine', 0.04, 1100); },
   paso_madera: (c, o, t) => { tone(c, o, t, 190 + Math.random() * 30, 0.07, 'triangle', 0.12, 110); noise(c, o, t, 0.03, 1000, 0.08); },
+  // ---- Captura de bestias (v0.21.1) ----
+  cap_lanza: (c, o, t) => { sweep(c, o, t, 0.4, 500, 3000, 0.16); tone(c, o, t, 660, 0.3, 'sine', 0.08, 1320); },
+  cap_absorbe: (c, o, t) => { sweep(c, o, t, 0.6, 3200, 300, 0.2, 'bandpass', 1.6); tone(c, o, t, 1500, 0.5, 'sine', 0.09, 420); [1568, 2093, 2637].forEach((f, i) => tone(c, o, t + 0.1 + i * 0.09, f, 0.18, 'sine', 0.05)); },
+  cap_tick: (c, o, t) => { tone(c, o, t, 760, 0.07, 'triangle', 0.2, 430); noise(c, o, t, 0.03, 1400, 0.12); tone(c, o, t + 0.05, 1140, 0.05, 'sine', 0.06); },
+  cap_rompe: (c, o, t) => { noise(c, o, t, 0.3, 4200, 0.35); [2600, 1900, 1400, 900].forEach((f, i) => tone(c, o, t + i * 0.04, f, 0.1, 'square', 0.07)); tone(c, o, t, 180, 0.3, 'sawtooth', 0.12, 70); },
+  cap_exito: (c, o, t) => { [523, 659, 784, 1047].forEach((f, i) => tone(c, o, t + i * 0.1, f, i === 3 ? 0.7 : 0.2, 'triangle', 0.13)); [1568, 2093].forEach((f, i) => tone(c, o, t + 0.45 + i * 0.07, f, 0.35, 'sine', 0.06)); },
+  cap_exito_raro: (c, o, t) => { [392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(c, o, t + i * 0.085, f, i === 6 ? 1.1 : 0.25, 'triangle', 0.12)); [[523, 659, 784]].forEach((ch) => ch.forEach((f) => tone(c, o, t + 0.6, f, 1.1, 'sine', 0.07))); sweep(c, o, t + 0.2, 0.9, 2500, 8000, 0.07, 'highpass'); [2093, 2637, 3136].forEach((f, i) => tone(c, o, t + 0.75 + i * 0.08, f, 0.5, 'sine', 0.05)); },
   /** Las fanfarrias las compone el motor de audio (compose.ts); aquí sólo el aviso. */
   fanfarria: () => undefined,
   derrota: () => undefined,
