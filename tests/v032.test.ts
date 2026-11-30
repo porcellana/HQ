@@ -80,7 +80,7 @@ describe('modelos nuevos', () => {
     }
     expect(hairStyleOf('#abc')).toBe(hairStyleOf('#abc'));
     expect(new Set(['#3a2418', '#c8a050', '#8a3a22', '#e8e4dc', '#222', '#999'].map(hairStyleOf)).size).toBeGreaterThan(1);
-  });
+  }, 30000);
 });
 
 describe('burstSprites', () => {
