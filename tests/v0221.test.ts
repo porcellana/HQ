@@ -106,7 +106,7 @@ describe('vincular desde el mapa', () => {
     rune(g);
     const a = act(g)!;
     expect(a.name).toBe('Vincular');
-    expect(g.startAim(a)).toMatch(/sin objetivo/);
+    expect(g.startAim(a)).toMatch(/Nadie a tiro/);
     g.spawnEnemy('esqueleto', spot.x, spot.y);
     expect(g.actionTargets(a)).toHaveLength(0);
     const w = g.spawnWildPet('guijarrin', { x: spot.x, y: spot.y + 1 }) ?? g.spawnWildPet('guijarrin', { x: spot.x + 1, y: spot.y });
