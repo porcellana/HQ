@@ -1370,6 +1370,13 @@ export class Renderer3D {
           spr.add(e.gx, e.gy + top, e.gz, sel ? 1.3 : 0.8, sel ? 0.4 : 0.22, rc[0], rc[1], rc[2]);
           for (let j = 1; j <= 3; j++) spr.add(e.gx, e.gy + top - j * 0.13, e.gz, 0.16 - j * 0.03, (0.7 - j * 0.15) * (sel ? 1 : 0.7), rc[0], rc[1], rc[2]);
         }
+        if (rv && rv.aiming && !inR && rv.blocked.some((b) => b.e === e.en)) {
+          // Fuera de tiro (tras un obstáculo / lejos): cruz roja baja, para que se entienda por qué no se puede.
+          const top = (e.rig ? e.rig.height * e.scale : 0.9) + 0.5 + Math.sin(t * 2 + e.gx) * 0.05;
+          spr.add(e.gx, e.gy + top, e.gz, 0.42, 0.8, 1, 0.45, 0.35);
+          spr.add(e.gx, e.gy + top, e.gz, 0.9, 0.22, 1, 0.3, 0.25);
+          for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + t * 0.3; const qx = e.gx + Math.cos(a) * 0.7, qz = e.gz + Math.sin(a) * 0.7; spr.add(qx, geo.heightAt(qx, qz) + 0.1, qz, 0.1, 0.5, 1, 0.4, 0.3); }
+        }
         if (this.showBindable && e.en.def.pet) this.drawBond(e, geo, t, game.state.player.level);
         if (this.showVision && alertOf(e.en) !== 'dormido') {
           const cx = this.visionCtx(game);

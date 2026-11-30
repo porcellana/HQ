@@ -19,7 +19,7 @@ import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
-import { ELEMENT_COLOR, MELEE_REACH, defaultPreview, mapActions, reachDist, reachTargets, skillCostOf, type Element, type MapAction, type Opener } from './ranged';
+import { ELEMENT_COLOR, MELEE_REACH, actionBlocked, defaultPreview, mapActions, reachDist, reachReport, type ReachEntry, type Element, type MapAction, type Opener } from './ranged';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
 import { alertOf, exposure, partySurprised, perceive, resolveAmbush, threatOf, type StealthCtx } from './stealth';
@@ -373,6 +373,24 @@ export class Game {
     return hasLineOfSight(a.x, a.y, b.x, b.y, this.blocksSight);
   }
 
+  /** Línea de tiro de un hechizo: generosa (vale la trayectoria de ida o de vuelta) para no fallar por el trazado de casillas. */
+  shotLos(a: Point, b: Point): boolean {
+    return this.los(a, b) || this.los(b, a);
+  }
+
+  /** Qué tapa la vista entre dos casillas («un árbol»), o null. */
+  private blockerName(a: Point, b: Point): string | null {
+    let found: string | null = null;
+    hasLineOfSight(a.x, a.y, b.x, b.y, (x, y) => {
+      const t = this.zone.tileAt(x, y);
+      if (t?.blocksSight && !found) found = t.name;
+      return false;
+    });
+    if (!found) return null;
+    const n = (found as string).toLowerCase();
+    return `${/^(pared|puerta|estanter|palmera|pe[ñn]a|roca)/.test(n) ? 'una' : 'un'} ${n}`;
+  }
+
   /** Valores derivados con equipo (CA, ataque, arma...). */
   get derived(): Derived {
     return derive(this.state.player);
@@ -543,6 +561,7 @@ export class Game {
     this.state.playTimeSec += dt;
     this.updateAnimations(dt);
     if (this.aim && (this.heldDir || this.view.stepT >= 0 || this.phase !== 'player')) this.aim = null;
+    else if (this.aim) this.refreshAim();
     // Transición de entrada en batalla: tras el «!» de quien te ha visto.
     if (this.pendingBattle) {
       this.pendingBattle.timer -= dt;
@@ -906,22 +925,48 @@ export class Game {
     return mapActions(this.state, this.cls);
   }
 
-  /** Enemigos a tiro de una acción: dentro del radio, vistos y con línea de visión. */
-  actionTargets(act: MapAction): Enemy[] {
-    return reachTargets(this.playerPos, this.enemies.filter((e) => !act.bind || !!e.def.pet), act.reach, { los: (a, b) => this.los(a, b), visible: (x, y) => this.isVisible(x, y) });
+  /** Estado de cada enemigo frente a una acción: a tiro o el motivo exacto por el que no. */
+  actionReport(act: MapAction): ReachEntry<Enemy>[] {
+    return reachReport(this.playerPos, this.enemies.filter((e) => !act.bind || !!e.def.pet), act.reach, {
+      los: (a, b) => this.shotLos(a, b), visible: (x, y) => this.isVisible(x, y), blocker: (a, b) => this.blockerName(a, b),
+    });
   }
 
-  /** Entra en modo apuntar (si hay un solo objetivo lo marca). Devuelve un aviso si no se puede. */
+  /** Enemigos a tiro de una acción: dentro del radio, vistos y con línea de visión. */
+  actionTargets(act: MapAction): Enemy[] {
+    return this.actionReport(act).filter((r) => r.ok).map((r) => r.e);
+  }
+
+  /** Motivo por el que la acción está apagada ahora mismo (null = se puede lanzar). Pensado para la UI. */
+  actionWhy(act: MapAction): string | null {
+    if (this.battle || this.pendingBattle || this.phase !== 'player') return 'Ahora no';
+    return actionBlocked(act, this.actionResourceOk(act), this.actionReport(act), this.cls.resource.name.toLowerCase());
+  }
+
+  /** ¿Hay recurso para pagar la acción? */
+  actionResourceOk(act: MapAction): boolean {
+    return act.kind !== 'skill' || this.state.player.mp >= act.cost;
+  }
+
+  /** Entra en modo apuntar: con objetivos a tiro marca el más cercano (o el único). Devuelve un aviso si no se puede. */
   startAim(act: MapAction): string | null {
-    if (!this.canAct || this.inCombat || this.battle || this.pendingBattle) return 'Ahora no.';
-    if (act.kind === 'skill' && this.state.player.mp < act.cost) return `Falta ${this.cls.resource.name.toLowerCase()}.`;
+    if (!this.canAct || this.battle || this.pendingBattle) return 'Ahora no.';
+    const why = this.actionWhy(act);
+    if (why) return `${act.name}: ${why}.`;
     const t = this.actionTargets(act);
-    if (!t.length) return `${act.name}: sin objetivo a tiro.`;
     this.cancelPath();
     this.heldDir = null;
-    this.aim = { act, target: t.length === 1 ? t[0]! : null };
+    this.aim = { act, target: t[0]! };
     this.preview = null;
     return null;
+  }
+
+  /** Mantiene un objetivo válido mientras se apunta (los enemigos se mueven): si el elegido ya no está a tiro, pasa al más cercano. */
+  refreshAim(): void {
+    const a = this.aim;
+    if (!a) return;
+    const tg = this.actionTargets(a.act);
+    if (!a.target || !tg.includes(a.target)) a.target = tg[0] ?? null;
   }
 
   /** El desplegable de habilidades pide (o deja de pedir) el anillo de alcance por defecto. */
@@ -939,11 +984,14 @@ export class Game {
     const a = this.aim;
     if (!a) return null;
     const e = a.target;
-    if (!e || e.hp <= 0 || !this.actionTargets(a.act).includes(e)) return 'Elige un enemigo a tiro.';
-    if (a.act.kind === 'skill') {
-      const sk = this.cls.skills.find((x) => x.id === a.act.id);
-      if (!sk || this.state.player.mp < skillCostOf(this.state.player, sk)) return 'No tienes recurso suficiente.';
+    const tg = this.actionTargets(a.act);
+    if (!e || e.hp <= 0 || !tg.includes(e)) {
+      // Sin elegir (o el elegido se ha alejado): lanza al más cercano a tiro.
+      if (!tg.length) return this.actionWhy(a.act) ?? 'Nadie a tiro';
+      a.target = tg[0]!;
+      return this.castFromMap();
     }
+    if (!this.actionResourceOk(a.act)) return `Falta ${this.cls.resource.name.toLowerCase()}`;
     this.aim = null;
     if (a.act.bind) {
       // Vincular desde el mapa: la runa es la acción de apertura (gratis). Se anota si dormía / no te había notado.
@@ -963,12 +1011,13 @@ export class Game {
   }
 
   /** Datos para dibujar el alcance (anillo) y los enemigos a tiro; null si no hay nada que mostrar. */
-  rangeView(): { x: number; y: number; reach: number; element: Element; color: string; targets: Enemy[]; selected: Enemy | null; aiming: boolean } | null {
+  rangeView(): { x: number; y: number; reach: number; element: Element; color: string; targets: Enemy[]; blocked: ReachEntry<Enemy>[]; selected: Enemy | null; aiming: boolean } | null {
     if (this.battle || this.pendingBattle || this.isDead) return null;
     const act = this.aim?.act ?? this.preview;
     if (!act) return null;
-    const targets = this.actionTargets(act);
-    return { x: this.view.rx, y: this.view.ry, reach: act.reach, element: act.element, color: ELEMENT_COLOR[act.element], targets, selected: this.aim?.target ?? null, aiming: !!this.aim };
+    const rep = this.actionReport(act);
+    const targets = rep.filter((r) => r.ok).map((r) => r.e);
+    return { x: this.view.rx, y: this.view.ry, reach: act.reach, element: act.element, color: ELEMENT_COLOR[act.element], targets, blocked: rep.filter((r) => !r.ok && r.why !== 'alcance' || !r.ok && r.dist <= act.reach + 2.5), selected: this.aim?.target ?? null, aiming: !!this.aim };
   }
 
   /** Datos de la ficha rápida de un enemigo. */

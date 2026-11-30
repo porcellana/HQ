@@ -15,3 +15,10 @@
 .aim-bar button { min-height: 44px; border-radius: 22px; padding: 0 16px; font-size: 0.8em; font-weight: 700; }
 .aim-go { color: #2a1a05; background: linear-gradient(#ffe9a8, #e2b24a 65%, #c4912e); border: 1px solid rgba(255,226,154,0.8); box-shadow: 0 0 18px rgba(232,196,106,0.45); }
 .aim-go:disabled { opacity: 0.4; box-shadow: none; }
+
+/* v0.28: motivos cuando algo no llega */
+.aim-bar .aim-why { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.68em; color: #f3b090; line-height: 1.25; }
+.aim-bar .aim-why span::before { content: "⊘ "; opacity: 0.8; }
+.dr-item .why { flex-basis: 100%; order: 9; font-size: 0.66em; color: #f3b090; line-height: 1.15; margin-top: -4px; }
+.dr-item.act.blocked { flex-wrap: wrap; align-content: center; padding-top: 4px; padding-bottom: 4px; opacity: 0.62; }
+.dr-item.act.blocked .ico, .dr-item.act.blocked .nm { opacity: 0.6; }

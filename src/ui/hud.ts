@@ -254,19 +254,24 @@ export class Hud {
       if (this.aimSig) { this.aimSig = ''; this.aimBar.style.display = 'none'; }
       return;
     }
-    const n = game.actionTargets(aim.act).length;
-    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}` : ''}`;
+    const rep = game.actionReport(aim.act);
+    const ok = rep.filter((r) => r.ok);
+    const n = ok.length;
+    const bad = rep.filter((r) => !r.ok && r.dist <= aim.act.reach + 2.5).slice(0, 3);
+    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${bad.map((b) => b.e.uid + (b.reason ?? '')).join(',')}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}` : ''}`;
     if (sig === this.aimSig) return;
     this.aimSig = sig;
     const t = aim.target;
-    const info = t ? `${t.def.name} · Nv ${t.def.level}` : n > 1 ? 'Toca un enemigo marcado' : 'Sin objetivo';
+    const info = t ? `${t.def.name} · Nv ${t.def.level}${n > 1 ? ` · +${n - 1} a tiro` : ''}` : n > 1 ? 'Toca un enemigo o lanza al más cercano' : (rep[0]?.reason ?? 'Nadie a tiro');
     const go = h('button', { class: 'aim-go', text: `${aim.act.icon} ${aim.act.bind ? 'Vincular' : 'Lanzar'}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
-    if (!t) go.disabled = true;
+    if (!n) go.disabled = true;
+    const whyList = bad.length ? [h('div', { class: 'aim-why' }, bad.map((b) => h('span', { text: `${b.e.def.name} Nv ${b.e.def.level}: ${b.reason ?? ''}` })))] : [];
     this.aimBar.replaceChildren(
       h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.reach)} · ${info}` })]),
       h('button', { class: 'aim-cancel', text: 'Cancelar', onClick: () => game.cancelAim() }),
       go,
       ...(aim.act.bind && t ? [bondBlock(captureInfo(t, game.state))] : []),
+      ...whyList,
     );
     this.aimBar.dataset.el = aim.act.element;
     this.aimBar.style.display = '';

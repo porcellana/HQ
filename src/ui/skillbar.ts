@@ -29,7 +29,7 @@ export class SkillBar {
     const skills = unlockedSkills(game.cls, p.level);
     const potions = p.inventory.filter((x) => { const u = itemDef(x).use; return !!u?.heal && !u.outOfCombatOnly; }).reduce((a, x) => a + x.qty, 0);
     const acts = game.mapActions();
-    const tg = new Map(acts.map((a) => [`${a.kind}:${a.id}`, game.actionTargets(a).length]));
+    const tg = new Map(acts.map((a) => [`${a.kind}:${a.id}`, game.actionWhy(a) ?? '']));
     const sig = [potions, skills.map((s) => s.id).join(','), p.mp, p.hp, acts.map((a) => `${a.kind}${a.id}${tg.get(`${a.kind}:${a.id}`)}`).join(','), game.aim?.act.id ?? ''].join('|');
     if (sig === this.sig) return;
     this.sig = sig;
@@ -38,11 +38,12 @@ export class SkillBar {
         h('span', { class: 'ico', text: ico }), h('span', { class: 'nm', text: name }), badge ? h('span', { class: 'bd', text: badge }) : null,
       ]);
     const actItem = (a: MapAction, desc: string) => {
-      const n = tg.get(`${a.kind}:${a.id}`) ?? 0;
-      const noMp = a.kind === 'skill' && p.mp < a.cost;
-      const why = noMp ? `Falta ${game.cls.resource.name.toLowerCase()}.` : n === 0 ? (a.bind ? 'sin criatura vinculable a tiro' : 'sin objetivo a tiro') : '';
-      const badge = why && !noMp ? (a.bind ? 'sin criatura' : 'sin objetivo') : a.kind === 'skill' ? `${a.cost}` : a.kind === 'item' ? `×${a.qty ?? 1}` : `${Math.round(a.reach)}`;
-      return item(`act el-${a.element}${why ? ' blocked' : ''}`, a.icon, a.name, badge, () => this.onAct(a), why ? `${a.name}: ${why}` : `${desc} · alcance ${Math.round(a.reach)}`);
+      const why = game.actionWhy(a) ?? '';
+      const base = a.kind === 'skill' ? `${a.cost}` : a.kind === 'item' ? `×${a.qty ?? 1}` : `${Math.round(a.reach)}`;
+      return h('button', { class: `dr-item act el-${a.element}${why ? ' blocked' : ''}`, onClick: () => this.onAct(a), attrs: { 'aria-label': a.name, title: why ? `${a.name}: ${why}` : `${desc} · alcance ${Math.round(a.reach)}` } }, [
+        h('span', { class: 'ico', text: a.icon }), h('span', { class: 'nm', text: a.name }), h('span', { class: 'bd', text: why ? '' : base }),
+        why ? h('span', { class: 'why', text: why }) : null,
+      ]);
     };
     const attack = acts.find((a) => a.kind === 'attack');
     this.el.replaceChildren(

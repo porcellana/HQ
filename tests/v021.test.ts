@@ -74,9 +74,9 @@ describe('objetivos a tiro', () => {
     const a = mk(13, 10), b = mk(11, 11);
     expect(reachTargets(o, [a, b], 6, env())[0]).toBe(b);
     const act = { kind: 'skill', id: 'x', name: 'x', icon: '', reach: 5, element: 'fuego', area: false, cost: 4 } as const;
-    expect(actionBlocked(act, 3, 1)).toMatch(/Falta/);
-    expect(actionBlocked(act, 9, 0)).toMatch(/objetivo/);
-    expect(actionBlocked(act, 9, 1)).toBeNull();
+    expect(actionBlocked(act, false, [{ e: 1, dist: 2, ok: true }])).toMatch(/Falta/);
+    expect(actionBlocked(act, true, [])).toMatch(/Nadie/);
+    expect(actionBlocked(act, true, [{ e: 1, dist: 2, ok: true }])).toBeNull();
   });
 });
 
@@ -176,7 +176,7 @@ describe('Game: apuntar y lanzar', () => {
   it('sin objetivo no entra en modo apuntar; con uno lo marca solo; Lanzar inicia la batalla con apertura', () => {
     const g = mkGame();
     const act = g.mapActions().find((a) => a.kind === 'skill' && a.reach === 5)!;
-    expect(g.startAim(act)).toMatch(/sin objetivo/);
+    expect(g.startAim(act)).toMatch(/Nadie a tiro/);
     expect(g.aim).toBeNull();
     const p = g.playerPos;
     const spot = [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3]].map(([dx, dy]) => ({ x: p.x + dx!, y: p.y + dy! })).find((q) => g.zone.isWalkable(q.x, q.y) && g.los(p, q));
@@ -206,7 +206,7 @@ describe('Game: apuntar y lanzar', () => {
     const es = spots.slice(0, 2).map((q, i) => mk(q.x, q.y, 'goblin', i + 1));
     g.enemies.push(...es);
     expect(g.startAim(act)).toBeNull();
-    expect(g.aim?.target).toBeNull();
+    expect(g.aim?.target).toBe([...es].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]);
     g.tapTile(es[1]!.x, es[1]!.y);
     expect(g.pendingBattle?.opener?.targetUid).toBe(es[1]!.uid);
     expect(g.aim).toBeNull();

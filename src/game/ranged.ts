@@ -137,19 +137,52 @@ export function reachDist(ax: number, ay: number, bx: number, by: number): numbe
   return Math.hypot(ax - bx, ay - by);
 }
 
-/** Enemigos a tiro: dentro del radio, vistos y con línea de visión (los pegados no la necesitan). */
-export function reachTargets<E extends Positioned>(
-  origin: { x: number; y: number }, enemies: readonly E[], reach: number,
-  env: { los: (a: { x: number; y: number }, b: { x: number; y: number }) => boolean; visible: (x: number, y: number) => boolean },
-): E[] {
+export type ReachWhy = 'alcance' | 'vista' | 'linea';
+
+export interface ReachEntry<E> {
+  e: E;
+  dist: number;
+  ok: boolean;
+  /** Por qué no llega (sólo si !ok). */
+  why?: ReachWhy;
+  /** Texto corto para la UI («Fuera de alcance (7/6)», «Tras un árbol»…). */
+  reason?: string;
+}
+
+export interface ReachEnv {
+  los: (a: { x: number; y: number }, b: { x: number; y: number }) => boolean;
+  visible: (x: number, y: number) => boolean;
+  /** Nombre de lo que tapa la vista (opcional): «un árbol». */
+  blocker?: (a: { x: number; y: number }, b: { x: number; y: number }) => string | null;
+}
+
+/** Evalúa cada enemigo vivo: a tiro o, si no, el motivo exacto. Ordenado por cercanía. */
+export function reachReport<E extends Positioned>(origin: { x: number; y: number }, enemies: readonly E[], reach: number, env: ReachEnv): ReachEntry<E>[] {
   return enemies
-    .filter((e) => e.hp > 0 && reachDist(origin.x, origin.y, e.x, e.y) <= reach + 0.01 && env.visible(e.x, e.y) && (reachDist(origin.x, origin.y, e.x, e.y) <= MELEE_REACH || env.los(origin, e)))
-    .sort((a, b) => reachDist(origin.x, origin.y, a.x, a.y) - reachDist(origin.x, origin.y, b.x, b.y));
+    .filter((e) => e.hp > 0)
+    .map((e): ReachEntry<E> => {
+      const d = reachDist(origin.x, origin.y, e.x, e.y);
+      if (d > reach + 0.01) return { e, dist: d, ok: false, why: 'alcance', reason: `Fuera de alcance (${Math.ceil(d - 0.01)}/${Math.round(reach)})` };
+      if (!env.visible(e.x, e.y)) return { e, dist: d, ok: false, why: 'vista', reason: 'Fuera de tu vista' };
+      if (d > MELEE_REACH && !env.los(origin, e)) {
+        const b = env.blocker?.(origin, e);
+        return { e, dist: d, ok: false, why: 'linea', reason: b ? `Tras ${b}` : 'Sin línea de visión' };
+      }
+      return { e, dist: d, ok: true };
+    })
+    .sort((a, b) => a.dist - b.dist);
+}
+
+/** Enemigos a tiro: dentro del radio, vistos y con línea de visión (los pegados no la necesitan). */
+export function reachTargets<E extends Positioned>(origin: { x: number; y: number }, enemies: readonly E[], reach: number, env: ReachEnv): E[] {
+  return reachReport(origin, enemies, reach, env).filter((r) => r.ok).map((r) => r.e);
 }
 
 /** Motivo por el que una acción no se puede usar ahora (null = se puede). */
-export function actionBlocked(a: MapAction, mp: number, targets: number, costName = 'recurso'): string | null {
-  if (a.kind === 'skill' && mp < a.cost) return `Falta ${costName}.`;
-  if (targets === 0) return 'Sin objetivo a tiro.';
-  return null;
+export function actionBlocked(_a: MapAction, resourceOk: boolean, report: readonly ReachEntry<unknown>[], costName = 'recurso'): string | null {
+  if (!resourceOk) return `Falta ${costName}`;
+  if (report.some((r) => r.ok)) return null;
+  if (!report.length) return 'Nadie a tiro';
+  const near = report[0]!;
+  return near.reason ?? 'Nadie a tiro';
 }
