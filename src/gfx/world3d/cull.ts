@@ -24,7 +24,7 @@ export function boxVisible(p: Float32Array, x0: number, y0: number, z0: number, 
 }
 
 /** Decorado diminuto: sólo se dibuja cerca. */
-const TINY = /^(tuft|pebble|reed|lily|mushroom|flowers|stalacmini)/;
+const TINY = /^(tuft|pebble|reed|lily|mushroom|flowers|stalacmini|leaf|sprout|fern|cattail|bubbles)/;
 /** Elementos altos que se ven de lejos y no se recortan por distancia. */
 const TALL = /^(tree|pine|snowpine|palm|dead|cactus|chimney|streetlamp|lamp|tent|well|crystal|brazier|stalag|torch|campfire|rock)/;
 

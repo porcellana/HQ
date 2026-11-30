@@ -4,6 +4,7 @@
  * montañas por altura, agua derivada de la altura y objetos como instancias por modelo.
  */
 import { MeshBuilder, hexRgb, hash2, mix, shade, vnoise, type RGB } from './mesh';
+import { patchOf, patchTone, splatColor, groundDetail, type GroundDetail } from './groundblend';
 
 export interface Grid3D {
   width: number;
@@ -83,6 +84,8 @@ export class Geo {
   readonly mdepth: Uint8Array;
   readonly amp: number;
   readonly snowy: boolean;
+  /** Bioma dominante deducido de las casillas (decide el detalle del suelo). */
+  readonly biome: 'prado' | 'bosque' | 'desierto' | 'nieve' | 'pantano' | 'cueva';
   static readonly C: TileClass[] = ['ground', 'water', 'wall', 'mount', 'roof', 'deck'];
 
   constructor(readonly g: Grid3D, readonly battle = false) {
@@ -90,15 +93,21 @@ export class Geo {
     this.h = g.height;
     this.cls = new Uint8Array(this.w * this.h);
     this.sp = new Array<string>(this.w * this.h);
-    let snow = 0;
+    let snow = 0, tre = 0, des = 0, swp = 0, cav = 0;
     for (let y = 0; y < this.h; y++)
       for (let x = 0; x < this.w; x++) {
         const s = g.sprite(x, y);
         this.sp[y * this.w + x] = s;
         this.cls[y * this.w + x] = Geo.C.indexOf(t3(s).c);
         if (s === 'snow' || s === 'snowPine' || s === 'ice') snow++;
+        else if (s === 'tree' || s === 'pine') tre++;
+        else if (s === 'sand' || s === 'cactus' || s === 'palm') des++;
+        else if (s === 'mud' || s === 'swampWater' || s === 'deadTree') swp++;
+        else if (s === 'caveFloor' || s === 'cryptFloor') cav++;
       }
-    this.snowy = snow / (this.w * this.h) > 0.12;
+    const area = this.w * this.h;
+    this.snowy = snow / area > 0.12;
+    this.biome = this.snowy ? 'nieve' : des / area > 0.22 ? 'desierto' : swp / area > 0.12 ? 'pantano' : tre / area > 0.14 ? 'bosque' : cav / area > 0.2 ? 'cueva' : 'prado';
     this.amp = battle ? 0 : g.kind === 'wild' || g.kind === 'world' ? 0.5 : g.kind === 'town' ? 0.14 : 0;
     this.mdepth = new Uint8Array(this.w * this.h);
     for (let y = 0; y < this.h; y++)
@@ -262,7 +271,7 @@ function occlusion(geo: Geo, x: number, y: number): number {
   return 0;
 }
 
-export interface BuildOpts { density: number; /** Escenario de batalla: suelo liso, sin antorchas ni braseros. */ battle?: boolean }
+export interface BuildOpts { density: number; /** Subdivisiones por casilla del suelo orgánico (2..4). */ sub?: number; /** Escenario de batalla: suelo liso, sin antorchas ni braseros. */ battle?: boolean }
 
 export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = { density: 1 }): ChunkData {
   const T = new MeshBuilder(), Wm = new MeshBuilder();
@@ -295,6 +304,21 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
     return shade(c, 1 - 0.4 * o);
   };
 
+  const organic = geo.amp > 0 && !opts.battle;
+  // Oclusión (x) y agua cercana (y) por esquina: compartidas entre casillas, así no hay cortes.
+  const vocc = (vx: number, vy: number): [number, number] => {
+    let occ = 0, wat = 0;
+    for (const [ox, oy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+      const tx = vx + ox!, ty = vy + oy!;
+      occ += occlusion(geo, tx, ty);
+      if (geo.klass(tx, ty) === 'water') wat++;
+    }
+    return [occ / 4, wat / 4];
+  };
+  const bil = (q: ReadonlyArray<[number, number]>, u: number, v: number, i: 0 | 1): number => (q[0]![i] * (1 - u) + q[1]![i] * u) * (1 - v) + (q[3]![i] * (1 - u) + q[2]![i] * u) * v;
+  let curPh = 0, curPx = 0, curPz = 0;
+  const sampler = (tx: number, ty: number): RGB => patchTone(groundColor(geo, tx, ty, curPh), patchOf(geo.spriteAt(tx, ty)), curPx, curPz, geo.g.seed);
+
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const k = geo.klass(x, y);
@@ -305,9 +329,10 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
       if (k === 'ground' || k === 'mount' || k === 'water' || k === 'deck') {
         const own = k === 'mount' ? groundColor(geo, x, y, (hv[0]! + hv[1]! + hv[2]! + hv[3]!) / 4) : groundColor(geo, x, y, 0);
         const own1 = k === 'ground' ? 0.5 : 0.25;
-        const cc = [vcolor(x, y, own, own1), vcolor(x + 1, y, own, own1), vcolor(x + 1, y + 1, own, own1), vcolor(x, y + 1, own, own1)] as [RGB, RGB, RGB, RGB];
+        const cc = organic ? null : ([vcolor(x, y, own, own1), vcolor(x + 1, y, own, own1), vcolor(x + 1, y + 1, own, own1), vcolor(x, y + 1, own, own1)] as [RGB, RGB, RGB, RGB]);
+        const oc = organic ? ([vocc(x, y), vocc(x + 1, y), vocc(x + 1, y + 1), vocc(x, y + 1)] as const) : null;
         // Subdivisión suave: alturas con interpolación curva y normales del relieve (sin facetas).
-        const SUB = geo.amp > 0 || k === 'mount' || sp === 'caveFloor' ? 3 : 1;
+        const SUB = organic ? Math.max(2, Math.min(4, opts.sub ?? (dens < 0.5 ? 2 : 4))) : geo.amp > 0 || k === 'mount' || sp === 'caveFloor' ? 3 : 1;
         const gv: Array<{ p: number[]; n: number[]; c: RGB }> = [];
         const e = 0.18;
         for (let j = 0; j <= SUB; j++)
@@ -320,9 +345,21 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
               const l = Math.hypot(gx, 2 * e, gz);
               n = [-gx / l, (2 * e) / l, -gz / l];
             }
-            const bl = mix(mix(cc[0], cc[1], u), mix(cc[3], cc[2], u), v);
-            const patch = opts.battle ? 0.95 + 0.1 * vnoise(px * 0.32, pz * 0.32, geo.g.seed + 3) : k === 'ground' && geo.amp > 0 ? 0.93 + 0.14 * vnoise(px * 0.45, pz * 0.45, geo.g.seed + 3) : 0.97 + 0.06 * hash2(x, y, 11);
-            gv.push({ p: [px, ph, pz], n, c: shade(bl, patch) });
+            let fc: RGB;
+            if (organic && oc) {
+              curPh = ph;
+              curPx = px; curPz = pz;
+              const sharp = k === 'ground' ? 0.8 : 0.35;
+              let c0 = splatColor(sampler, px, pz, geo.g.seed, sharp);
+              const occ = bil(oc, u, v, 0), wat = bil(oc, u, v, 1);
+              if (wat > 0.01 && wat < 0.99) c0 = mix(c0, WET, 0.45 * Math.min(1, wat * 1.6));
+              fc = shade(c0, 1 - 0.46 * occ);
+            } else {
+              const bl = mix(mix(cc![0], cc![1], u), mix(cc![3], cc![2], u), v);
+              const patch = opts.battle ? 0.95 + 0.1 * vnoise(px * 0.32, pz * 0.32, geo.g.seed + 3) : k === 'ground' && geo.amp > 0 ? 0.93 + 0.14 * vnoise(px * 0.45, pz * 0.45, geo.g.seed + 3) : 0.97 + 0.06 * hash2(x, y, 11);
+              fc = shade(bl, patch);
+            }
+            gv.push({ p: [px, ph, pz], n, c: fc });
           }
         const gi = (i: number, j: number): { p: number[]; n: number[]; c: RGB } => gv[j * (SUB + 1) + i]!;
         for (let j = 0; j < SUB; j++)
@@ -375,13 +412,8 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
               if (h2 < 0.05 * dens && y < 16) addInst('reed', x + h1, gy, y + h3, h1 * 9, 0.4 + h3 * 0.3);
             } else if (h1 < 0.1 * dens && sp !== 'woodFloor' && sp !== 'dock') addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.5 + h2 * 0.7, sp === 'snow' ? [0.9, 0.95, 1] : [1, 1, 1]);
           } else {
-            if (outdoor && (sp === 'grass' || sp === 'flowers') && h1 < 0.7 * dens) {
-              const n = h2 < 0.35 && dens > 0.6 ? 2 : 1;
-              for (let i = 0; i < n; i++) addInst('tuft', x + 0.15 + hash2(x, y, 30 + i) * 0.7, gy, y + 0.15 + hash2(x, y, 40 + i) * 0.7, h3 * 6.28, 0.8 + h2 * 0.6, [0.9 + h3 * 0.2, 0.9 + h1 * 0.2, 0.9]);
-            }
-            if ((sp === 'dirt' || sp === 'gravel' || sp === 'mud') && h1 < 0.18 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.6 + h2 * 0.8);
-            if (sp === 'snow' && h1 < 0.07 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.7, [0.9, 0.95, 1]);
-            if (sp === 'caveFloor' && h1 < 0.05 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.8);
+            if (outdoor) groundDetails(geo, x, y, sp, gy, dens, addInst);
+            else if (sp === 'caveFloor' && h1 < 0.05 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.8);
             const rockNear = geo.g.kind === 'dungeon' && (geo.isRock(x - 1, y) || geo.isRock(x + 1, y) || geo.isRock(x, y - 1) || geo.isRock(x, y + 1));
             if (sp === 'caveFloor' && h2 < (rockNear ? 0.045 : 0.012)) {
               const hue = hash2(x, y, 61);
@@ -548,6 +580,39 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
   return { cx, cz, terrain: T.toArray(), water: Wm.toArray(), inst, lights };
 }
 
+
+const LEAF_COLS: RGB[] = [[1.25, 0.8, 0.35], [1.0, 0.55, 0.25], [0.85, 0.85, 0.35], [0.7, 0.45, 0.25]];
+/** Detalle del suelo al aire libre: hierba en 4 tonos por parches, hojas, brotes, helechos, setas, tocones y guijarros. */
+function groundDetails(geo: Geo, x: number, y: number, sp: string, gy: number, dens: number, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void): void {
+  const d: GroundDetail = groundDetail(sp, geo.biome);
+  const sd = geo.g.seed;
+  const r = (s: number): number => hash2(x, y, s);
+  const px = x + 0.5, pz = y + 0.5;
+  const rx = (s: number): number => x + 0.12 + hash2(x, y, s) * 0.76, rz = (s: number): number => y + 0.12 + hash2(x, y, s + 1) * 0.76;
+  const tone = vnoise(px * 0.2, pz * 0.2, sd + 70), dry = vnoise(px * 0.09, pz * 0.09, sd + 71);
+  if (d.tuft > 0 && r(21) < d.tuft * dens) {
+    const n = 1 + (r(22) < 0.4 * dens ? 1 : 0) + (dens > 0.9 && r(24) < 0.3 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const j = hash2(x, y, 33 + i);
+      // 4 tonos por parches coherentes: claro, medio, oscuro azulado y seco.
+      let tc: RGB = tone > 0.66 ? [1.1, 1.08, 0.78] : tone < 0.32 ? [0.78, 0.97, 0.9] : [0.92 + j * 0.16, 0.94 + j * 0.1, 0.9];
+      if (dry > 0.72) tc = [1.2, 0.98, 0.62];
+      if (geo.biome === 'nieve') tc = [1.15, 1.2, 1.25];
+      if (geo.biome === 'desierto') tc = [1.25, 1.1, 0.7];
+      add('tuft', rx(30 + i * 2), gy, rz(30 + i * 2), j * 6.28, 0.8 + hash2(x, y, 50 + i) * 0.7, tc);
+    }
+  }
+  if (d.flower > 0 && r(25) < d.flower * dens) add('flowers', rx(26), gy, rz(26), r(27) * 6.28, 0.7 + r(28) * 0.6);
+  if (d.pebble > 0 && r(29) < d.pebble * dens) add('pebble', rx(58), gy, rz(58), r(20) * 20, 0.6 + r(19) * 0.9, sp === 'snow' ? [0.9, 0.95, 1.1] : [0.9 + r(18) * 0.2, 0.9 + r(18) * 0.2, 0.9]);
+  if (d.leaf > 0 && r(41) < d.leaf * dens) add('leaf', rx(42), gy + 0.01, rz(42), r(43) * 6.28, 0.7 + r(44) * 0.8, LEAF_COLS[Math.floor(r(45) * LEAF_COLS.length)]!);
+  if (d.sprout > 0 && r(46) < d.sprout * dens) add('sprout', rx(47), gy, rz(47), r(48) * 6.28, 0.7 + r(49) * 0.6);
+  if (d.fern > 0 && r(51) < d.fern * dens) add('fern', rx(52), gy, rz(52), r(53) * 6.28, 0.8 + r(54) * 0.7, [0.85 + r(55) * 0.3, 1, 0.85]);
+  if (d.mushroom > 0 && r(56) < d.mushroom * dens) {
+    const n = 1 + (r(57) < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) add('mushroom', rx(60 + i * 2), gy, rz(60 + i * 2), r(62) * 9, 0.7 + hash2(x, y, 64 + i) * 0.7);
+  }
+  if (d.stub > 0 && r(66) < d.stub * dens) add('stump', rx(67), gy, rz(67), r(69) * 6.28, 0.8 + r(70) * 0.5);
+}
 
 /** ¿Hay roca orgánica en alguna casilla vecina (3x3)? */
 function rockTouch(geo: Geo, x: number, y: number): boolean {

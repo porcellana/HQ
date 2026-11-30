@@ -72,7 +72,7 @@ precision highp float;
 in vec3 vCol; in vec3 vNrm; in vec3 vWorld; in float vEmis;
 uniform vec3 uCam; uniform vec3 uFogCol; uniform float uFogDen; uniform float uFogOff;
 uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbTop; uniform vec3 uAmbBot;
-uniform vec4 uFlash;
+uniform vec4 uFlash; uniform float uTime; uniform vec4 uDetP;
 uniform float uDis; uniform float uDisY; uniform vec3 uDisCol; uniform float uWin;
 uniform vec4 uL[${MAXL}]; uniform vec3 uLC[${MAXL}]; uniform int uNL;
 uniform highp sampler2DShadow uSh; uniform mat4 uShVP; uniform vec4 uShP;
@@ -109,7 +109,9 @@ void main(){
   float wrap = clamp((dot(n, normalize(uSunDir)) + 0.45) / 1.45, 0.0, 1.0);
   float d = wrap * wrap * (3.0 - 2.0 * wrap);
   float sh = shadowAt(vWorld, n);
-  vec3 lit = amb * (0.84 + 0.16 * sh) + uSunCol * d * 0.82 * sh;
+  // Luz cálida / sombra fría: da relieve y color a la escena sin coste.
+  vec3 tintL = mix(vec3(0.9, 0.96, 1.08), vec3(1.04, 1.0, 0.94), d);
+  vec3 lit = (amb * (0.84 + 0.16 * sh) + uSunCol * d * 0.82 * sh) * tintL;
   // Contraluz suave en los bordes (aspecto de cuento).
   float rim = pow(1.0 - max(dot(n, V), 0.0), 2.6);
   lit += (uAmbTop * 0.55 + uSunCol * 0.2) * rim * 0.26;
@@ -120,6 +122,27 @@ void main(){
     lit += uLC[i] * a * a * (0.55 + 0.45 * max(dot(n, dv / max(dist, 0.001)), 0.0));
   }
   vec3 col = vCol * lit;
+  if (uDetP.x > 0.5 && vEmis < 0.5) {
+    // Micro-detalle del terreno: variación fina, estratos en acantilados y charcos tras la lluvia.
+    vec2 q = vWorld.xz;
+    float up = smoothstep(0.55, 0.92, n.y);
+    float g1 = fgN(q * 3.3), g2 = fgN(q * 11.0 + 4.0);
+    col *= mix(1.0, 0.9 + 0.12 * g1 + 0.07 * g2, up);
+    float steep = 1.0 - smoothstep(0.35, 0.75, n.y);
+    float band = sin(vWorld.y * 12.0 + fgN(q * 1.7 + vWorld.y) * 4.5) * 0.5 + 0.5;
+    col *= 1.0 - steep * (0.18 * band + 0.1 * fgN(vec2(q.x + q.y, vWorld.y) * 5.0));
+    col = mix(col, col * vec3(0.78, 0.95, 0.7), steep * smoothstep(0.55, 0.8, fgN(vec2(q.x * 2.0 + q.y, vWorld.y * 1.3))) * 0.45);
+    if (uDetP.y > 0.01) {
+      float pm = smoothstep(0.56, 0.64, fgF(q * 0.55 + 3.0)) * up * uDetP.y;
+      col *= 1.0 - 0.18 * uDetP.y * up;
+      float rip = 0.5 + 0.5 * sin(length(fract(q * 1.6) - 0.5) * 38.0 - uTime * 7.0 + fgH(floor(q * 1.6)) * 6.0);
+      col = mix(col, uFogCol * 0.95 + uSunCol * 0.06 + rip * 0.05, pm * 0.55);
+    }
+  }
+  if (uDetP.z > 0.0) {
+    float cs = fgF(vWorld.xz * 0.05 + vec2(uTime * 0.02, uTime * 0.011));
+    col *= 1.0 - uDetP.z * smoothstep(0.5, 0.74, cs) * 0.26;
+  }
   if (vEmis > 0.5) col = vCol * 1.25;
   if (vEmis > 1.5) {
     // Ventana: cristal oscuro de día, luz cálida de noche.
@@ -157,42 +180,62 @@ export const WATER_FS = `#version 300 es
 precision highp float;
 in vec3 vCol; in vec3 vWorld; in float vDeep;
 uniform vec3 uCam; uniform vec3 uFogCol; uniform float uFogDen; uniform float uFogOff; uniform float uTime;
-uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uAmbTop;
+uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uSkyTop; uniform vec3 uAmbTop;
+uniform vec4 uRip; uniform float uQ;
 uniform vec4 uL[${MAXL}]; uniform vec3 uLC[${MAXL}]; uniform int uNL;
 ${FOG_GLSL}
 out vec4 o;
 void main(){
   vec2 p = vWorld.xz;
   float t = uTime;
-  vec3 n = normalize(vec3(
-    cos(p.x*2.3 + t*1.2)*0.11 + cos(p.y*3.1 - p.x*1.1 + t*0.9)*0.08,
-    1.0,
-    sin(p.y*2.1 + t*1.0)*0.11 + sin(p.x*2.7 + p.y*1.3 - t*1.1)*0.08));
+  // Dos campos de olas que se cruzan (normales animadas en direcciones distintas) + onda fina.
+  vec2 w1 = vec2(cos(p.x*2.3 + t*1.2) * 0.11 + cos(p.y*3.1 - p.x*1.1 + t*0.9) * 0.08, sin(p.y*2.1 + t*1.0) * 0.11 + sin(p.x*2.7 + p.y*1.3 - t*1.1) * 0.08);
+  vec2 w2 = (vec2(fgN(p*2.6 + vec2(t*0.35, t*0.2)), fgN(p*2.6 + vec2(-t*0.25, t*0.3) + 9.0)) - 0.5) * 0.42;
+  vec2 w3 = (vec2(fgN(p*7.0 + vec2(-t*0.6, t*0.4)), fgN(p*7.0 + vec2(t*0.5, t*0.2) + 4.0)) - 0.5) * 0.16 * uQ;
+  // Ondas al caminar por agua poco profunda.
+  float rd = distance(p, uRip.xy);
+  float ra = uRip.z;
+  float ring = sin((rd - ra * 1.6) * 16.0) * exp(-ra * 1.7) * smoothstep(ra * 1.6 + 0.35, ra * 1.6, rd) * smoothstep(0.0, 0.3, rd) * uRip.w;
+  vec2 rg = normalize(p - uRip.xy + 0.0001) * ring * 0.18;
+  vec3 n = normalize(vec3(w1.x + w2.x + w3.x + rg.x, 1.0, w1.y + w2.y + w3.y + rg.y));
   vec3 V = normalize(uCam - vWorld);
   float fres = pow(1.0 - max(dot(V, n), 0.0), 3.0);
-  vec3 shallow = vCol * 1.35 + vec3(0.05, 0.1, 0.08);
-  vec3 deep = vCol * 0.55;
-  vec3 col = mix(shallow, deep, smoothstep(0.0, 1.0, vDeep));
+  // Color por profundidad: turquesa claro en la orilla, azul profundo en el centro.
+  vec3 turq = mix(vCol * 1.3, vec3(0.2, 0.72, 0.66), 0.42) + vec3(0.04, 0.08, 0.05);
+  vec3 deep = vCol * 0.5;
+  float dp = smoothstep(0.0, 1.0, vDeep);
+  vec3 col = mix(turq, deep, dp);
   col = col * (uAmbTop * 0.55 + 0.45) + uSunCol * 0.1;
-  col = mix(col, uSky, fres * 0.55);
+  // Reflejo del cielo con degradado y nubes suaves.
+  vec3 R = reflect(-V, n);
+  float ry = clamp(R.y, 0.0, 1.0);
+  vec3 skyC = mix(uSky, uSkyTop, smoothstep(0.0, 0.7, ry));
+  skyC += (fgN(R.xz / (ry + 0.3) * 1.6 + t * 0.02) - 0.5) * 0.22 * vec3(1.0);
+  col = mix(col, skyC, clamp(fres * 0.75 + 0.06, 0.0, 0.85));
   vec3 H = normalize(normalize(uSunDir) + V);
-  float spec = pow(max(dot(n, H), 0.0), 260.0);
-  col += uSunCol * spec * 0.45;
-  float sp = sin(p.x*9.0 + t*2.0) * sin(p.y*8.0 - t*1.7);
-  col += vec3(0.5, 0.65, 0.7) * smoothstep(0.9, 1.0, sp) * 0.12 * uSunCol;
+  float spec = pow(max(dot(n, H), 0.0), 220.0) * 0.55 + pow(max(dot(n, H), 0.0), 40.0) * 0.08;
+  col += uSunCol * spec;
+  // Destellos del sol: puntitos que centellean.
+  float gl = fgH(floor(p * 7.0)) ;
+  float tw = pow(max(sin(t * (1.5 + gl * 3.0) + gl * 60.0), 0.0), 8.0);
+  vec2 gc = fract(p * 7.0) - 0.5;
+  col += uSunCol * smoothstep(0.75, 1.0, gl) * tw * 0.5 * smoothstep(0.2, 0.8, dot(n, H)) * (1.0 - smoothstep(0.05, 0.3, length(gc)));
   for (int i = 0; i < ${MAXL}; i++) {
     if (i >= uNL) break;
     float dist = distance(uL[i].xyz, vWorld);
     float a = clamp(1.0 - dist / uL[i].w, 0.0, 1.0);
     col += uLC[i] * a * a * 0.6 * (0.7 + 0.3 * sin(p.x*7.0 + t*2.0));
   }
-  float foam = (1.0 - smoothstep(0.0, 0.2, vDeep)) * (0.55 + 0.45 * sin(t*2.2 + p.x*4.0 + p.y*3.0));
-  float foam2 = smoothstep(0.55, 0.9, sin(p.x*5.0 + t) * sin(p.y*5.0 + t*0.8)) * (1.0 - smoothstep(0.0, 0.5, vDeep));
-  col = mix(col, vec3(0.92, 0.97, 1.0) * (0.5 + 0.5 * length(uAmbTop)), clamp(foam * 0.6 + foam2 * 0.1, 0.0, 1.0));
+  // Espuma de orilla (encaje animado con ruido) y de oleaje.
+  float edge = 1.0 - smoothstep(0.0, 0.26, vDeep + (fgN(p * 4.0 + t * 0.3) - 0.5) * 0.12);
+  float lace = smoothstep(0.35, 0.7, fgN(p * 9.0 + vec2(t * 0.25, -t * 0.2))) * (0.6 + 0.4 * sin(t * 1.4 + p.x * 2.0 + p.y * 1.5));
+  float foam = clamp(edge * (0.4 + 0.7 * lace), 0.0, 1.0);
+  col = mix(col, vec3(0.95, 0.98, 1.0) * (0.55 + 0.45 * length(uAmbTop)), foam * 0.85);
   float dc = max(distance(vWorld, uCam) - uFogOff, 0.0);
   float f = clamp(1.0 - exp(-pow(dc * uFogDen, 2.0)), 0.0, 1.0);
   col = mix(col, uFogCol, f);
-  float alpha = mix(0.6, 0.93, smoothstep(0.0, 0.6, vDeep)) + foam * 0.2;
+  // Transparencia con profundidad: se ve el lecho junto a la orilla.
+  float alpha = mix(0.5, 0.94, smoothstep(0.0, 0.7, vDeep)) + foam * 0.3 + fres * 0.1;
   vec4 fg = fogApply(col, vWorld, uFogCol);
   o = vec4(fg.rgb, clamp(mix(alpha, 1.0, fg.a), 0.0, 1.0));
 }`;

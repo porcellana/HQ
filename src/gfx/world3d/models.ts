@@ -6,6 +6,7 @@
 import { MeshBuilder, STRIDE, hexRgb, mix, shade, type RGB } from './mesh';
 import type { PetTraits } from '@/data/schema';
 import { buildForm, headFactor } from './petform';
+import { extraProps } from './props2';
 
 const c = hexRgb;
 const EMIS = 2;
@@ -343,7 +344,7 @@ function props(): Record<string, () => MeshBuilder> {
   };
 }
 
-const PROPS = props();
+const PROPS = { ...props(), ...extraProps() };
 /** Ojo con brillo especular (punto blanco) para que las criaturas tengan mirada. */
 function glintEye(m: MeshBuilder, x: number, y: number, z: number, rx: number, ry: number, col: RGB): void {
   m.ball(x, y, z, rx, ry, 0.014, col, { seg: 7, ring: 5, lo: 1, hi: 1.05 });

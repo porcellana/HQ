@@ -38,7 +38,7 @@ import { burstSprites } from './fx3d';
 import { weatherLook, weatherTint, pickWeather, setActiveWeather, WeatherFx, type Weather } from './weather';
 import { drawWeather } from './weatherDraw';
 import { envFor, zoneStyle, type Env, type ParticleKind, type ZoneStyle } from './style';
-import { buildChunk, buildSkirt, chunksInRadius, CHUNK, Geo, type ChunkData, type Light } from './terrain';
+import { buildChunk, buildSkirt, chunksInRadius, CHUNK, WATER_Y, Geo, type ChunkData, type Light } from './terrain';
 import { ident, invert, lookAt, mul, perspective, project, trs, unprojectRay, type Mat4 } from './mat';
 
 interface Gpu { buf: WebGLBuffer; n: number }
@@ -120,6 +120,11 @@ export class Renderer3D {
   /** Sólo para depurar: fuerza un clima concreto. */
   weatherForce: Weather | null = null;
   private weatherFx = new WeatherFx();
+  private wetK = 0;
+  /** Ondas del agua poco profunda: x, z, edad, fuerza. */
+  private rip = new Float32Array([0, 0, 9, 0]);
+  private ripLast = { x: 0, z: 0 };
+  private detP = new Float32Array(4);
   private weather: Weather = 'despejado';
   private dtLast = 0.016;
   /** Con las estadísticas activas se cuentan llamadas de dibujo y triángulos. */
@@ -175,8 +180,8 @@ export class Renderer3D {
     const mk = (vs: string, fs: string, uniforms: string[]): Prog => makeProg(gl, vs, fs, uniforms);
     const lightU = ['uL', 'uLC', 'uNL'];
     this.progs = {
-      world: mk(WORLD_VS, WORLD_FS, ['uVP', 'uModel', 'uTime', 'uWind', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uAmbTop', 'uAmbBot', 'uFlash', 'uDis', 'uDisY', 'uDisCol', 'uWin', 'uSh', 'uShVP', 'uShP', ...FOGU, ...lightU]),
-      water: mk(WATER_VS, WATER_FS, ['uVP', 'uTime', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uSky', 'uAmbTop', ...FOGU, ...lightU]),
+      world: mk(WORLD_VS, WORLD_FS, ['uVP', 'uModel', 'uTime', 'uWind', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uAmbTop', 'uAmbBot', 'uFlash', 'uDis', 'uDisY', 'uDisCol', 'uWin', 'uSh', 'uShVP', 'uShP', 'uDetP', ...FOGU, ...lightU]),
+      water: mk(WATER_VS, WATER_FS, ['uVP', 'uTime', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uSky', 'uSkyTop', 'uAmbTop', 'uRip', 'uQ', ...FOGU, ...lightU]),
       blob: mk(BLOB_VS, BLOB_FS, ['uVP', 'uModel', 'uAlpha', 'uTint']),
       part: mk(PART_VS, PART_FS, ['uVP', 'uCenter', 'uTime', 'uVel', 'uSize', 'uScale', 'uGround', 'uBox', 'uBoxH', 'uColor']),
       mist: mk(MIST_VS, MIST_FS, ['uVP', 'uCenter', 'uSize', 'uFogCol', 'uLayer', ...FOGU]),
@@ -702,6 +707,11 @@ export class Renderer3D {
     gl.uniform3fv(P.u.uAmbBot!, env.ambBottom);
     gl.uniform1f(P.u.uWin!, env.windows);
     gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
+    // Detalle del terreno: charcos con lluvia (se secan despacio) y sombras de nubes en días claros.
+    this.wetK += (wl.wet * this.weatherFx.level - this.wetK) * Math.min(1, dt * (wl.wet > 0 ? 0.6 : 0.08));
+    const cloudSh = !enclosed && outdoor ? (1 - night) * (1 - wl.grey * 0.7) * (this.quality === 'baja' ? 0 : 1) : 0;
+    this.detP[1] = this.wetK; this.detP[2] = cloudSh;
+    gl.uniform4f(P.u.uDetP!, 0, this.detP[1]!, this.detP[2]!, 0);
     gl.uniform4fv(P.u.uL!, lpos);
     gl.uniform3fv(P.u.uLC!, lcol);
     gl.uniform1i(P.u.uNL!, nl);
@@ -717,6 +727,7 @@ export class Renderer3D {
     this.fogUniforms(P, fogOn);
 
     // Terreno e instancias (con detalle por distancia).
+    gl.uniform4f(P.u.uDetP!, this.quality === 'baja' ? 0 : 1, this.detP[1]!, this.detP[2]!, 0);
     if (cur.skirt) {
       this.noInstance();
       this.bindMesh(cur.skirt);
@@ -729,6 +740,7 @@ export class Renderer3D {
         gl.drawArrays(gl.TRIANGLES, 0, c.terrain.n);
       }
     }
+    gl.uniform4f(P.u.uDetP!, 0, this.detP[1]!, this.detP[2]!, 0);
     const lod = { decorDist: q.decorDist * (dist > 18 ? 1.3 : 1), instDist: q.instDist * (dist > 18 ? 1.3 : 1) };
     for (const c of visible) this.drawInst(c, Math.hypot((c.cx + 0.5) * CHUNK - this.cam.x, (c.cz + 0.5) * CHUNK - this.cam.z) - CHUNK * 0.5, lod);
     this.noInstance();
@@ -750,6 +762,15 @@ export class Renderer3D {
     gl.uniformMatrix4fv(P.u.uModel!, false, I);
 
     // Agua (translúcida) y partículas.
+    {
+      // Ondas al caminar por agua poco profunda.
+      const rr = this.rip;
+      rr[2] = Math.min(9, rr[2]! + dt);
+      if (py < WATER_Y + 0.05 && Math.hypot(px - this.ripLast.x, pz - this.ripLast.z) > 0.45) {
+        rr[0] = px; rr[1] = pz; rr[2] = 0; rr[3] = 1;
+        this.ripLast.x = px; this.ripLast.z = pz;
+      }
+    }
     this.drawWater(visible, env, fogDen, dist * 0.8, lpos, lcol, nl, fogOn);
     if (fogOn && this.quality !== 'baja') this.drawMist(env, Math.min(radius, 44));
     if (this.weather === 'despejado' || style.particles === 'nieve') this.drawParticles(style, env, px, py, pz, q.particles, style.particles);
@@ -1661,6 +1682,9 @@ export class Renderer3D {
     gl.uniform3fv(P.u.uSunDir!, env.sunDir);
     gl.uniform3fv(P.u.uSunCol!, env.sunCol);
     gl.uniform3fv(P.u.uSky!, env.skyHorizon);
+    gl.uniform3fv(P.u.uSkyTop!, env.skyTop);
+    gl.uniform1f(P.u.uQ!, this.quality === 'baja' ? 0 : 1);
+    gl.uniform4f(P.u.uRip!, this.rip[0]!, this.rip[1]!, this.rip[2]!, this.rip[3]!);
     gl.uniform3fv(P.u.uAmbTop!, env.ambTop);
     gl.uniform4fv(P.u.uL!, lpos);
     gl.uniform3fv(P.u.uLC!, lcol);
