@@ -319,7 +319,19 @@ void main(){
     vec3 cc = mix(uHor, vec3(1.0), 0.7) * (0.65 + 0.35 * length(uSunCol));
     cc = mix(cc, cc * vec3(0.16, 0.2, 0.34) + uHor * 0.2, clamp(uStars * 1.4, 0.0, 1.0));
     cc += uWarm.rgb * uWarm.w * 0.35;
-    col = mix(col, cc, cl * 0.55);
+    // Segunda capa más alta y lenta (parallax) y bordes dorados cerca del sol.
+    vec2 uv2 = dir.xz / (y + 0.55) * 0.9 + vec2(-uTime * 0.005, uTime * 0.003) + 11.0;
+    float c2 = vn(uv2 * 1.3) * 0.6 + vn(uv2 * 3.1) * 0.4;
+    float cl2 = smoothstep(0.5, 0.78, c2) * smoothstep(0.03, 0.3, y);
+    vec3 cc2 = cc * 0.92;
+    col = mix(col, cc2, cl2 * 0.3);
+    float rim = pow(sd, 5.0) * (1.0 - cl) ;
+    cc += uSunCol * pow(sd, 4.0) * 0.5 * (0.4 + 0.6 * (1.0 - smoothstep(0.52, 0.8, c)));
+    col = mix(col, cc, cl * 0.58);
+    // Rayos de sol baratos: haces angulares alrededor del sol, más visibles con el sol bajo.
+    float ang = atan(dot(dir, normalize(cross(normalize(uSunDir), vec3(0.0, 1.0, 0.01)))), dot(dir, normalize(cross(vec3(0.0, 1.0, 0.01), cross(normalize(uSunDir), vec3(0.0, 1.0, 0.01))))));
+    float ray = pow(sd, 7.0) * (0.55 + 0.45 * vn(vec2(ang * 9.0, uTime * 0.05))) * (0.4 + uWarm.w * 0.8) * (1.0 - uStars);
+    col += uSunCol * ray * 0.16 + rim * 0.0;
     vec2 g = dir.xz / (y + 0.2) * 70.0;
     vec2 sc = floor(g);
     float hs = h2(sc);

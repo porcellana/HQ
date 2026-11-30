@@ -40,3 +40,15 @@ describe('v0.33 mundo', () => {
     expect(instVisible('leaf', 5, { decorDist: 11, instDist: 18 })).toBe(true);
   });
 });
+
+import { flameSprites, smokeSprites, FLAME_SPRITES } from '@/gfx/world3d/flames';
+describe('llamas y humo', () => {
+  it('emiten el presupuesto previsto con valores válidos', () => {
+    const out: number[][] = [];
+    flameSprites(1.3, 2, 0, 0, 0, 0.5, (...a) => out.push(a));
+    expect(out.length).toBe(FLAME_SPRITES);
+    smokeSprites(2, 1, 0, 0, 0, 1, (...a) => out.push(a), 4);
+    for (const a of out) for (const v of a) expect(Number.isFinite(v)).toBe(true);
+    expect(out[0]![3]).toBeGreaterThan(out[3]![3]!);
+  });
+});

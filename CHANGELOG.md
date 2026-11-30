@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.33.4 · 2026-11-30 — Mundo más bonito (hito 2)
+
+- Llamas con forma real (`flames.ts`: lenguas de sprites con degradado, parpadeo y viento) en hogueras/antorchas/braseros/chimeneas; humo de chimenea animado; chispas.
+- Aldeas: toldos de colores, jardineras, cajas y carros delante de las casas (transitables), carteles con símbolo de oficio, almenas y banderines en murallas.
+- Cielo: segunda capa de nubes con parallax, bordes dorados y rayos de sol baratos.
+- Rendimiento (aldea inicial, Media): 217k tris/116 llamadas antes, 224k/134 después; Baja 184k; Alta 444k/231.
+- Pendiente: cascadas, nubes con sombra en Baja, ambiente interior, hierba instanciada más densa, migración de LOD de árboles.
+
 ## v0.33.3 · 2026-11-30 — Mundo más bonito (hito 1)
 
 - Terreno: mezcla orgánica por vértice (`groundblend.ts`: bordes irregulares con ruido, parches de tono por material, oclusión compartida), subdivisión 4 (2 en Baja), detalle del suelo por bioma (hojas, brotes, helechos, setas, tocones, hierba en 4 tonos), shader con micro-detalle, estratos y musgo en pendientes, charcos con ondas tras la lluvia, sombras de nubes, luz cálida/sombra fría.

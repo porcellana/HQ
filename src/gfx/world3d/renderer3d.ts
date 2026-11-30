@@ -36,6 +36,7 @@ import { blobMatrix, lightMatrix } from './shadow';
 import { BLOB_FS, BLOB_VS, BLUR_FS, BRIGHT_FS, COMPOSE_FS, MAX_LIGHTS, MIST_FS, MIST_VS, PART_FS, PART_VS, POST_VS, SHADOW_FS, SKY_FS, SKY_VS, WATER_FS, WATER_VS, WORLD_FS, WORLD_VS } from './shaders';
 import { burstSprites } from './fx3d';
 import { weatherLook, weatherTint, pickWeather, setActiveWeather, WeatherFx, type Weather } from './weather';
+import { flameSprites, smokeSprites } from './flames';
 import { drawWeather } from './weatherDraw';
 import { envFor, zoneStyle, type Env, type ParticleKind, type ZoneStyle } from './style';
 import { buildChunk, buildSkirt, chunksInRadius, CHUNK, WATER_Y, Geo, type ChunkData, type Light } from './terrain';
@@ -43,7 +44,7 @@ import { ident, invert, lookAt, mul, perspective, project, trs, unprojectRay, ty
 
 interface Gpu { buf: WebGLBuffer; n: number }
 /** Luz dinámica de un fotograma (se reutilizan los objetos). */
-interface LightRec { x: number; y: number; z: number; r: number; g: number; b: number; rad: number; d: number; k?: 'fire' | 'crystal' | 'window' }
+interface LightRec { x: number; y: number; z: number; r: number; g: number; b: number; rad: number; d: number; k?: 'fire' | 'crystal' | 'window' | 'smoke' }
 
 /** Estadísticas de rendimiento (contador de fps opcional). */
 export interface RenderStats { fps: number; calls: number; tris: number; chunks: number; total: number; scale: number; quality: Quality; shadows: boolean; bloom: boolean; heapMb: number }
@@ -645,6 +646,7 @@ export class Renderer3D {
     }
     const gk = 0.3 + 0.7 * Math.max(night, enclosed ? 1 : 0, (zone.def.darkness ?? 0));
     for (const c of built) for (const l of c.lights) {
+      if (l.k === 'smoke') continue;
       const d = Math.hypot(l.x - px, l.z - pz);
       if (d >= 16) continue;
       let m = gk, rad = l.rad;
@@ -786,11 +788,24 @@ export class Renderer3D {
       if (l.d < 0 && (l.rad === 8 || l.rad === 9.5)) continue;
       this.spr.add(l.x, l.y, l.z, Math.min(2.4, 0.5 + l.rad * 0.18), Math.min(0.5, 0.18 + (l.r + l.g + l.b) * 0.1), Math.min(1, l.r), Math.min(1, l.g), Math.min(1, l.b));
     }
-    if (this.quality !== 'baja') for (const c of visible) for (const l of c.lights) {
-      if (l.k !== 'fire' || Math.hypot(l.x - px, l.z - pz) > 13) continue;
-      for (let j = 0; j < 3; j++) {
-        const ph = (this.time * (0.7 + j * 0.23) + j * 0.37 + l.x * 0.31) % 1;
-        this.spr.add(l.x + Math.sin(this.time * 3 + j * 2.1 + l.z) * 0.07 * (1 + ph), l.y + 0.1 + ph * 0.8, l.z + Math.cos(this.time * 2.6 + j * 1.7) * 0.07 * (1 + ph), 0.075 * (1 - ph * 0.6), 0.9 * (1 - ph), 1, 0.62 + 0.3 * (1 - ph), 0.2);
+    {
+      // Llamas con forma (lenguas con degradado), chispas y humo de chimenea.
+      const sink = (x: number, y: number, z: number, sz: number, al: number, r: number, g: number, b: number): void => this.spr.add(x, y, z, sz, al, r, g, b);
+      const nearFire = this.quality === 'baja' ? 6 : 14;
+      let nf = 0;
+      for (const c of visible) for (const l of c.lights) {
+        const d = Math.hypot(l.x - px, l.z - pz);
+        if (l.k === 'smoke') {
+          if (d < 14 && this.quality !== 'baja') smokeSprites(this.time, l.x * 3.1 + l.z, l.x, l.y, l.z, style.wind * wl.wind, sink, this.quality === 'alta' ? 5 : 3);
+          continue;
+        }
+        if (l.k !== 'fire' || d > 13 || nf++ > nearFire) continue;
+        flameSprites(this.time, l.x * 7.1 + l.z * 3.3, l.x, l.y - 0.22, l.z, Math.min(0.62, 0.22 + l.rad * 0.04), sink);
+        if (this.quality === 'baja') continue;
+        for (let j = 0; j < 2; j++) {
+          const ph = (this.time * (0.7 + j * 0.23) + j * 0.37 + l.x * 0.31) % 1;
+          this.spr.add(l.x + Math.sin(this.time * 3 + j * 2.1 + l.z) * 0.07 * (1 + ph), l.y + 0.1 + ph * 0.9, l.z + Math.cos(this.time * 2.6 + j * 1.7) * 0.07 * (1 + ph), 0.06 * (1 - ph * 0.6), 0.9 * (1 - ph), 1, 0.62 + 0.3 * (1 - ph), 0.2);
+        }
       }
     }
     this.spr.flush(this.vp, this.glCanvas.height * 1.218);

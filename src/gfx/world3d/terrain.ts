@@ -64,7 +64,7 @@ export const WATER_Y = -0.12;
 const WATER_H = -0.52;
 
 /** k: fuego (parpadea y echa chispas), cristal (pulsa), ventana (sólo de noche), lámpara. */
-export interface Light { x: number; y: number; z: number; r: number; g: number; b: number; rad: number; k?: 'fire' | 'crystal' | 'window' }
+export interface Light { x: number; y: number; z: number; r: number; g: number; b: number; rad: number; k?: 'fire' | 'crystal' | 'window' | 'smoke' }
 export interface ChunkData {
   cx: number; cz: number;
   terrain: Float32Array;
@@ -413,6 +413,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
             } else if (h1 < 0.1 * dens && sp !== 'woodFloor' && sp !== 'dock') addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.5 + h2 * 0.7, sp === 'snow' ? [0.9, 0.95, 1] : [1, 1, 1]);
           } else {
             if (outdoor) groundDetails(geo, x, y, sp, gy, dens, addInst);
+            if (geo.g.kind === 'town' && (sp === 'cobble' || sp === 'dirt') && !opts.battle) townDeco(geo, x, y, gy, addInst, lights);
             else if (sp === 'caveFloor' && h1 < 0.05 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.8);
             const rockNear = geo.g.kind === 'dungeon' && (geo.isRock(x - 1, y) || geo.isRock(x + 1, y) || geo.isRock(x, y - 1) || geo.isRock(x, y + 1));
             if (sp === 'caveFloor' && h2 < (rockNear ? 0.045 : 0.012)) {
@@ -512,7 +513,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
         T.triN(topV[0]!.p, topV[2]!.p, topV[1]!.p, topV[0]!.n, topV[2]!.n, topV[1]!.n, topCol, topCol, topCol);
       }
       if (k === 'roof') {
-        if (hash2(x, y, 4) > 0.86 && geo.klass(x, y - 1) === 'roof') addInst('chimney', x + 0.5, (tops[0] + tops[3]) / 2 + 0.05, y + 0.5, 0, 1);
+        if (hash2(x, y, 4) > 0.86 && geo.klass(x, y - 1) === 'roof') { const cy = (tops[0] + tops[3]) / 2 + 0.05; addInst('chimney', x + 0.5, cy, y + 0.5, 0, 1); lights.push({ x: x + 0.5, y: cy + 0.6, z: y + 0.5, r: 0, g: 0, b: 0, rad: 0, k: 'smoke' }); }
       }
       // Lados: hasta la altura del vecino o del suelo; el borde superior baja un bisel con normal suave.
       const edges: Array<[number, number, number, number, number, number, number, number, boolean]> = [
@@ -563,6 +564,11 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
           }
         }
       }
+      if (sp === 'stoneWall' && geo.g.kind === 'town') {
+        if (free.s && hash2(x, y, 14) < 0.5) addInst('merlons', x + 0.5, tops[0] - 0.02, y + 0.78, 0, 1);
+        if (free.n && hash2(x, y, 15) < 0.5) addInst('merlons', x + 0.5, tops[0] - 0.02, y + 0.22, 0, 1);
+        if (hash2(x, y, 16) < 0.07) addInst(`banner${Math.floor(hash2(x, y, 17) * 3)}`, x + 0.5, tops[0] - 0.02, y + 0.5, hash2(x, y, 18) * 6.28, 1);
+      }
       if (sp === 'stoneWall' || sp === 'cryptWall' || sp === 'caveWall') {
         // Antorchas en muros que dan a suelo (mazmorras y cuevas).
         if (hash2(x, y, 12) < 0.07 && geo.g.kind !== 'town' && !opts.battle) {
@@ -580,6 +586,17 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
   return { cx, cz, terrain: T.toArray(), water: Wm.toArray(), inst, lights };
 }
 
+
+/** Decoración de aldea delante de las casas: puestos con toldo, cajas, carros y jardineras (transitables). */
+function townDeco(geo: Geo, x: number, y: number, gy: number, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void, lights: Light[]): void {
+  const back = geo.klass(x, y - 1) === 'wall' || geo.klass(x, y - 1) === 'roof';
+  const h = hash2(x, y, 91);
+  if (back && h < 0.05) add(`awning${Math.floor(hash2(x, y, 92) * 5)}`, x + 0.5, gy, y + 0.5, 0, 1);
+  else if (back && h < 0.1) add('planter', x + 0.5, gy, y + 0.2, 0, 1);
+  else if (back && h < 0.15) add('crate', x + 0.4 + hash2(x, y, 93) * 0.2, gy, y + 0.4, hash2(x, y, 94) * 6.28, 1);
+  else if (h > 0.996) add('cart', x + 0.5, gy, y + 0.5, hash2(x, y, 95) * 0.6 - 0.3, 1);
+  void lights;
+}
 
 const LEAF_COLS: RGB[] = [[1.25, 0.8, 0.35], [1.0, 0.55, 0.25], [0.85, 0.85, 0.35], [0.7, 0.45, 0.25]];
 /** Detalle del suelo al aire libre: hierba en 4 tonos por parches, hojas, brotes, helechos, setas, tocones y guijarros. */
@@ -728,6 +745,7 @@ function placeObject(geo: Geo, obj: string, x: number, y: number, gy: number, h1
       add('doorframe', cx, gy, cz, vert ? 0 : Math.PI / 2, 1);
       break;
     }
+    case 'sign': add(`sign${Math.floor(h2 * 3)}`, cx, gy, cz, h1 < 0.5 ? 0 : Math.PI, 1); break;
     case 'lamp': add('lamp', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 1.1, z: cz, r: 1, g: 0.75, b: 0.4, rad: 5 }); break;
     case 'streetlamp': add('streetlamp', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 1.7, z: cz, r: 1, g: 0.78, b: 0.45, rad: 6.5 }); break;
     case 'campfire': add('campfire', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 0.5, z: cz, r: 1, g: 0.55, b: 0.2, rad: 7, k: 'fire' }); break;
