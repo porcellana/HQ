@@ -65,6 +65,8 @@ export interface Settings {
   showRange: boolean;
   /** Señalar criaturas vinculables en mapa y batalla (v0.22.1). */
   showBindable: boolean;
+  /** Botón de acceso rápido a las mascotas en el mapa (v0.27.1). */
+  petDock: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -97,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   petControl: 'manual',
   showRange: true,
   showBindable: true,
+  petDock: true,
 };
 
 const KEY = 'ecos.settings';

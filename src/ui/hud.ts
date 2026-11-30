@@ -13,7 +13,6 @@ import type { HumanoidColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { h } from './dom';
 import { iconEl, type IconName } from './icons';
-import * as Pets from '@/game/pets/pets';
 import type { SkillDef } from '@/data/schema';
 import type { MapAction } from '@/game/ranged';
 import { DiceRoller } from './dice';
@@ -25,6 +24,8 @@ import './v026.css';
 import * as Quests from '@/game/quests/quests';
 import { QuestTracker } from './questTracker';
 import { ZoomControls } from './zoomControls';
+import { PetDock } from './petDock';
+import type { PetTab } from './pets';
 
 export interface HudActions {
   onWait(): void;
@@ -45,6 +46,10 @@ export interface HudActions {
   onMinimapTap(x: number, y: number): void;
   onPotion(): void;
   onPetOrders(): void;
+  /** Abre la pantalla Mascotas (pestaña/mascota opcionales). */
+  onPets(tab?: PetTab, uid?: string): void;
+  onPetsOnMap(v: 'ninguna' | 'una' | 'todas'): void;
+  onHelp(): void;
   onOpenQuest(id: string | null): void;
   /** Zoom del mapa: +1 acercar, −1 alejar, 0 restablecer. */
   onZoom(dir: -1 | 0 | 1): void;
@@ -116,8 +121,7 @@ export class Hud {
   /** Mini barra del compañero. */
   private readonly allyEl: HTMLDivElement;
   private allySig = '';
-  private readonly petEl: HTMLSpanElement;
-  private petSig = '';
+  readonly petDock: PetDock;
   private layoutTick = 0;
   readonly tracker: QuestTracker;
   /** Columna izquierda bajo el panel. */
@@ -136,11 +140,10 @@ export class Hud {
     this.lvlEl = h('span', { class: 'hud-lvl' });
     this.goldEl = h('span', { class: 'hud-gold' });
     this.allyEl = h('div', { class: 'hud-ally' });
-    this.petEl = h('span', { class: 'hud-pets', attrs: { role: 'button', 'aria-label': 'Mascotas' } });
-    this.petEl.addEventListener('click', () => actions.onPetOrders());
+    this.petDock = new PetDock({ onOpen: actions.onPets, onPetsOnMap: actions.onPetsOnMap, onHelp: actions.onHelp, say: (t, k) => this.pushMessage(t, k) });
     const panel = h('div', { class: 'hud-panel' }, [
       h('div', { class: 'hud-face' }, [this.portrait, this.lvlEl]),
-      h('div', { class: 'hud-name' }, [this.nameEl, this.petEl, this.goldEl]),
+      h('div', { class: 'hud-name' }, [this.nameEl, this.goldEl]),
       this.hp.el,
       this.mp.el,
       this.xp.el,
@@ -178,6 +181,7 @@ export class Hud {
     this.sneakExp = h('span', { class: 'sneak-exp' });
     this.sneakBtn = h('button', { class: 'zoom-btn small sneak', attrs: { 'aria-label': 'Sigilo' } }, [h('span', { text: '🥷' }), this.sneakExp]);
     this.sneakBtn.addEventListener('click', () => { if (this.game) this.game.setSneaking(!this.game.sneaking); });
+    this.zoom.el.prepend(this.petDock.btn);
     this.zoom.el.append(this.sneakBtn);
     this.enemyCard = h('div', { class: 'enemy-card' });
     this.enemyCard.style.display = 'none';
@@ -212,6 +216,7 @@ export class Hud {
   /** Enlaza la partida. */
   setGame(game: Game): void {
     this.game = game;
+    this.petDock.bind(game, this.root);
     game.events.on('enemyInspect', ({ enemy }) => this.showEnemy(enemy));
   }
 
@@ -280,6 +285,7 @@ export class Hud {
     this.skillBar.el.classList.toggle('izquierda', s.hand === 'izquierda');
     this.skillBar.questGuide = s.questGuide;
     this.tracker.enabled = s.questGuide;
+    this.petDock.setVisible(s.petDock !== false);
   }
 
   /** Altura en px CSS tapada por el panel superior y la barra de acciones. */
@@ -401,25 +407,16 @@ export class Hud {
     const asig = cd ? `${cd.id}|${party.hp}|${max}|${party.down}|${party.approval[cd.id] ?? 0}` : '';
     // Los avisos de estado van justo debajo del panel (que crece con compañero y mascota).
     if (++this.layoutTick % 30 === 0) {
-      const bottom = this.petEl.closest('.hud-panel')?.getBoundingClientRect().bottom ?? 0;
+      const bottom = this.portrait.closest('.hud-panel')?.getBoundingClientRect().bottom ?? 0;
       if (bottom > 0) this.leftCol.style.top = `${Math.round(bottom + 4)}px`;
     }
-    // Mascotas: sólo un indicador diminuto (🐾 n) junto al nombre; el detalle está en la pantalla Mascotas.
-    const team = game.petTeam;
-    const ready = team.some((pi) => game.evoReady(pi));
-    const hurt = team.some((pi) => Pets.isKO(pi));
-    const psig = `${team.length}|${ready ? 1 : 0}|${hurt ? 1 : 0}`;
-    if (psig !== this.petSig) {
-      this.petSig = psig;
-      this.petEl.style.display = team.length ? '' : 'none';
-      this.petEl.textContent = `🐾${team.length}${hurt ? '💤' : ''}${ready ? '🧬' : ''}`;
-    }
+    this.petDock.update(game);
     if (asig !== this.allySig) {
       this.allySig = asig;
       this.allyEl.style.display = cd ? '' : 'none';
       // Los avisos de estado van justo debajo del panel (que crece con el compañero).
       requestAnimationFrame(() => {
-        const bottom = this.petEl.closest('.hud-panel')?.getBoundingClientRect().bottom ?? 0;
+        const bottom = this.portrait.closest('.hud-panel')?.getBoundingClientRect().bottom ?? 0;
         if (bottom > 0) this.leftCol.style.top = `${Math.round(bottom + 4)}px`;
       });
       if (cd) {

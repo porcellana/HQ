@@ -37,7 +37,7 @@ import { zoneMapScreen } from '@/ui/zoneMap';
 import { worldMapScreen } from '@/ui/worldMap';
 import { configureEvolution, openEvolutionSheet } from '@/ui/evoSheet';
 import { playEvolution } from '@/ui/evoScene';
-import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen } from '@/ui/pets';
+import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen, type PetTab } from '@/ui/pets';
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
 import { buzz, h } from '@/ui/dom';
@@ -480,6 +480,9 @@ export class App {
       onPetOrders: () => {
         if (!this.screen && !this.pauseClose) petOrders(this.ui, game, () => this.showPets());
       },
+      onPets: (tab, uid) => { if (!this.screen && !this.pauseClose) this.showPets(tab, uid); },
+      onPetsOnMap: (v) => { this.settings = { ...this.settings, petsOnMap: v }; saveSettings(this.settings); },
+      onHelp: () => { if (!this.screen && !this.pauseClose) this.setScreen(helpScreen(() => this.setScreen(null))); },
       onZoom: (dir) => this.zoomMap(dir),
       onOpenQuest: (id) => {
         if (!this.screen && !this.pauseClose) this.showJournal(id);
@@ -668,7 +671,7 @@ export class App {
   }
 
   /** Ficha de la mascota y bestiario. */
-  private showPets(): void {
+  private showPets(tab?: PetTab, uid?: string): void {
     const game = this.game;
     if (!game || this.pauseClose) return;
     this.ui.querySelectorAll('.modal-back').forEach((m) => m.remove());
@@ -676,7 +679,7 @@ export class App {
       this.settings = { ...this.settings, petsOnMap: v };
       saveSettings(this.settings);
       game.setPetsOnMap(v);
-    }));
+    }, { tab, uid }));
   }
 
   /** Establo: entrena por el tiempo pasado y muestra el resumen. */

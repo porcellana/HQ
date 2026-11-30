@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.27.1 · 2026-11-30 — Atajo de mascotas en el mapa
+
+- Botón redondo 🐾 junto al zoom (a mano del pulgar) con insignia (mascotas, o «en pie/total» si hay heridas) y punto de alerta: rojo = herida, azul = evolución lista, ámbar = novedad pendiente.
+- Toque corto: panel «Mis mascotas» sobre la barra inferior (hasta 3 tarjetas con retrato 3D, nivel, PV, Curar/Revivir/Evolucionar en un toque, «En el mapa: Ninguna/1/Todas») y botones Equipo, Granja y Bestiario (vistas 12/45). Toque largo o deslizar: pantalla Mascotas. Tocar un retrato abre su ficha. Sin mascotas, el panel invita a vincular.
+- Ajuste «Atajo de mascotas en el mapa» (Sí por defecto). Se quita el chip 🐾 del panel superior.
+
 ## v0.26.0 · 2026-11-29 — HUD compacto, capturas claras y misiones de caza
 
 - HUD superior más pequeño: sin tarjetas de mascotas (sólo un chip 🐾n), retrato y barras finas; el minimapa ya nunca se corta (360/393 px).

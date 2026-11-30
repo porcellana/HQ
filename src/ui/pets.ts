@@ -65,7 +65,7 @@ function moveRow(id: string, extra?: HTMLElement | null): HTMLElement {
 }
 
 // ------------------------------------------------------------------- ficha
-type PetTab = 'equipo' | 'granja' | 'evoluciones' | 'bestiario';
+export type PetTab = 'equipo' | 'granja' | 'evoluciones' | 'bestiario';
 const TABS: Array<{ id: PetTab; label: string; icon: IconName }> = [
   { id: 'equipo', label: 'Equipo', icon: 'paw' },
   { id: 'granja', label: 'Granja', icon: 'farm' },
@@ -89,7 +89,7 @@ function pvBtn(icon: IconName, text: string, onClick: () => void, o: { kind?: 'p
 }
 const typeColor = (type: PetType): string => PET_TYPE_MAP.get(type)?.color ?? '#8a8';
 /** Retrato 3D en marco (degradado por tipo, borde por rareza, brillo si shiny). */
-function frame(p: Pets.PetInstance, size: 'm' | 'l' = 'm'): HTMLElement {
+export function frame(p: Pets.PetInstance, size: 'm' | 'l' = 'm'): HTMLElement {
   const sp = Pets.getSpecies(p.species);
   const ko = Pets.isKO(p);
   return h('div', { class: `pv-frame ${size} r-${sp.rarity}${p.shiny ? ' shiny' : ''}${ko ? ' ko' : ''}`, attrs: { style: `--tc:${typeColor(sp.type)}` } }, [
@@ -102,7 +102,7 @@ const typeChip = (type: PetType): HTMLElement => {
   return h('span', { class: 'pv-chip type', text: `${t?.icon ?? ''} ${t?.name ?? type}`, attrs: { style: `--tc:${t?.color ?? '#888'}` } });
 };
 /** Barra con etiqueta y número. */
-function pvBar(kind: 'hp' | 'xp' | 'bond' | 'evo', label: string, pct: number, value: string, ko = false): HTMLElement {
+export function pvBar(kind: 'hp' | 'xp' | 'bond' | 'evo', label: string, pct: number, value: string, ko = false): HTMLElement {
   return h('div', { class: `pv-bar ${kind}${ko ? ' ko' : ''}` }, [
     h('span', { class: 'pv-bar-l', text: label }),
     h('div', { class: 'bar' }, [h('i', { attrs: { style: `width:${Math.round(pct)}%` } })]),
@@ -111,10 +111,10 @@ function pvBar(kind: 'hp' | 'xp' | 'bond' | 'evo', label: string, pct: number, v
 }
 const hearts = (n: number): HTMLElement => h('span', { class: 'pv-hearts', attrs: { 'aria-label': `Vínculo ${n}/3` } }, [0, 1, 2].map((i) => h('span', { class: i < n ? 'on' : '', html: ICONS.heart })));
 
-export function petScreen(game: Game, onClose: () => void, onChanged: () => void, onPetsOnMap?: (v: 'ninguna' | 'una' | 'todas') => void): HTMLElement {
+export function petScreen(game: Game, onClose: () => void, onChanged: () => void, onPetsOnMap?: (v: 'ninguna' | 'una' | 'todas') => void, start?: { tab?: PetTab; uid?: string }): HTMLElement {
   const root = h('div', { class: 'screen pet-screen pv' });
-  let tab: PetTab = 'equipo';
-  let sel: string | null = null;
+  let tab: PetTab = start?.tab ?? 'equipo';
+  let sel: string | null = start?.uid ?? null;
   let note = '';
   const render = () => {
     const pets = game.state.pets;

@@ -60,6 +60,8 @@ v0.25.1: **pantalla Mascotas rediseñada** (`ui/pets.ts` + `ui/v025.css`, prefij
 
 v0.26.0: **HUD compacto** (`ui/v026.css`, `.hud-pets` chip; sin tarjetas de mascotas), **captura**: `captureOdds` (mínimos `Pets.LOW_HP_FLOOR`, `lowChanceReason`), `captureInfo.foeOdds` única fuente (batalla/ficha/etiqueta/menú), `captureTimeline` corto + cartel `.cap-result`; **caza por misión** `game/quests/hunt.ts` (`activeWants/huntBias/questDropRolls`, pity en `flags['pity:<objeto>']`, `Game.huntBias` en `spawnGroup`). Tests: `v026`.
 
+v0.27.1: **atajo de mascotas** (`game/pets/dock.ts` `petDock` puro; `ui/petDock.ts` botón 🐾 en la columna de zoom + panel rápido; estilos `ui/v0271.css`; `petScreen(..., {tab,uid})`; ajuste `petDock`). Tests: `v0271`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.
