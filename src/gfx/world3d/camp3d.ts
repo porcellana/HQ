@@ -92,7 +92,7 @@ export class CampStage {
   private buf = new WeakMap<Float32Array, WebGLBuffer>();
   private vp: Mat4 = ident();
   eye: V3 = [0, 2.6, 5.4];
-  private readonly target: V3 = [0, 0.75, 0];
+  private readonly target: V3 = [0, 1.05, 0];
   private ground: Float32Array;
   private props: Array<{ mesh: Float32Array; m: Mat4 }> = [];
   private hero: Rig;
@@ -112,7 +112,7 @@ export class CampStage {
     this.hero = humanoidRig(o.hero);
     const g = new MeshBuilder();
     const gc = hexRgb(o.ground);
-    g.lathe(0, 0, [[0, 0], [2.6, 0], [3.4, -0.04], [4.6, -0.5], [4.7, -2]], gc, { seg: 28, lo: 0.8, hi: 1.1 });
+    g.lathe(0, 0, [[0, 0], [3, 0], [6, -0.05], [12, -0.35], [12.2, -3]], gc, { seg: 28, lo: 0.8, hi: 1.1 });
     this.ground = g.toArray();
     this.buildProps();
     this.setAspect();
@@ -124,27 +124,30 @@ export class CampStage {
       const mesh = staticModel(id);
       if (mesh) this.props.push({ mesh, m: trs(x, 0, z, ry, s) });
     };
-    put(indoor ? 'brazier' : 'campfire', 0, 0, 0, indoor ? 1 : 2.4);
+    put(indoor ? 'brazier' : 'campfire', 0, 0, 0, indoor ? 1 : 1.9);
     if (indoor) {
       put('bed', -2.3, -1.1, 1.2, 1.3);
       put('table', 2.3, -0.9, 0.3, 1);
       put('barrel', 2.7, 0.7, 0, 1);
     } else {
-      put('tent', -2.5, -1.3, 0.7, 1.6);
-      put('log', 1.7, 1.1, 0.5, 1.2);
-      put('log', -1.5, 1.6, -0.4, 1.1);
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2 + 0.3;
-        put(i % 3 === 0 ? 'pine0' : i % 3 === 1 ? 'tree0' : 'tree1', Math.cos(a) * 5.2, Math.sin(a) * 5.0 - 1, a * 3, 1.5 + (i % 2) * 0.35);
+      put('tent', -2.4, -1.5, 0.7, 1.5);
+      put('log', 1.5, 1.0, 0.5, 1.4);
+      put('log', -1.3, 1.3, -0.4, 1.3);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + 0.3 + Math.sin(i * 7.3) * 0.12;
+        const r = 9.2 + ((i * 5) % 4) * 0.9;
+        put(i % 3 === 0 ? 'pine0' : i % 3 === 1 ? 'tree0' : 'tree1', Math.cos(a) * r, Math.sin(a) * r, a * 3, 1.5 + (i % 3) * 0.25);
       }
-      put('rock0', 3.3, 0.2, 0.2, 1.1);
-      put('flowers', 0.9, 2.2, 0, 1);
-      put('tuft', -3.1, 0.9, 0, 1);
+      put('rock0', 3.6, 0.4, 0.2, 0.7);
+      put('rock1', -3.9, 2.4, 0.9, 0.6);
+      put('flowers', 0.9, 2.5, 0, 1);
+      put('tuft', -3.1, 0.9, 0, 1.2);
+      put('tuft', 2.8, -2.4, 0, 1.2);
     }
   }
 
   setAspect(): void {
-    this.vp = mul(perspective(0.78, this.o.w / this.o.h, 0.1, 60), lookAt(this.eye, this.target));
+    this.vp = mul(perspective(1.12, this.o.w / this.o.h, 0.1, 60), lookAt(this.eye, this.target));
   }
 
   /** Proyecta un punto a píxeles del lienzo (para las chispas 2D). */
@@ -188,8 +191,8 @@ export class CampStage {
     const gl = this.gl, P = this.prog, o = this.o;
     // Cámara suave alrededor del campamento.
     const a = 0.75 + Math.sin(time * 0.16) * 0.55 + time * 0.03;
-    const R = 5.6 - Math.min(1, time / 3) * 0.5;
-    this.eye = [Math.sin(a) * R, 2.5 + Math.sin(time * 0.2) * 0.2, Math.cos(a) * R];
+    const R = 6.6 - Math.min(1, time / 4) * 0.7;
+    this.eye = [Math.sin(a) * R, 3.2 + Math.sin(time * 0.2) * 0.25, Math.cos(a) * R];
     this.setAspect();
     gl.viewport(0, 0, o.w, o.h);
     gl.clearColor(0, 0, 0, 0);
@@ -227,8 +230,8 @@ export class CampStage {
       const mats = rigMatrices(rig, trs(x, 0, z, yaw, fit), pose);
       rig.parts.forEach((part, i) => this.drawMesh(P, part.mesh, mats[i] ?? ident()));
     };
-    const hp = CampStage.spot(2.55, 1.9);
-    seat(this.hero, 1.05, hp[0], hp[2], 1, true, sip);
+    const hp = CampStage.spot(2.55, 1.55);
+    seat(this.hero, 1.4, hp[0], hp[2], 1, true, sip);
     for (const m of o.members) {
       const q = CampStage.spot(m.ang, m.r);
       seat(m.rig, m.fit, q[0], q[2], m.seed, m.sit, 0);
@@ -237,7 +240,7 @@ export class CampStage {
     gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
     const k = 0.9 + 0.2 * Math.sin(time * 9) + 0.1 * Math.sin(time * 17);
     const core = this.emberMesh();
-    this.drawMesh(P, core, mul(translate(0, 0.1, 0), scaleXYZ(1, k, 1)));
+    this.drawMesh(P, core, mul(translate(0, 0.08, 0), scaleXYZ(0.55, 0.6 * k, 0.55)));
   }
 
   private ember: Float32Array | null = null;

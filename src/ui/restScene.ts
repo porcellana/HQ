@@ -36,7 +36,7 @@ export function playRest(parent: HTMLElement, report: RestReport, opts: RestScen
     fx.width = W; fx.height = H;
     let stage: CampStage | null = null;
     const ang = [3.7, 4.6, 5.4, 0.6];
-    const members: CampMember[] = opts.members.slice(0, 3).map((m, i) => ({ rig: m.rig, ang: ang[i]!, r: 2.1 + (i % 2) * 0.4, sit: i === 0 && !(m.rig.style === 'beast'), fit: m.fit, seed: i + 2 }));
+    const members: CampMember[] = opts.members.slice(0, 3).map((m, i) => ({ rig: m.rig, ang: ang[i]!, r: 1.8 + (i % 2) * 0.35, sit: i === 0 && !(m.rig.style === 'beast'), fit: m.fit * 1.3, seed: i + 2 }));
     try {
       stage = new CampStage({ w: W, h: H, place: report.place, hero: opts.hero, members, ground: indoor ? '#5a4030' : report.place === 'campo' ? '#3f5a34' : '#46603a' });
     } catch { stage = null; }
