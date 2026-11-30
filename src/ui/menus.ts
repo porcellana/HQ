@@ -154,6 +154,7 @@ export function settingsScreen(
       row('Mostrar rango de alcance', 'showRange', onOff),
       row('Señalar criaturas vinculables', 'showBindable', onOff),
       row('Atajo de mascotas en el mapa', 'petDock', onOff),
+      row('Clima (lluvia, nieve, niebla)', 'weather', onOff),
       row('Contador de fps', 'showFps', onOff),
       row('Cámara: invertir giro', 'cameraInvert', onOff),
       row('Cámara: sensibilidad', 'cameraSens', [

@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.32.0 · 2026-11-30 — Pasada de arte 3D: clima visible, héroes con capa y cara, más árboles y destellos
+
+- CLIMA (`gfx/world3d/weather.ts` + `weatherDraw.ts`, puro): lluvia, tormenta (relámpagos), nevada, niebla y tormenta de arena, deterministas por zona y día (bosque/pradera: lluvia, tormenta, niebla; nieve: nevada y niebla; desierto: arena; pantano: más niebla y lluvia; cuevas e interiores: nunca). Tiñe niebla y cielo, apaga el sol, espesa la bruma y acelera el viento de la vegetación; rayas de lluvia/copos/granos sobre la escena con densidad según calidad. La batalla hereda el clima del mapa. Ajuste «Clima (lluvia, nieve, niebla)» (sí/no).
+- PERSONAJES: cabeza un 13 % mayor, ojos con esclerótica, iris y brillo, cejas y boca, manos con pulgar y guantes de cuero, botas con caña y puntera, cinturón con hebilla, 4 peinados estables según el color del pelo (corto, melena, coleta, rizos) y capa ondulante por clase (guerrero rojo, pícaro oscura, explorador verde, mago azul, clérigo clara, bárbaro de piel) que se balancea y se abre al caminar (`PartAnim 'cape'`).
+- ÁRBOLES: abedul (tronco blanco), roble otoñal y sauce llorón con cortinas, mezclados con los anteriores (`tree3..5`, con versión `@lo`).
+- DESTELLOS (`burstSprites`, pura): los «burst» del mapa (botín, hierbas, mejoras) lanzan chispas con gravedad; la subida de nivel añade anillo de luz en el suelo y columna de motas.
+- ATMÓSFERA: viñeta suave cacheada en Media/Alta.
+- Tests `v032` (clima, mallas válidas con normales unitarias, capas, burst). Sin cambio de guardado (el ajuste nuevo tiene valor por defecto).
+
 ## v0.31.0 · 2026-11-30 — Mapas con sentido: rótulos junto a su icono, vista centrada y diseño más bonito
 
 - COLOCACIÓN DE RÓTULOS (`game/world/mapLayout.ts`, pura): `placeLabels` pone cada nombre DEBAJO de su propio icono (si no cabe: arriba, derecha, izquierda…), dentro del visor (se desplaza hacia dentro, nunca recortado), sin pisar otros rótulos ni iconos. Prioridad: tu lugar > objetivo de misión > ficha abierta > ciudades > pueblos > aldeas > resto; los nombres largos pasan a 2 líneas (`labelVariants`) y, como último recurso, se abrevian o se descartan los menos importantes. Si un rótulo queda lejos de su icono se dibuja una línea guía fina.

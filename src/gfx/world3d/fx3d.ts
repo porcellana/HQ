@@ -195,3 +195,40 @@ export function ambientMote(i: number, t: number, kind: 'leaves' | 'snow' | 'emb
   const sway = Math.sin(t * 0.7 + i) * 0.5;
   return { x: box.x0 + ((fx * (box.x1 - box.x0) + sway + t * (kind === 'dust' ? 0.3 : 0.1) * sp * 2) % (box.x1 - box.x0) + (box.x1 - box.x0)) % (box.x1 - box.x0), y, z: box.z0 + fz * (box.z1 - box.z0) };
 }
+
+/**
+ * Destellos de un «burst» del mapa (botín, mejoras, hierbas, subida de nivel...), puro y sin estado:
+ * chispas que salen en abanico con gravedad; si es grande (radio ≥ 1,4: subida de nivel) añade un
+ * anillo de luz en el suelo y una columna de motas que sube. `k` = progreso 0..1.
+ */
+export function burstSprites(
+  cx: number, cy: number, cz: number, radius: number, k: number, rgb: [number, number, number],
+  add: (x: number, y: number, z: number, size: number, alpha: number, r: number, g: number, b: number) => void,
+): number {
+  const fade = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
+  if (fade <= 0) return 0;
+  let n = 0;
+  const sparks = radius >= 1.4 ? 14 : 9;
+  const ease = 1 - (1 - k) * (1 - k);
+  for (let i = 0; i < sparks; i++) {
+    const a = (i / sparks) * 6.2832 + i * 0.7;
+    const sp = (0.55 + ((i * 37) % 7) / 12) * radius;
+    const up = 0.9 + ((i * 53) % 5) * 0.18;
+    add(cx + Math.cos(a) * sp * ease, cy + 0.35 + up * k * 1.1 - 1.7 * k * k, cz + Math.sin(a) * sp * ease, 0.2 * (1 - k * 0.5), 0.9 * fade, rgb[0], rgb[1], rgb[2]);
+    n++;
+  }
+  if (radius >= 1.4) {
+    const ring = 18, rr = 0.2 + ease * radius * 1.1;
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * 6.2832;
+      add(cx + Math.cos(a) * rr, cy + 0.08, cz + Math.sin(a) * rr, 0.22, 0.8 * fade, 1, 0.95, 0.7);
+      n++;
+    }
+    for (let i = 0; i < 8; i++) {
+      const ph = (k * 1.4 + i / 8) % 1;
+      add(cx + Math.sin(i * 2.4) * 0.22, cy + ph * 2.4, cz + Math.cos(i * 2.4) * 0.22, 0.2 * (1 - ph * 0.5), 0.8 * fade * (1 - ph), 1, 1, 0.85);
+      n++;
+    }
+  }
+  return n;
+}

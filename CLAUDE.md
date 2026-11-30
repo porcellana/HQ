@@ -68,6 +68,8 @@ v0.30.0: **ranuras, usos y descansos**. `SkillDef.tier` (basic/slot N/uses; dato
 
 v0.31.0: **mapas con sentido**. `game/world/mapLayout.ts` (puro: `fitBounds` encuadre centrado con min/max zoom, `placeLabels` + `labelVariants` + `leaderOf` colocación de rótulos sin solapes dentro de límites, `iconForKind` icono por tipo/bioma, `exitLabel`, `kindPriority`); `gfx/mapFrame.ts` (`frameLayer` marco cacheado, `drawCartouche`, `drawLeader`), `gfx/mapIcons.ts` (glifos nuevos bosque/claro/puerto/montana/pantano/desierto/nieve/costa, `drawHereArrow`), `gfx/atlas.ts` (bordes difuminados, «?»), `ui/zoneMap.ts` y `ui/worldMap.ts` (`fitAll`, botón «Ver todo», una etiqueta por salida), `ui/v031.css`. Sin cambio de guardado. Tests: `v031`.
 
+v0.32.0: **pasada de arte 3D**. `gfx/world3d/weather.ts` (puro: `pickWeather` por zona+día, `weatherLook/Tint`, `WeatherFx` gotas/relámpagos, `get/setActiveWeather` para heredar en batalla) + `weatherDraw.ts` (overlay 2D); ajuste `weather`; `Renderer3D.weatherForce` (dev). Humanoides con cara/capa (`PartAnim 'cape'`)/peinados (`hairStyleOf`), árboles `tree3..5`, `fx3d.burstSprites`, viñeta. Dev: `__dev.heroes()`. Tests `v032`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

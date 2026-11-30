@@ -10,7 +10,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { getClass, getZoneDef, PET_SPECIES } from '@/data/registry';
 import * as Pets from '@/game/pets/pets';
-import { petPortrait } from '@/gfx/world3d/studio';
+import { heroPortrait, petPortrait } from '@/gfx/world3d/studio';
 import { zoneIcons } from '@/game/zoneInfo';
 import { GameLoop } from '@/engine/loop';
 import { Input } from '@/engine/input';
@@ -145,6 +145,22 @@ export class App {
     if (import.meta.env.DEV) {
       // Ayuda de desarrollo para pruebas visuales (no existe en producción).
       (window as unknown as Record<string, unknown>).__dev = {
+        heroes: () => {
+          const box = document.createElement('div');
+          box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:6px';
+          const cols: Record<string, [string, string, string]> = { guerrero: ['#7a8aa8', '#566580', '#3a3a4a'], barbaro: ['#a0603a', '#7a4426', '#4a3426'], mago: ['#4a5fc0', '#33428a', '#2a2a4a'], picaro: ['#3a3a48', '#2a2a36', '#2a2430'], clerigo: ['#e8e0cc', '#c8bea0', '#6a5a46'], explorador: ['#4f8a4a', '#3a6a38', '#5a4632'], druida: ['#5a8a3a', '#436a2c', '#4a4030'], bardo: ['#a04a7a', '#7a3560', '#3a2a40'] };
+          const hairs = ['#3a2418', '#c8a050', '#8a3a22', '#e8e4dc'];
+          let i = 0;
+          for (const [ov, [cl, cd, pa]] of Object.entries(cols)) {
+            const cell = document.createElement('div');
+            cell.style.cssText = 'width:25%;color:#fff;font:10px sans-serif;text-align:center';
+            const cv = heroPortrait({ hair: hairs[i++ % 4]!, skin: i % 2 ? '#d9a67a' : '#b57a52', cloth: cl, clothDark: cd, pants: pa, hat: cd, overlay: ov });
+            cv.style.width = '100%';
+            cell.append(cv, ov);
+            box.append(cell);
+          }
+          document.body.append(box);
+        },
         gallery: (ids: string[], shiny = false) => {
           const box = document.createElement('div');
           box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:6px';
@@ -373,6 +389,7 @@ export class App {
     this.audio.applySettings(this.settings);
     this.renderer.setQuality(this.settings.quality);
     this.renderer.bloom = this.settings.bloom;
+    this.renderer.weatherOn = this.settings.weather;
     this.renderer.setStats(this.settings.showFps);
     if (!this.settings.showFps) this.fpsEl?.remove();
     this.renderer.setZoomStep(this.settings.zoomStep);

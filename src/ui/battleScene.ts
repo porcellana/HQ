@@ -35,6 +35,8 @@ import { itemDef } from '@/game/items/items';
 import * as Pets from '@/game/pets/pets';
 import { separateLabels, type LabelBox } from '@/ui/labelLayout';
 import { Battle3D, STAGE_CENTER, type BattleTheme, type Projectile, type UnitDraw } from '@/gfx/world3d/battle3d';
+import { getActiveWeather, WeatherFx } from '@/gfx/world3d/weather';
+import { drawWeather } from '@/gfx/world3d/weatherDraw';
 import { QUALITY, type Quality } from '@/gfx/world3d/quality';
 import { nightAmount } from '@/gfx/viewconst';
 import { clockAt, dayClock } from '@/gfx/world3d/daycycle';
@@ -238,6 +240,7 @@ export class BattleScene {
   private targeting: { kind: TargetKind; valid: Set<string>; run(id: string): { ok: boolean; error?: string } } | null = null;
   private drawer: Sheet | null = null;
   private finished = false;
+  private wfx = new WeatherFx();
   private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement; turn: HTMLElement }>();
 
   constructor(private readonly d: BattleSceneDeps) {
@@ -642,6 +645,11 @@ export class BattleScene {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, W, H);
+    if (this.d.fx !== 'minimos') {
+      this.wfx.set(this.biome === 'cueva' || this.biome === 'interior' ? 'despejado' : getActiveWeather());
+      this.wfx.update(this.lastDt, this.d.quality === 'baja' ? 0.35 : this.d.quality === 'media' ? 0.7 : 1);
+      drawWeather(ctx, W, H, this.wfx);
+    }
     let sx = 0;
     let sy = 0;
     if (this.shakeT > 0 && this.d.fx !== 'minimos') {

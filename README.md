@@ -1115,3 +1115,6 @@ Decisiones (sin preguntar):
 ## Mapas (v0.31)
 
 Los mapas del mundo y de la zona se abren **centrados** (`fitBounds`): todo lo descubierto, o la zona entera, con margen homogéneo; en zonas enormes se centra en el jugador con zoom legible y «Ver todo» aleja. Cada rótulo va **junto a su icono** (`placeLabels`, sin solapes ni recortes, 2 líneas o abreviado si hace falta) y cada lugar usa el icono de su tipo (`iconForKind`). Decisión: el encuadre inicial del mundo no amplía por encima de ×2,6 (×1,6 con 1–2 lugares) ni baja de ×0,5 para mantener legibilidad.
+
+## Arte 3D (v0.32)
+Decisiones (sin preguntar): el clima es una capa 2D sobre el GL (rayas/copos/relámpago en el overlay de mapa y batalla) más cambios de entorno (niebla, cielo, sol, viento); así cuesta casi nada en móvil y no toca shaders. `pickWeather` usa hash(zona, día) para que mapa y batalla coincidan; `getActiveWeather()` lo comparte. Dev: `__app.renderer.weatherForce = 'tormenta'`, `__dev.heroes()`. Las partículas escalan con la calidad (Baja 0,35; Media 0,7; Alta 1) y la viñeta no se dibuja en Baja. Pendiente de esta pasada (no hecha): charcos brillantes, olas con espuma, casas con más detalle, retratos con pose por clase, sombras de shadow map en batalla, desenfoque de fondo.

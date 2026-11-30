@@ -52,6 +52,29 @@ function leafy(seed: number, col: RGB, scale: number): MeshBuilder {
   m.ball(0.12 * s, 0.7 * s, 0.34 * s, 0.3 * s, 0.26 * s, 0.3 * s, shade(col, 0.88), { ...o, seed: seed + 11 });
   return swayByHeight(m, 0.35, 1.5 * s, 1);
 }
+/** Abedul: tronco blanco con marcas, copa alta y clara. */
+function birch(): MeshBuilder {
+  const m = new MeshBuilder();
+  const o = { seg: LOWDETAIL ? 6 : 8, ring: LOWDETAIL ? 4 : 5, wob: 0.09, lo: 0.7, hi: 1.12 };
+  m.lathe(0, 0, [[0, -0.03], [0.14, 0], [0.085, 0.1], [0.065, 0.6], [0.05, 1.2], [0.02, 1.32]], c('#ece6da'), { seg: 8, sway: 0 });
+  for (let i = 0; i < 5; i++) m.rbox(0.0, 0.2 + i * 0.22, 0.0, 0.14 - i * 0.01, 0.03, 0.14 - i * 0.01, c('#3a3630'), { r: 0.012 });
+  m.ball(0, 1.28, 0, 0.36, 0.5, 0.34, c('#9ccc5a'), { ...o, seed: 21 });
+  m.ball(0.18, 1.05, 0.1, 0.26, 0.3, 0.26, c('#b4d868'), { ...o, seed: 23 });
+  m.ball(-0.16, 1.5, -0.06, 0.24, 0.3, 0.24, c('#a8d060'), { ...o, seed: 25 });
+  return swayByHeight(m, 0.4, 1.9, 1);
+}
+/** Sauce llorón: copa con cortinas de hojas colgantes. */
+function willow(): MeshBuilder {
+  const m = new MeshBuilder();
+  trunk(m, 0.7, 0.13, 0.08, BARK2);
+  m.ball(0, 0.92, 0, 0.55, 0.3, 0.55, c('#7fae56'), { seg: LOWDETAIL ? 6 : 9, ring: 5, wob: 0.06, seed: 31, lo: 0.7, hi: 1.12 });
+  const n = LOWDETAIL ? 7 : 11;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283, r = 0.46 + (i % 2) * 0.1;
+    m.ribbon([[Math.cos(a) * 0.3, 0.98, Math.sin(a) * 0.3], [Math.cos(a) * r, 0.7, Math.sin(a) * r], [Math.cos(a) * (r + 0.06), 0.4 + (i % 3) * 0.06, Math.sin(a) * (r + 0.06)]], [0.09, 0.1, 0.06], [-Math.sin(a), 0, Math.cos(a)], c('#6a9c48'), { colTip: c('#a4cc6c'), sway: 1 });
+  }
+  return swayByHeight(m, 0.4, 1.4, 1);
+}
 function conifer(tiers: number, col: RGB, snow: boolean): MeshBuilder {
   const m = new MeshBuilder();
   trunk(m, 0.5, 0.09, 0.07, BARK2);
@@ -69,6 +92,9 @@ function props(): Record<string, () => MeshBuilder> {
     tree0: () => leafy(1, c('#5a9a44'), 1.15),
     tree1: () => leafy(5, c('#68ac48'), 1.3),
     tree2: () => leafy(9, c('#4a8a3e'), 1.05),
+    tree3: () => birch(),
+    tree4: () => leafy(13, c('#d89a3a'), 1.2),
+    tree5: () => willow(),
     pine0: () => conifer(4, c('#2f7048'), false),
     pine1: () => conifer(3, c('#3c8048'), false),
     snowpine: () => conifer(4, c('#2f6350'), true),
@@ -338,7 +364,7 @@ export function staticModel(id: string): Float32Array | null {
 }
 
 // ===================================================================== RIGS
-export type PartAnim = 'none' | 'legL' | 'legR' | 'armL' | 'armR' | 'wingL' | 'wingR' | 'tail' | 'legA' | 'legB' | 'body' | 'tent' | 'head';
+export type PartAnim = 'cape' | 'none' | 'legL' | 'legR' | 'armL' | 'armR' | 'wingL' | 'wingR' | 'tail' | 'legA' | 'legB' | 'body' | 'tent' | 'head';
 export type RigStyle = 'melee' | 'cast' | 'ranged' | 'beast';
 export interface RigPart { mesh: Float32Array; pivot: [number, number, number]; anim: PartAnim; phase: number }
 export interface Rig {
@@ -369,6 +395,9 @@ function scaleRig(parts: RigPart[], k: number): void {
   }
 }
 const dark = (col: RGB): RGB => shade(col, 0.7);
+/** Estilo de peinado estable deducido del color del pelo (0 corto, 1 melena, 2 coleta, 3 rizos). */
+export const hairStyleOf = (hex: string): number => { let h = 0; for (let i = 0; i < hex.length; i++) h = (h * 31 + hex.charCodeAt(i)) >>> 0; return h % 4; };
+function scalePart(p: RigPart, k: number): void { for (let i = 0; i < p.mesh.length; i += STRIDE) { p.mesh[i]! *= k; p.mesh[i + 1]! *= k; p.mesh[i + 2]! *= k; } }
 
 export interface HumanLook {
   skin: string; hair: string; cloth: string; clothDark: string; pants: string;
@@ -395,11 +424,26 @@ export function humanoidRig(l: HumanLook): Rig {
   if (ov === 'picaro' || ov === 'explorador') body.ball(0, 0.42, -0.12, 0.16, 0.22, 0.05, dark(cloth), { seg: 10 });
   if (ov === 'explorador') body.rbox(0, 0.3, -0.16, 0.18, 0.24, 0.1, c('#8a6a48'), { r: 0.04 });
   if (ov === 'clerigo') body.rbox(0, 0.4, 0.105, 0.05, 0.2, 0.02, gold, { r: 0.01 }).rbox(0, 0.46, 0.105, 0.14, 0.05, 0.02, gold, { r: 0.01 });
+  if (!l.bone && !robe) { body.rbox(0, 0.2, 0, 0.318, 0.045, 0.218, c('#5a3e28'), { r: 0.02 }); body.rbox(0, 0.2, 0.108, 0.06, 0.05, 0.02, gold, { r: 0.01 }); }
+  else if (robe) body.rbox(0, 0.21, 0, 0.3, 0.035, 0.2, ov === 'mago' ? c('#e8c868') : c('#d8c8a0'), { r: 0.015 });
   // ---- cabeza
   const head = new MeshBuilder();
   head.ball(0, 0.8, 0, 0.152, 0.146, 0.146, sk, { seg: 12, ring: 8, lo: 0.85, hi: 1.06 });
-  head.ball(-0.057, 0.8, 0.128, 0.022, 0.03, 0.014, eyeC, { seg: 7, ring: 5, lo: 1, hi: 1 });
-  head.ball(0.057, 0.8, 0.128, 0.022, 0.03, 0.014, eyeC, { seg: 7, ring: 5, lo: 1, hi: 1 });
+  const hs = hairStyleOf(l.hair);
+  if (!l.bone) {
+    for (const sx of [-1, 1]) {
+      head.ball(sx * 0.058, 0.8, 0.12, 0.034, 0.04, 0.016, c('#f6f2ec'), { seg: 8, ring: 6, lo: 1, hi: 1 });
+      head.ball(sx * 0.058, 0.797, 0.131, 0.024, 0.032, 0.012, eyeC, { seg: 8, ring: 6, lo: 1, hi: 1 });
+      const f0 = head.count;
+      head.ball(sx * 0.052, 0.808, 0.139, 0.008, 0.009, 0.005, c('#ffffff'), { seg: 5, ring: 4, lo: 1, hi: 1 });
+      emissive(head, f0);
+      head.limb(sx * 0.095, 0.846 + (sx > 0 ? 0.004 : 0), 0.122, sx * 0.025, 0.852, 0.134, 0.009, 0.008, shade(hair, 0.75), { seg: 5 });
+    }
+    head.limb(-0.02, 0.742, 0.141, 0.02, 0.742, 0.141, 0.006, 0.006, c('#b0524a'), { seg: 4 });
+  } else {
+    head.ball(-0.057, 0.8, 0.128, 0.022, 0.03, 0.014, eyeC, { seg: 7, ring: 5, lo: 1, hi: 1 });
+    head.ball(0.057, 0.8, 0.128, 0.022, 0.03, 0.014, eyeC, { seg: 7, ring: 5, lo: 1, hi: 1 });
+  }
   if (l.bone) {
     head.ball(-0.057, 0.8, 0.123, 0.034, 0.04, 0.012, c('#2a2420'), { seg: 7, ring: 5, lo: 1, hi: 1 });
     head.ball(0.057, 0.8, 0.123, 0.034, 0.04, 0.012, c('#2a2420'), { seg: 7, ring: 5, lo: 1, hi: 1 });
@@ -411,6 +455,11 @@ export function humanoidRig(l: HumanLook): Rig {
     head.ball(0, 0.86, -0.01, 0.16, 0.11, 0.155, hair, { seg: 12, ring: 7, lo: 0.78, hi: 1.1 });
     head.ball(0, 0.77, -0.075, 0.15, 0.15, 0.09, hair, { seg: 10 });
     head.ball(0, 0.9, 0.07, 0.1, 0.05, 0.07, shade(hair, 1.1), { seg: 8, ring: 5 });
+    if (!l.hat && ov !== 'mago' && ov !== 'guerrero' && ov !== 'barbaro' && ov !== 'picaro' && ov !== 'explorador') {
+      if (hs === 1) { head.ball(0, 0.64, -0.1, 0.15, 0.2, 0.07, hair, { seg: 10 }); for (const sx of [-1, 1]) head.ball(sx * 0.14, 0.73, 0.0, 0.04, 0.11, 0.07, hair, { seg: 7 }); }
+      else if (hs === 2) { head.limb(0, 0.88, -0.14, 0, 0.66, -0.2, 0.05, 0.02, hair, { seg: 7 }); head.ball(0, 0.9, -0.14, 0.045, 0.045, 0.045, shade(hair, 0.8), { seg: 6, ring: 4 }); }
+      else if (hs === 3) for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; head.ball(Math.cos(a) * 0.14, 0.86 + Math.sin(a * 2) * 0.02, Math.sin(a) * 0.13 - 0.03, 0.05, 0.05, 0.05, shade(hair, 0.95 + (i % 2) * 0.1), { seg: 7, ring: 5 }); }
+    } else if (hs === 2) head.limb(0, 0.8, -0.14, 0, 0.62, -0.2, 0.04, 0.015, hair, { seg: 6 });
   }
   if (l.ears) {
     for (const s of [-1, 1]) {
@@ -458,7 +507,10 @@ export function humanoidRig(l: HumanLook): Rig {
     const m = new MeshBuilder();
     const sl = robe ? cloth : ov === 'guerrero' || ov === 'barbaro' ? shade(cloth, 1) : cloth;
     m.limb(0, 0, 0, 0, -0.2, 0, 0.056, 0.048, l.bone ? c('#d8d0b8') : sl, { seg: 8 });
-    m.ball(0, -0.265, 0, 0.047, 0.047, 0.047, sk, { seg: 8, ring: 6 });
+    const glove = ov === 'guerrero' || ov === 'barbaro' || ov === 'picaro' || ov === 'explorador';
+    m.ball(0, -0.265, 0, 0.05, 0.05, 0.05, glove ? c('#6a4a34') : sk, { seg: 8, ring: 6 });
+    if (glove) m.limb(0, -0.2, 0, 0, -0.245, 0, 0.056, 0.058, c('#7a5a40'), { seg: 8 });
+    else m.ball(0.022, -0.275, 0.028, 0.02, 0.026, 0.02, sk, { seg: 6, ring: 4 });
     if (ov === 'guerrero' || ov === 'barbaro') m.ball(0, 0.0, 0, 0.085, 0.06, 0.085, ov === 'barbaro' ? c('#8a6a48') : metal, { seg: 9, ring: 6 });
     const right = side > 0;
     if (right) {
@@ -484,7 +536,8 @@ export function humanoidRig(l: HumanLook): Rig {
     }
     return m;
   };
-  const leg = (): MeshBuilder => new MeshBuilder().limb(0, 0.36, 0, 0, 0.1, 0, 0.065, 0.055, pants, { seg: 8 }).rbox(0, 0, 0.03, 0.115, 0.095, 0.2, c('#4a362a'), { r: 0.04 });
+  const bootC = c(ov === 'picaro' ? '#2c2430' : '#4a362a');
+  const leg = (): MeshBuilder => new MeshBuilder().limb(0, 0.36, 0, 0, 0.1, 0, 0.065, 0.055, pants, { seg: 8 }).limb(0, 0.2, 0, 0, 0.06, 0, 0.062, 0.066, bootC, { seg: 8 }).rbox(0, 0, 0.03, 0.12, 0.1, 0.21, bootC, { r: 0.045 }).ball(0, 0.02, 0.12, 0.05, 0.035, 0.05, shade(bootC, 1.25), { seg: 7, ring: 5 });
   const sc = l.scale ?? 1;
   const hasR = ov === 'guerrero' || ov === 'barbaro' || ov === 'picaro' || ov === 'clerigo' || ov === 'explorador';
   const parts = [
@@ -493,9 +546,19 @@ export function humanoidRig(l: HumanLook): Rig {
     part(leg().rotate(0, 0, 0, 0, 0, 0, -0.075, 0, 0), [-0.075, 0.36, 0], 'legL'), part(leg().rotate(0, 0, 0, 0, 0, 0, 0.075, 0, 0), [0.075, 0.36, 0], 'legR'),
     part(mkArm(-1).rotate(0, 0, 0, 0, 0, 0, -0.195, 0.62, 0), [-0.195, 0.62, 0], 'armL'), part(mkArm(1).rotate(0, 0, 0, 0, 0, 0, 0.195, 0.62, 0), [0.195, 0.62, 0], 'armR'),
   ];
+  const capeCol = ov === 'guerrero' ? c('#b83a3a') : ov === 'picaro' ? c('#3a2f4a') : ov === 'explorador' ? c('#4a7a46') : ov === 'mago' ? c('#3c4fa8') : ov === 'clerigo' ? c('#e8e0c8') : ov === 'barbaro' ? c('#7a5a3a') : null;
+  if (capeCol && !l.bone) {
+    const cm = new MeshBuilder();
+    const L = ov === 'mago' || ov === 'clerigo' ? 0.5 : ov === 'picaro' ? 0.44 : 0.4;
+    cm.ribbon([[0, 0.64, -0.115], [0, 0.5, -0.15], [0, 0.34, -0.17], [0, 0.64 - L, -0.16]], [0.12, 0.14, 0.17, 0.2], [0, 0, 1], capeCol, { colTip: shade(capeCol, 0.7), sway: 1 });
+    cm.ribbon([[0, 0.64, -0.115], [0, 0.5, -0.15], [0, 0.34, -0.17], [0, 0.64 - L, -0.16]], [0.12, 0.14, 0.17, 0.2], [0, 0, -1], shade(capeCol, 0.8), { colTip: shade(capeCol, 0.55), sway: 1 });
+    cm.ball(0, 0.64, -0.095, 0.17, 0.05, 0.075, shade(capeCol, 0.9), { seg: 10, ring: 5 });
+    parts.push(part(cm, [0, 0.64, -0.11], 'cape'));
+  }
+  parts[1] && scalePart(parts[1], 1.13);
   scaleRig(parts, sc);
   const style: RigStyle = ov === 'mago' || ov === 'druida' || ov === 'bardo' ? 'cast' : ov === 'explorador' ? 'ranged' : 'melee';
-  return { parts, height: 1.08 * sc, flyer: false, shadow: 0.3 * sc, style, restR: hasR ? -0.55 : 0, restL: 0 };
+  return { parts, height: 1.12 * sc, flyer: false, shadow: 0.3 * sc, style, restR: hasR ? -0.55 : 0, restL: 0 };
 }
 
 export interface BeastLook { main: string; dark: string; accent: string; eye?: string | undefined; boss?: boolean; traits?: PetTraits | undefined }

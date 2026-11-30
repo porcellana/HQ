@@ -10,6 +10,7 @@ import { hash2, hexRgb, MeshBuilder, STRIDE } from './mesh';
 import { emissive, staticModel, torus, type Rig } from './models';
 import { rigMatrices, rigPose, type AnimInput } from './anim';
 import { envFor, zoneStyle, type Env } from './style';
+import { getActiveWeather, weatherLook, weatherTint } from './weather';
 import { ident, invert, lookAt, mul, perspective, project, scaleXYZ, trs, unprojectRay, type Mat4 } from './mat';
 import { BLOB_FS, BLOB_VS, MAX_LIGHTS, SKY_FS, SKY_VS, WORLD_FS, WORLD_VS } from './shaders';
 import { initWorldSamplers, makeProg, SpriteBatch, type Prog } from './glutil';
@@ -224,6 +225,14 @@ export class Battle3D {
     const style = { ...zoneStyle(grid), cozy: biome === 'interior' };
     const cave = biome === 'cueva' || biome === 'cripta' || biome === 'galerias';
     this.env = battleEnv(envFor(style, night, cave ? 0.3 : biome === 'interior' ? 0.1 : 0, 0.35, clock), cave, biome === 'interior');
+    const wk = style.enclosed ? 'despejado' : getActiveWeather();
+    if (wk !== 'despejado') {
+      const wl = weatherLook(wk), e = this.env;
+      e.fog = weatherTint(e.fog, wk); e.skyTop = weatherTint(e.skyTop, wk); e.skyHorizon = weatherTint(e.skyHorizon, wk);
+      e.fogDensity *= wl.fogMul * 0.8;
+      const sk = 1 - wl.dark * 0.6;
+      e.sunCol = [e.sunCol[0] * sk, e.sunCol[1] * sk, e.sunCol[2] * sk];
+    }
     this.windy = style.wind;
     this.flat = style.enclosed;
     const nc = Math.ceil(BATTLE_W / CHUNK), nz = Math.ceil(BATTLE_H / CHUNK);

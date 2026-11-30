@@ -645,7 +645,7 @@ function placeObject(geo: Geo, obj: string, x: number, y: number, gy: number, h1
   const cx = x + 0.5, cz = y + 0.5;
   const tint: RGB = [0.92 + h2 * 0.16, 0.92 + h3 * 0.16, 0.92 + h1 * 0.12];
   switch (obj) {
-    case 'tree': add(`tree${Math.floor(h1 * 3)}`, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h2 * 6.28, 0.8 + h3 * 0.4, tint); break;
+    case 'tree': add(`tree${h1 < 0.28 ? 0 : h1 < 0.5 ? 1 : h1 < 0.74 ? 2 : h1 < 0.86 ? 3 : h1 < 0.93 ? 4 : 5}`, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h2 * 6.28, 0.8 + h3 * 0.4, tint); break;
     case 'pine': add(`pine${Math.floor(h1 * 2)}`, cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.42, tint); break;
     case 'snowpine': add('snowpine', cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.38, tint); break;
     case 'rock': add(`rock${Math.floor(h1 * 3)}`, cx, gy, cz, h2 * 6.28, 0.9 + h3 * 0.5, tint); break;

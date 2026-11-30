@@ -49,6 +49,8 @@ export interface Settings {
   bloom: boolean;
   /** Contador de fps y estadísticas de dibujo (oculto por defecto, v0.13). */
   showFps: boolean;
+  /** Clima visible: lluvia, tormenta, nieve, niebla, arena (v0.32). */
+  weather: boolean;
   /** Minimapa orientado con la cámara (v0.17). */
   minimapRot: boolean;
   /** Mascotas del equipo que te siguen por el mapa (en batalla participan todas) (v0.19). */
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fog: true,
   bloom: true,
   showFps: false,
+  weather: true,
   minimapRot: false,
   petsOnMap: 'una',
   showVision: false,

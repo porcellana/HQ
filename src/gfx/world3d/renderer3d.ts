@@ -34,6 +34,9 @@ import { boxVisible, frustumPlanes, instVisible, lodModelId } from './cull';
 import { clockAt, dayClock, flicker } from './daycycle';
 import { blobMatrix, lightMatrix } from './shadow';
 import { BLOB_FS, BLOB_VS, BLUR_FS, BRIGHT_FS, COMPOSE_FS, MAX_LIGHTS, MIST_FS, MIST_VS, PART_FS, PART_VS, POST_VS, SHADOW_FS, SKY_FS, SKY_VS, WATER_FS, WATER_VS, WORLD_FS, WORLD_VS } from './shaders';
+import { burstSprites } from './fx3d';
+import { weatherLook, weatherTint, pickWeather, setActiveWeather, WeatherFx, type Weather } from './weather';
+import { drawWeather } from './weatherDraw';
 import { envFor, zoneStyle, type Env, type ParticleKind, type ZoneStyle } from './style';
 import { buildChunk, buildSkirt, chunksInRadius, CHUNK, Geo, type ChunkData, type Light } from './terrain';
 import { ident, invert, lookAt, mul, perspective, project, trs, unprojectRay, type Mat4 } from './mat';
@@ -112,6 +115,13 @@ export class Renderer3D {
   private post: { w: number; h: number; msFbo: WebGLFramebuffer; msColor: WebGLRenderbuffer; msDepth: WebGLRenderbuffer; sceneFbo: WebGLFramebuffer; sceneTex: WebGLTexture; t: Array<{ tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }> } | null = null;
   /** Bloom a pantalla completa (sólo en calidad alta). */
   bloom = true;
+  /** Clima visible (ajuste «Clima»). */
+  weatherOn = true;
+  /** Sólo para depurar: fuerza un clima concreto. */
+  weatherForce: Weather | null = null;
+  private weatherFx = new WeatherFx();
+  private weather: Weather = 'despejado';
+  private dtLast = 0.016;
   /** Con las estadísticas activas se cuentan llamadas de dibujo y triángulos. */
   private statsOn = false;
   private counters = { calls: 0, tris: 0 };
@@ -482,6 +492,7 @@ export class Renderer3D {
     if (this.lost) return;
     const gl = this.gl;
     this.time += dt;
+    this.dtLast = dt;
     this.lastDt = dt;
     this.frameStats(dt);
     if (this.autoQuality) {
@@ -501,6 +512,20 @@ export class Renderer3D {
     const clock = opts.dayNight && outdoor ? dayClock(game.state.turn) : clockAt(0.3, 0);
     const night = clock.night;
     const env = envFor(style, night, zone.def.darkness ?? 0, 0, clock);
+    // Clima: tiñe niebla y cielo, apaga el sol, espesa la bruma y acelera el viento.
+    this.weather = this.weatherOn && outdoor ? this.weatherForce ?? pickWeather(style, zone.id, game.state.turn) : 'despejado';
+    setActiveWeather(this.weather);
+    const wl = weatherLook(this.weather);
+    if (this.weather !== 'despejado') {
+      env.fog = weatherTint(env.fog, this.weather);
+      env.skyTop = weatherTint(env.skyTop, this.weather);
+      env.skyHorizon = weatherTint(env.skyHorizon, this.weather);
+      env.fogDensity *= wl.fogMul;
+      const sk = 1 - wl.dark * 0.7;
+      env.sunCol = [env.sunCol[0] * sk, env.sunCol[1] * sk, env.sunCol[2] * sk];
+      env.stars *= 1 - wl.grey;
+      env.shadowStrength *= 1 - wl.dark * 0.8;
+    }
 
     // Cámara: sigue al jugador, gira y se acerca con suavidad.
     const v = game.view;
@@ -627,6 +652,7 @@ export class Renderer3D {
       const a = 1 - f.t / f.life;
       const col = hexRgb(f.color);
       addL(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5) + 0.8, f.y + 0.5, col[0] * a * 1.4, col[1] * a * 1.4, col[2] * a * 1.4, 4.5, -0.5);
+      burstSprites(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5), f.y + 0.5, f.radius, f.t / f.life, col, (x, y, z, sz, al, r, g, b) => this.spr.add(x, y, z, sz, al, r, g, b));
     }
     if (this.capFrame?.orb.vis && game.mapCap) {
       const o = this.capFrame.orb, c = hexRgb(game.mapCap.rune.color), a = Math.min(1.6, o.glow);
@@ -665,7 +691,7 @@ export class Renderer3D {
     gl.useProgram(P.p);
     gl.uniformMatrix4fv(P.u.uVP!, false, this.vp);
     gl.uniform1f(P.u.uTime!, this.time);
-    gl.uniform1f(P.u.uWind!, style.wind);
+    gl.uniform1f(P.u.uWind!, style.wind * wl.wind);
     gl.uniform3fv(P.u.uCam!, this.eye);
     gl.uniform3fv(P.u.uFogCol!, env.fog);
     gl.uniform1f(P.u.uFogDen!, fogDen);
@@ -726,7 +752,7 @@ export class Renderer3D {
     // Agua (translúcida) y partículas.
     this.drawWater(visible, env, fogDen, dist * 0.8, lpos, lcol, nl, fogOn);
     if (fogOn && this.quality !== 'baja') this.drawMist(env, Math.min(radius, 44));
-    this.drawParticles(style, env, px, py, pz, q.particles, style.particles);
+    if (this.weather === 'despejado' || style.particles === 'nieve') this.drawParticles(style, env, px, py, pz, q.particles, style.particles);
     if (zone.def.kind === 'interior' && this.roofA > 0.01) {
       this.roofA = Math.max(0, this.roofA - dt * 0.85);
       this.drawCeiling(zone.width, zone.height, py, Math.min(1, this.roofA));
@@ -1693,11 +1719,32 @@ export class Renderer3D {
   }
 
   // ------------------------------------------------------------- overlay 2D
+  private vig: HTMLCanvasElement | null = null;
+  /** Viñeta suave cacheada (oscurece las esquinas, centra la mirada). */
+  private drawVignette(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    if (!this.vig || this.vig.width !== W || this.vig.height !== H) {
+      const v = document.createElement('canvas');
+      v.width = W; v.height = H;
+      const g = v.getContext('2d')!;
+      const gr = g.createRadialGradient(W / 2, H * 0.48, Math.min(W, H) * 0.35, W / 2, H * 0.48, Math.hypot(W, H) * 0.56);
+      gr.addColorStop(0, 'rgba(20,14,40,0)');
+      gr.addColorStop(1, 'rgba(20,14,40,0.34)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+      this.vig = v;
+    }
+    ctx.drawImage(this.vig, 0, 0);
+  }
+
   private drawOverlay(game: Game, ents: Ent[]): void {
     const ctx = this.ctx2d;
     const W = this.overlay.width, H = this.overlay.height, dpr = this.pixelRatio;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    this.weatherFx.set(this.weather);
+    this.weatherFx.update(Math.min(0.05, this.dtLast), this.quality === 'baja' ? 0.35 : this.quality === 'media' ? 0.7 : 1);
+    drawWeather(ctx, W, H, this.weatherFx);
+    if (this.quality !== 'baja') this.drawVignette(ctx, W, H);
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
     const px = (n: number): number => n * dpr;

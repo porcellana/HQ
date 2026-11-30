@@ -273,6 +273,7 @@ function variantPose(pose: Pose, rig: Rig, a: AnimInput, t: number, k: number): 
   }
 }
 
+const CAPE: PartPose = { rx: 0, rz: 0 };
 /** Matriz de cada pieza del rig para una pose (base = posición/giro/escala del personaje). */
 export function rigMatrices(rig: Rig, base: Mat4, pose: Pose, out: Mat4[] = []): Mat4[] {
   const hip = 0.34 * Math.max(0.6, rig.height * 0.9);
@@ -294,6 +295,7 @@ export function rigMatrices(rig: Rig, base: Mat4, pose: Pose, out: Mat4[] = []):
       case 'legA': pp = pose.legs.a; break;
       case 'legB': pp = pose.legs.b; break;
       case 'tail': pp = pose.tail; break;
+      case 'cape': CAPE.rx = 0.06 + pose.tail.rx * 0.5 + Math.abs(pose.body.dy) * 2; CAPE.rz = pose.head.rz * 1.5; pp = CAPE; break;
       case 'wingL': pp = pose.wings.l; break;
       case 'wingR': pp = pose.wings.r; break;
       case 'tent': pp = pose.legs.a; break;
