@@ -1,0 +1,48 @@
+/* v0.34.1 — microanimaciones (prefijo v34). Solo añade; todo se apaga con prefers-reduced-motion. */
+@keyframes v34-sheet { 0% { transform: translateY(100%); } 62% { transform: translateY(-1.6%); } 82% { transform: translateY(.6%); } 100% { transform: none; } }
+@keyframes v34-card { 0% { opacity: 0; transform: translateY(10px) scale(.97); } 60% { opacity: 1; transform: translateY(-2px) scale(1.01); } 100% { opacity: 1; transform: none; } }
+@keyframes v34-tab { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+@keyframes v34-badge { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes v34-sweep { 0% { transform: translateX(-130%) skewX(-20deg); } 45%, 100% { transform: translateX(260%) skewX(-20deg); } }
+@keyframes v34-ember { 0%, 100% { box-shadow: 0 0 6px 0 var(--v34-glow), inset 0 0 6px var(--v34-glow); } 50% { box-shadow: 0 0 16px 3px var(--v34-glow), inset 0 0 10px var(--v34-glow); } }
+
+/* Hojas inferiores con rebote suave (sustituye a la subida lineal). */
+.sheet-panel { animation: v34-sheet .46s cubic-bezier(.22,1,.36,1); }
+/* Tarjetas y diálogos al aparecer. */
+.prop-card, .dialog-sheet, .bm-sheet, .loot-sheet, .cap-result { animation: v34-card .32s cubic-bezier(.22,1,.36,1); }
+/* Cuerpo de pestañas: entra de lado al cambiar de pestaña (el cuerpo se recrea). */
+.pv-body, .screen .tab-body { animation: v34-tab .24s ease-out; }
+
+/* Barras: estela clara tras bajar. */
+.bar > .v34-trail { position: absolute; inset: 0; right: auto; width: 0; background: rgba(255,255,255,.75); border-radius: 7px; transition: width .7s cubic-bezier(.3,.7,.2,1) .22s, opacity .7s ease-out .22s; pointer-events: none; z-index: 0; }
+.bar > i { z-index: 1; }
+
+/* Insignias que pulsan. */
+.hud-points, .action-bar button.alert::after { animation: v34-badge 1.4s ease-in-out infinite; }
+
+/* Botones principales: reflejo que barre al pulsar (además del periódico de v33). */
+button.primary:not(:disabled):active::after { animation: v34-sweep .5s ease-out; }
+
+/* Marcos de objeto por rareza (celdas de mochila, tienda, botín). Épico y legendario respiran con un barrido. */
+.inv-cell { position: relative; overflow: hidden; }
+.inv-cell.r-poco_comun { box-shadow: inset 0 0 8px rgba(90,208,90,.22); }
+.inv-cell.r-raro { --v34-glow: rgba(90,160,255,.45); box-shadow: inset 0 0 10px var(--v34-glow); }
+.inv-cell.r-epico { --v34-glow: rgba(190,110,255,.6); animation: v34-ember 2.8s ease-in-out infinite; }
+.inv-cell.r-legendario { --v34-glow: rgba(255,190,70,.75); animation: v34-ember 2s ease-in-out infinite; }
+.inv-cell.r-epico::after, .inv-cell.r-legendario::after {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 38%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.3), transparent);
+  transform: translateX(-130%) skewX(-20deg); animation: v34-sweep 3.6s ease-in-out infinite;
+}
+.inv-cell.r-legendario::after { animation-duration: 2.6s; }
+
+/* Retratos: respiración leve. */
+.portrait-canvas, .dialog-portrait, .menu-hero { transform-origin: 50% 100%; animation: v34-breathe 4.2s ease-in-out infinite; }
+@keyframes v34-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.008, 1.018); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-panel, .prop-card, .dialog-sheet, .bm-sheet, .loot-sheet, .cap-result, .pv-body, .screen .tab-body,
+  .hud-points, .inv-cell, .inv-cell::after, .portrait-canvas, .dialog-portrait, .menu-hero,
+  button.primary::after { animation: none !important; }
+  .bar > .v34-trail { display: none; }
+}

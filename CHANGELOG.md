@@ -2,6 +2,17 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.34.1 · 2026-11-30 — Personajes, criaturas y batalla (pasada de arte)
+
+- PNJ por oficio (`gfx/npcstyle.ts`: `tradeOf`, `npcHumanLook`): herrero (delantal, martillo), posadera (jarra), guardia (yelmo, lanza, escudo), mercader (mochila), niño, anciano (bastón, barba), sacerdotisa, pescador (caña, sombrero); variación determinista por id (altura, tono de ropa, pelo, piel). Usado en el mapa y en el diálogo.
+- Retratos: pose por clase/oficio (`classPortraitPose`), contraluz de color y fondo radial por clase (`portraitstyle.ts`), respiración leve (CSS).
+- Enemigos: rasgos por familia y jefe (`EnemyDeco` en `beastRig`: cota de malla, colmillos y hombreras en orcos, bandolera y daga en goblins, trapos, hombrera y llamas de alma en no-muertos, cresta dorsal en bestias, manchas en arañas; jefes con corona, pinchos y aura de esquirlas). Rango élite/jefe con motas orbitando (`rankOf`, `TIER_AURA`).
+- Batalla: fondo lejano por bioma (`backdrop.ts`: montañas con nieve, colinas, bosques lejanos, dunas, velas), detalles del suelo (briznas, flores, guijarros, nieve, juncos, huesos; escala con la calidad), sombra de contacto doble, números de daño con rebote elástico, escala según el golpe, contorno doble y crítico dorado.
+- UI: `microfx.ts` + `v034.css`: hojas con rebote, tarjetas, entrada lateral de pestañas, estela en barras que bajan, oro que cuenta, marcos por rareza con barrido en épicos/legendarios; respeta `prefers-reduced-motion`.
+- Dev: `__dev.gallery2('enemigos'|'pnj'|'clases', desde, n, columnas)` (rejilla que sí funciona) y `__dev.fight(bioma, [enemigos], tema, noche)`.
+- Rendimiento (batalla de bosque, 3 enemigos): Baja 163k tris/81 llamadas, Media 173k/82, Alta 180k/82 (el fondo suma ~2k y los detalles 1,7k/4,9k/7,7k según calidad).
+- No hecho: shadow map en batalla (siguen los blobs), parpadeo animado de retratos, retratos de mascotas con fondo por tipo.
+
 ## v0.33.4 · 2026-11-30 — Mundo más bonito (hito 2)
 
 - Llamas con forma real (`flames.ts`: lenguas de sprites con degradado, parpadeo y viento) en hogueras/antorchas/braseros/chimeneas; humo de chimenea animado; chispas.

@@ -17,6 +17,8 @@ import { initWorldSamplers, makeProg, SpriteBatch, type Prog } from './glutil';
 import type { QualityCfg } from './quality';
 import { flicker, type DayClock } from './daycycle';
 import { blobMatrix } from './shadow';
+import { TIER_AURA, tierMote } from '../battleFx';
+import { backdropMesh, floorDetailMesh } from './backdrop';
 
 export const BATTLE_W = 36;
 export const BATTLE_H = 22;
@@ -108,6 +110,8 @@ export interface UnitDraw {
   dissolveCol?: string;
   /** Atenuación 0..1 (cinemática de captura: el resto de combatientes se oscurece). */
   dim?: number;
+  /** Rango del enemigo: 1 élite, 2 jefe (aura con motas). */
+  tier?: 0 | 1 | 2;
 }
 export interface Projectile { x: number; y: number; z: number; kind: 'orb' | 'arrow'; color: string; size: number; yaw?: number; pitch?: number }
 export interface Frame {
@@ -238,6 +242,10 @@ export class Battle3D {
     const nc = Math.ceil(BATTLE_W / CHUNK), nz = Math.ceil(BATTLE_H / CHUNK);
     for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nc; cx++) this.addChunk(buildChunk(geo, cx, cz, { density: q.density, battle: true }));
     this.addStageLights(cave, biome, night);
+    // Fondo lejano (montañas, colinas, bosques, velas) y detalles pequeños del suelo.
+    const bd = backdropMesh({ biome, theme, seed, night, fog: [this.env.fog[0], this.env.fog[1], this.env.fog[2]], density: q.density });
+    if (bd.length) this.meshes.push(this.up(bd));
+    if (biome !== 'interior' && biome !== 'aldea' && biome !== 'puerto') this.meshes.push(this.up(floorDetailMesh(biome, theme, seed, q.density, BATTLE_W, BATTLE_H)));
     // Disco de sombra.
     const d: number[] = [];
     const N = 18;
@@ -486,6 +494,11 @@ export class Battle3D {
       gl.uniformMatrix4fv(B.u.uModel!, false, this.blobM);
       gl.uniform1f(B.u.uAlpha!, 0.6 * u.shadow * Math.max(0.35, env.shadowStrength));
       gl.drawArrays(gl.TRIANGLES, 0, this.blobBuf.n);
+      // Sombra de contacto: núcleo más pequeño y oscuro bajo los pies.
+      blobMatrix(u.x, 0.0, u.z, r * 0.5, u.rig.height * u.scale * 0.15, env.sunDir, this.blobM);
+      gl.uniformMatrix4fv(B.u.uModel!, false, this.blobM);
+      gl.uniform1f(B.u.uAlpha!, 0.45 * u.shadow);
+      gl.drawArrays(gl.TRIANGLES, 0, this.blobBuf.n);
     }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -548,6 +561,15 @@ export class Battle3D {
     this.noInst();
     // Partículas luminosas, halos de antorchas y proyectiles de energía.
     for (const s of f.sprites) this.spr.add(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+    for (const u of f.units) {
+      if (!u.tier || u.shadow < 0.3) continue;
+      const T = TIER_AURA[u.tier], r = Math.max(0.4, u.rig.shadow * 1.8 * u.scale), h = u.rig.height * u.scale;
+      this.spr.add(u.x, u.y + h * 0.45, u.z - 0.2, Math.max(r * 2.6, h * 1.5), 0.13 + 0.04 * Math.sin(this.t * 3), T.halo[0], T.halo[1], T.halo[2]);
+      for (let i = 0; i < T.n; i++) {
+        const q = tierMote(i, T.n, this.t, r, h);
+        this.spr.add(u.x + q.x, u.y + q.y, u.z + q.z, 0.16 + (i % 2) * 0.06, 0.8, T.mote[0], T.mote[1], T.mote[2]);
+      }
+    }
     for (const p of f.projectiles) {
       if (p.kind !== 'orb') continue;
       const c = hexRgb(p.color);

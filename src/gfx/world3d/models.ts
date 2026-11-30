@@ -593,7 +593,8 @@ export function humanoidRig(l: HumanLook): Rig {
   parts[1] && scalePart(parts[1], tr === 'nino' ? 1.38 : 1.13);
   scaleRig(parts, tr === 'nino' ? sc * 0.74 : sc);
   const style: RigStyle = tr === 'sacerdotisa' || ov === 'mago' || ov === 'druida' || ov === 'bardo' ? 'cast' : ov === 'explorador' ? 'ranged' : 'melee';
-  return { parts, height: 1.12 * sc, flyer: false, shadow: 0.3 * sc, style, restR: hasR ? -0.55 : 0, restL: 0 };
+  const ks = tr === 'nino' ? sc * 0.74 : sc;
+  return { parts, height: 1.12 * ks, flyer: false, shadow: 0.3 * ks, style, restR: hasR ? -0.55 : 0, restL: 0 };
 }
 
 export interface BeastLook { main: string; dark: string; accent: string; eye?: string | undefined; boss?: boolean; traits?: PetTraits | undefined }

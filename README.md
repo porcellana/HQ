@@ -141,6 +141,8 @@ El workflow de GitHub Actions compila el APK en cada push (ver más abajo).
 
 ---
 
+**v0.34.1**: PNJ por oficio con variación por semilla, retratos con pose/contraluz por clase, rasgos por familia y jefes con aura, fondos lejanos y detalles de suelo en batalla, números de daño con rebote y microanimaciones de UI (ver CHANGELOG). Galería de pruebas en dev: `__dev.gallery2('enemigos'|'pnj'|'clases')` y `__dev.fight(bioma, [enemigos])`.
+
 ## Probar en 1 minuto (navegador)
 
 Requisitos: [Node.js 22](https://nodejs.org) o superior.

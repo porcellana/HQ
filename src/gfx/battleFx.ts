@@ -39,6 +39,23 @@ export function damageStyle(amount: number, o: { crit?: boolean; tag?: string; t
   if (o.toParty) return { kind: 'ally', color: '#ff7a7a', size: 24, text: `${amount}`, life: 1.0, pop: 1.3 };
   return { kind: 'dmg', color: '#ffffff', size: 24, text: `${amount}`, life: 1.0, pop: 1.3 };
 }
+/** Escala del número según el golpe relativo a la vida máxima (0,85..1,6). */
+export function damageScale(amount: number, maxHp: number): number {
+  const f = Math.min(1, Math.max(0, amount) / Math.max(1, maxHp));
+  return 0.85 + Math.sqrt(f) * 0.75;
+}
+
+/** Movimiento de un número flotante en px (puro): sube con rebote elástico, se asienta y se desvanece. */
+export function numMotion(kind: NumKind, t: number, life: number, pop: number, drift = 0): { dx: number; dy: number; scale: number; alpha: number } {
+  const k = Math.min(1, Math.max(0, t / life));
+  const up = t < 0.2 ? -Math.sin((t / 0.2) * Math.PI * 0.5) * 18 : -18 - (t - 0.2) * 20;
+  // Rebote: tras el pico cae un poco y se asienta (muelle amortiguado).
+  const spring = t < 0.5 ? Math.exp(-t * 9) * Math.cos(t * 26) * 6 : 0;
+  const s = t < 0.3 ? 1 + (pop - 1) * Math.exp(-t * 12) * Math.cos(t * 16) : 1;
+  const dx = kind === 'miss' ? t * 26 : kind === 'crit' ? Math.sin(t * 40) * Math.max(0, 0.3 - t) * 14 + drift * t * 14 : drift * t * 16;
+  return { dx, dy: up + spring, scale: Math.max(0.2, s), alpha: k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1 };
+}
+
 export const healStyle = (amount: number): NumStyle => ({ kind: 'heal', color: '#70f090', size: 25, text: `+${amount}`, life: 1.1, pop: 1.4 });
 export const missStyle = (text: string): NumStyle => ({ kind: 'miss', color: '#b8b0a0', size: 17, text, life: 0.9, pop: 1.0 });
 
@@ -116,4 +133,23 @@ export function ghostStep(real: number, ghost: number, dt: number): number {
 /** Color de la barra según la fracción de vida. */
 export function hpColor(frac: number): string {
   return frac > 0.5 ? '#58d060' : frac > 0.25 ? '#e8c030' : '#e04040';
+}
+
+/** Rango de un enemigo: 0 normal, 1 élite (nivel alto), 2 jefe. */
+export function rankOf(o: { boss?: boolean | undefined; level: number; partyLevel?: number }): 0 | 1 | 2 {
+  if (o.boss) return 2;
+  return o.level >= Math.max(6, (o.partyLevel ?? 1) + 3) ? 1 : 0;
+}
+
+/** Colores y partículas del aura por rango: [halo, brillo, nº de motas]. */
+export const TIER_AURA: Record<1 | 2, { halo: [number, number, number]; mote: [number, number, number]; n: number }> = {
+  1: { halo: [0.55, 0.75, 1], mote: [0.8, 0.92, 1], n: 4 },
+  2: { halo: [1, 0.72, 0.25], mote: [1, 0.55, 0.9], n: 7 },
+};
+
+/** Posición orbital (relativa) de la mota i del aura de rango en el instante t. */
+export function tierMote(i: number, n: number, t: number, r: number, h: number): { x: number; y: number; z: number } {
+  const a = (i / n) * Math.PI * 2 + t * (0.9 + (i % 3) * 0.15);
+  const rise = (t * 0.35 + i * 0.37) % 1;
+  return { x: Math.cos(a) * r, y: h * (0.1 + rise * 0.95), z: Math.sin(a) * r * 0.8 };
 }

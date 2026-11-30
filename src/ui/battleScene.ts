@@ -46,7 +46,7 @@ import type { AnimState } from '@/gfx/world3d/anim';
 import { rigPortrait, speciesPortrait } from '@/gfx/world3d/studio';
 import { itemIconElement } from '@/gfx/items';
 import type { HumanoidColors } from '@/gfx/look';
-import { ambientPos, ambientSpec, attackKind, damageStyle, elementOf, ghostStep, healStyle, hitStop, hpColor, missStyle, type AmbientSpec, type NumStyle } from '@/gfx/battleFx';
+import { ambientPos, ambientSpec, attackKind, damageStyle, elementOf, ghostStep, healStyle, hitStop, hpColor, rankOf, numMotion, damageScale, missStyle, type AmbientSpec, type NumKind, type NumStyle } from '@/gfx/battleFx';
 import { drawAura, drawCritStar, drawExplosion, drawHealLight, drawShock, drawSlash, drawThrust, makeVignette } from './battleFxDraw';
 import { h } from './dom';
 import './v023.css';
@@ -160,7 +160,8 @@ interface FloatText {
   t: number;
   life: number;
   pop: number;
-  kind: string;
+  kind: NumKind;
+  drift: number;
 }
 
 /** Efecto temporal en pantalla (explosiones, luz...). */
@@ -545,7 +546,7 @@ export class BattleScene {
       units.push({
         rig: u.rig, x: wxo, y: u.lift / ppu, z: u.wz + u.oy / dpx, yaw: toward * (Math.PI / 2 - 0.5), scale: u.scale,
         anim: { state: ps.state, k: ps.k, time: this.time, walkT: this.time * 1.5, walk: 0, seed: u.phase, ...(u.variant ? { variant: u.variant } : {}), ...(u.big ? { boss: true } : {}) },
-        flash: u.flash, squash: u.squash, dissolve: u.dissolve, shadow: u.alpha * Math.max(0.3, 1 - u.lift / 120), aura: u.aura ?? (status ? STATUS_INFO[status.id].color : undefined), ring,
+        flash: u.flash, squash: u.squash, dissolve: u.dissolve, shadow: u.alpha * Math.max(0.3, 1 - u.lift / 120), aura: u.aura ?? (status ? STATUS_INFO[status.id].color : undefined), ring, ...(u.c.enemy && !u.c.enemy.def.pet ? { tier: rankOf({ boss: u.c.boss, level: u.c.enemy.def.level, partyLevel: this.d.game.state.player.level }) } : {}),
         dissolveCol: u.dissolveCol ?? (u.big ? '#c070ff' : '#ffcf70'),
         ...(capView && u.id !== capFoe && u.id !== 'player' && capView.dim > 0.01 ? { dim: capView.dim } : {}),
       });
@@ -823,23 +824,25 @@ export class BattleScene {
     const { ctx } = this;
     ctx.textAlign = 'center';
     for (const f of this.floats) {
-      const k = f.t / f.life;
-      const rise = f.t < 0.18 ? -ease(f.t / 0.18) * 14 : -14 - (f.t - 0.18) * 22;
-      // «Pop»: aparece grande y se asienta (más en críticos); los fallos se deslizan.
-      const pop = f.t < 0.16 ? 1 + (f.pop - 1) * (1 - f.t / 0.16) : 1;
-      const dx = f.kind === 'miss' ? f.t * 26 : f.kind === 'crit' ? Math.sin(f.t * 40) * Math.max(0, 0.3 - f.t) * 14 : 0;
-      ctx.globalAlpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-      ctx.font = `${f.kind === 'miss' ? 'italic ' : ''}800 ${Math.round(f.size * pop)}px system-ui, sans-serif`;
+      const m = numMotion(f.kind, f.t, f.life, f.pop, f.drift);
+      ctx.globalAlpha = m.alpha;
+      ctx.font = `${f.kind === 'miss' ? 'italic ' : ''}800 ${Math.round(f.size * m.scale)}px system-ui, sans-serif`;
       ctx.lineJoin = 'round';
-      ctx.lineWidth = f.kind === 'crit' ? 6 : 4;
-      ctx.strokeStyle = f.kind === 'crit' ? 'rgba(122,42,0,0.95)' : 'rgba(10,6,16,0.9)';
-      ctx.strokeText(f.text, f.x + dx, f.y + rise);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x + dx, f.y + rise);
+      const x = f.x + m.dx, y = f.y + m.dy, sz = f.size * m.scale;
+      // Contorno doble (borde oscuro + sombra) y relleno; el crítico usa degradado dorado.
+      ctx.lineWidth = (f.kind === 'crit' ? 7 : 5) * Math.min(1.3, m.scale);
+      ctx.strokeStyle = f.kind === 'crit' ? 'rgba(96,30,0,0.95)' : 'rgba(10,6,16,0.92)';
+      ctx.strokeText(f.text, x, y + 1.5);
+      if (f.kind === 'crit') {
+        const g = ctx.createLinearGradient(0, y - sz * 0.7, 0, y + sz * 0.1);
+        g.addColorStop(0, '#fff4b0'); g.addColorStop(0.5, '#ffd040'); g.addColorStop(1, '#ff9a20');
+        ctx.fillStyle = g;
+      } else ctx.fillStyle = f.color;
+      ctx.fillText(f.text, x, y);
       if (f.kind === 'crit' && f.t < 0.5) {
         ctx.fillStyle = '#fff';
         ctx.globalAlpha *= 0.45 * (1 - f.t / 0.5);
-        ctx.fillText(f.text, f.x + dx, f.y + rise - 1);
+        ctx.fillText(f.text, x, y - 1);
       }
     }
     ctx.globalAlpha = 1;
@@ -852,7 +855,7 @@ export class BattleScene {
   }
   private float(u: Unit, text: string, color: string, size = 22, st?: NumStyle): void {
     const c = this.center(u);
-    this.floats.push({ x: c.x + (Math.random() - 0.5) * 14, y: c.y - 8 * u.k * 0.4, text, color, size, t: 0, life: st?.life ?? 1.0, pop: st?.pop ?? 1.2, kind: st?.kind ?? 'dmg' });
+    this.floats.push({ x: c.x + (Math.random() - 0.5) * 14, y: c.y - 8 * u.k * 0.4, text, color, size, t: 0, life: st?.life ?? 1.0, pop: st?.pop ?? 1.2, kind: st?.kind ?? 'dmg', drift: (Math.random() - 0.5) * 2 });
   }
   private floatStyled(u: Unit, st: NumStyle): void {
     this.float(u, st.text, st.color, st.size, st);
@@ -1045,7 +1048,7 @@ export class BattleScene {
         u.squash = ev.crit ? 1 : 0.6;
         if (!u.dead && !ev.killed) this.setAnim(u, 'hurt', 0.4);
         const toParty = u.c.side === 'party';
-        this.floatStyled(u, damageStyle(ev.amount, { crit: ev.crit, tag: ev.tag, toParty }));
+        { const ds = damageStyle(ev.amount, { crit: ev.crit, tag: ev.tag, toParty }); ds.size = Math.round(ds.size * (ev.crit ? 1 : damageScale(ev.amount, u.maxHp) * 0.9 + 0.1)); this.floatStyled(u, ds); }
         const bp = this.body(u);
         impact(this.fx3, elementOf(ev.dmgType), bp.x, bp.y, bp.z, ev.crit ? 0.9 : 0.35, toParty ? 1 : -1);
         if (ev.crit) critBurst(this.fx3, bp.x, bp.y, bp.z);

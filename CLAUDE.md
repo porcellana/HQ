@@ -76,6 +76,8 @@ v0.33.2: **táctil unificado**. `ui/touch.ts` (`isTap/HoldGuard/decideSheetDrag/
 
 v0.33.3-4 (mundo): `world3d/groundblend.ts` (mezcla orgánica del suelo, parches, densidades por bioma), `props2.ts` (props nuevos mezclados en `PROPS`), `flames.ts` (llamas/humo con sprites), `Light.k 'smoke'`, shader de terreno con `uDetP` (detalle/charcos/sombras de nubes), agua nueva (`uRip` ondas), cielo con 2 capas. Tests `v033w`.
 
+v0.34.1: **personajes/criaturas/batalla**. `gfx/npcstyle.ts` (oficios + variación por semilla; `HumanLook.trade`), `gfx/portraitstyle.ts` + `anim.classPortraitPose` + `studio` (contraluz, fondo, `fitPortrait`), `models.beastRig(..., deco)` (`EnemyDeco`: rasgos por familia/jefe), `world3d/backdrop.ts` (fondo lejano y detalles del suelo, puro), `battleFx` (`numMotion`, `damageScale`, `rankOf`, `TIER_AURA`), `ui/microfx.ts` + `ui/v034.css`. Dev: `__dev.gallery2`, `__dev.fight`. Tests `v034`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

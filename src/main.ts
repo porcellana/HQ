@@ -2,10 +2,13 @@
 import './ui/styles.css';
 import { Capacitor } from '@capacitor/core';
 import { App } from './app';
+import './ui/v034.css';
 import { installRipple } from './ui/dom';
+import { installMicroFx } from './ui/microfx';
 import { installKeyboardGuard, installTouchGuards } from './ui/touch';
 
 installRipple();
+installMicroFx();
 installTouchGuards();
 installKeyboardGuard();
 

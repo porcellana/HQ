@@ -47,7 +47,7 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
     const r = it ? rarityOf(it) : null;
     const isSel = !!it && selected?.it.uid === it.uid;
     const btn = h('button', {
-      class: `inv-cell${it ? '' : ' empty'}${isSel ? ' sel' : ''}`,
+      class: `inv-cell${it ? '' : ' empty'}${isSel ? ' sel' : ''}${r ? ` r-${r.id}` : ''}`,
       attrs: { style: r ? `border-color:${r.color}` : '', 'aria-label': it ? itemDef(it).name : (label ?? 'vacío') },
       onClick,
     }, [

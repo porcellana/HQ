@@ -17,6 +17,7 @@ import { GameLoop } from '@/engine/loop';
 import { Input } from '@/engine/input';
 import { randomSeed } from '@/engine/rng';
 import { Game, type LevelUpEvent } from '@/game/game';
+import type { Enemy } from '@/game/combat/entities';
 import type { Battle } from '@/game/battle/battle';
 import { SaveManager, exportCode, importCode } from '@/game/save/saveManager';
 import { showExport, showImport } from '@/ui/transfer';
@@ -176,6 +177,14 @@ export class App {
             box.append(cell);
           }
           document.body.append(box);
+        },
+        fight: (battle = 'pradera', ids: string[] = ['goblin', 'goblin'], themeBiome = 'x', night = 0) => {
+          const g = this.game as unknown as { zone: { def: { generated?: unknown } }; playerPos: { x: number; y: number }; spawnEnemy: (id: string, x: number, y: number, l?: number) => Enemy | null; beginBattle: (e: Enemy[]) => void; state: { turn: number } };
+          g.zone.def.generated = { cx: 0, cy: 0, biome: themeBiome, place: 'x', music: 'x', battle };
+          if (night) g.state.turn = 700;
+          const es: Enemy[] = [];
+          ids.forEach((id, i) => { const e = g.spawnEnemy(id, g.playerPos.x + 2 + (i % 2), g.playerPos.y - 2 + i); if (e) es.push(e); });
+          g.beginBattle(es);
         },
         gallery2: (kind: 'enemigos' | 'pnj' | 'clases' = 'enemigos', from = 0, n = 12, cols = 4) => {
           const box = document.createElement('div');
