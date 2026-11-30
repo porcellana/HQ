@@ -10,6 +10,7 @@ import { itemDef } from '../items/items';
 import * as Pets from './pets';
 import { captureOdds, lowChanceReason, type Odds } from './capture';
 import { alertOf } from '../stealth';
+import { runesOf, type RuneSpec } from './runes';
 import type { StatusId } from '@/data/schema';
 
 export type CaptureTone = 'alta' | 'media' | 'baja';
@@ -37,6 +38,8 @@ export interface CaptureInfo {
   parts: Array<{ label: string; delta: number }>;
   hopeless: boolean;
   runeBonus: number;
+  /** Runa con la que se calcula (la recomendada) y su nombre. */
+  runeName: string | null;
   goodMoment: boolean;
   tip: string;
 }
@@ -54,19 +57,18 @@ export interface EnemyLike {
 
 /** Bonificación de la mejor runa de vínculo que llevas (0 si no hay). */
 export function runeBonusOf(state: GameState): number {
-  let best = 0;
-  for (const it of state.player.inventory) { const u = itemDef(it).use; if (u?.bind) best = Math.max(best, u.bindBonus ?? 0); }
-  return best;
+  return runesOf(state).reduce((a, r) => Math.max(a, r.spec.bonus), 0);
 }
 
 /** Probabilidad con desglose de una criatura vinculable (pura; sin nada que ver con el DOM). */
-export function enemyOdds(enemy: EnemyLike, playerLevel: number, runeBonus = 0): Odds | null {
+export function enemyOdds(enemy: EnemyLike, playerLevel: number, rune: RuneSpec | null = null): Odds | null {
   const pet = enemy.def.pet;
   if (!pet) return null;
   const sp = Pets.getSpecies(pet.species);
   return captureOdds({
+    ...(rune ? { rune } : {}), petType: sp.type,
     rarity: sp.rarity, hpRatio: enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1, level: enemy.def.level ?? pet.level, playerLevel,
-    statuses: (enemy.statuses ?? []).map((x) => x.id), alert: enemy.bindAlert ?? alertOf(enemy), runeBonus,
+    statuses: (enemy.statuses ?? []).map((x) => x.id), alert: enemy.bindAlert ?? alertOf(enemy),
   });
 }
 
@@ -94,19 +96,50 @@ export function hasBindRune(state: GameState): boolean {
 }
 
 /** Probabilidad EXACTA que usa la batalla (misma función que la tirada): estados del combatiente + mejor runa. */
-export function foeOdds(enemy: EnemyLike, statuses: ReadonlyArray<{ id: StatusId }> | undefined, state: GameState): Odds | null {
-  return enemyOdds({ ...enemy, statuses: statuses ?? enemy.statuses ?? [] }, state.player.level, runeBonusOf(state));
+export function foeOdds(enemy: EnemyLike, statuses: ReadonlyArray<{ id: StatusId }> | undefined, state: GameState, rune?: RuneSpec | null): Odds | null {
+  const e = { ...enemy, statuses: statuses ?? enemy.statuses ?? [] };
+  const r = rune === undefined ? recommendRune(e, state)?.spec ?? null : rune;
+  return enemyOdds(e, state.player.level, r);
 }
 
-export function captureInfo(enemy: EnemyLike, state: GameState, statuses?: ReadonlyArray<{ id: StatusId }>): CaptureInfo {
+export interface RuneChoice { uid: string; spec: RuneSpec; qty: number; odds: Odds; recommended: boolean }
+
+/** Todas las runas que llevas con la probabilidad que darían contra esta criatura (⭐ = la recomendada). */
+export function runeChoices(enemy: EnemyLike, state: GameState, statuses?: ReadonlyArray<{ id: StatusId }>): RuneChoice[] {
+  const e = { ...enemy, statuses: statuses ?? enemy.statuses ?? [] };
+  const list = runesOf(state).map((r) => ({ uid: r.it.uid, spec: r.spec, qty: r.qty, odds: enemyOdds(e, state.player.level, r.spec)!, recommended: false }));
+  if (!list.length) return list;
+  return markRecommended(list);
+}
+
+/** Marca (⭐) la recomendada de la lista y la devuelve. */
+export function markRecommended(list: RuneChoice[]): RuneChoice[] {
+  for (const c of list) c.recommended = false;
+  if (list.length) pickRecommended(list).recommended = true;
+  return list;
+}
+
+/** La mejor runa: la más probable; si varias casi empatan (±2 %), la de menor nivel (no malgastar). */
+function pickRecommended(list: RuneChoice[]): RuneChoice {
+  const top = Math.max(...list.map((c) => c.odds.chance));
+  return list.filter((c) => c.odds.chance >= top - 0.02).sort((a, b) => a.spec.tier - b.spec.tier || b.odds.chance - a.odds.chance)[0]!;
+}
+
+export function recommendRune(enemy: EnemyLike, state: GameState): RuneChoice | null {
+  const l = runeChoices(enemy, state);
+  return l.find((c) => c.recommended) ?? null;
+}
+
+export function captureInfo(enemy: EnemyLike, state: GameState, statuses?: ReadonlyArray<{ id: StatusId }>, rune?: RuneSpec | null): CaptureInfo {
   const pet = enemy.def.pet;
   if (!pet) {
-    return { capturable: false, reason: whyNot(enemy.def), chance: 0, tone: 'baja', rarity: null, species: null, speciesName: '', shiny: false, owned: false, collection: null, hasRune: false, parts: [], hopeless: false, runeBonus: 0, goodMoment: false, tip: '' };
+    return { capturable: false, reason: whyNot(enemy.def), chance: 0, tone: 'baja', rarity: null, species: null, speciesName: '', shiny: false, owned: false, collection: null, hasRune: false, parts: [], hopeless: false, runeBonus: 0, runeName: null, goodMoment: false, tip: '' };
   }
   const sp = Pets.getSpecies(pet.species);
   const ratio = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1;
-  const runeBonus = runeBonusOf(state);
-  const od = foeOdds(enemy, statuses, state)!;
+  const rec = rune ? { spec: rune } : recommendRune({ ...enemy, statuses: statuses ?? enemy.statuses ?? [] }, state);
+  const runeBonus = rec?.spec.bonus ?? 0;
+  const od = foeOdds(enemy, statuses, state, rune)!;
   const chance = od.chance;
   const ps = state.pets;
   const owned = ps.caught.includes(sp.id) || ps.team.some((p) => p.species === sp.id) || ps.stable.some((p) => p.species === sp.id);
@@ -114,5 +147,5 @@ export function captureInfo(enemy: EnemyLike, state: GameState, statuses?: Reado
   const goodMoment = chance >= GOOD_CHANCE;
   const why = lowChanceReason(od, ratio);
   const tip = why ? (!hasRune ? `${why} Necesitas una Runa de vínculo.` : why) : !hasRune ? 'Necesitas una Runa de vínculo.' : goodMoment ? '¡Buen momento para vincular!' : ratio > 0.6 ? 'Debilítala primero.' : 'Un poco más de daño y será fácil.';
-  return { capturable: true, reason: '', chance, tone: toneOf(chance), rarity: sp.rarity, species: sp.id, speciesName: sp.name, shiny: !!pet.shiny, owned, collection: owned ? 'ya' : 'nueva', hasRune, parts: od.parts, hopeless: od.hopeless, runeBonus, goodMoment, tip };
+  return { capturable: true, reason: '', chance, tone: toneOf(chance), rarity: sp.rarity, species: sp.id, speciesName: sp.name, shiny: !!pet.shiny, owned, collection: owned ? 'ya' : 'nueva', hasRune, parts: od.parts, hopeless: od.hopeless, runeBonus, runeName: rec?.spec.name ?? null, goodMoment, tip };
 }

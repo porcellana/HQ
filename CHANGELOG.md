@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.29.0 · 2026-11-30 — Runas de vínculo: usarlas desde la Mochila, cinemática en el mapa y escala de runas
+
+- Arreglo de raíz: «Usar» sobre una runa en la Mochila devolvía «se usa en batalla» y no hacía nada. Ahora `Game.useRune` entra en modo apuntar (cierra la Mochila, preselecciona la criatura vinculable con más probabilidad; si hay una sola, lanza tras 0,9 s) o explica por qué no (nada vinculable, no vinculables con su motivo, o la más cercana con distancia y rumbo + anillo de pista). Mismo camino desde 🐾 Vincular y desde el desplegable.
+- Cinemática SOBRE EL MAPA (sin entrar antes en batalla): cámara que encuadra jugador y bestia, runa en arco con estela, absorción en espiral con el color del tipo, caída y 1-3 sacudidas según la tirada real; éxito = círculo de runas, confeti y mini-ficha «¡Capturado! Nombre Nv X → Equipo/Granja»; fallo = esquirlas, la bestia reaparece con aura roja y «¡Se ha escapado! ¡A combatir!» y la batalla empieza sin sorpresa (decisión: aunque dormiría, al despertarse con la runa ya te ha visto). Resultado ≥1,5 s, toque para saltar, ajuste `captureAnim` (completa/corta/sin = sólo cartel). Puro: `gfx/world3d/mapcap.ts`; capa DOM `ui/mapCapture.ts`; la tirada sigue siendo `foeOdds`/`attemptCapture`.
+- Escala de runas en datos (`items/runas_vinculo.ts`): básica, plata, oro, abismo, primigenia (común→legendaria, color e icono vectorial propios), calma, caza, 8 de tipo y Red de luz (no se pierde al fallar). `use.bindBonus/bindFloor/bindReach/bindLevels/bindFocus/bindKeep`, `ItemDef.fixedRarity`. `captureOdds` aplica bonus, mínimo con PV ≤ 50 %, especialización y niveles que aguanta, y el desglose lleva el nombre de la runa. Selector compacto al apuntar con la probabilidad de cada runa y ⭐ la recomendada (la más barata que casi iguala a la mejor). Conseguirlas: alquimista, magos, mercado negro (por nivel de la ciudad), cofres, jefes, misión secundaria y evento «Cazadora de runas». Sin cambio de guardado. Tests `v029`.
+
 ## v0.27.1 · 2026-11-30 — Atajo de mascotas en el mapa
 
 - Botón redondo 🐾 junto al zoom (a mano del pulgar) con insignia (mascotas, o «en pie/total» si hay heridas) y punto de alerta: rojo = herida, azul = evolución lista, ámbar = novedad pendiente.

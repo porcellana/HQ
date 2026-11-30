@@ -7,7 +7,7 @@ export default [
     description: 'Tobías quiere ver si sabes usar una Runa de vínculo. Debilita a una criatura salvaje (las de 🐾 en el Bosque Sombrío o el Paso Gris) y usa 🔮 cuando le quede poca vida.',
     objectives: [{ type: 'bind', count: 1, label: 'Vincula una criatura salvaje' }],
     completeText: '¡Mírala qué contenta! Tienes buena mano. Toma, para las próximas.',
-    rewards: { xp: 120, gold: 40, items: [{ item: 'runa_vinculo', qty: 3 }, { item: 'pocion_curacion', qty: 2 }] },
+    rewards: { xp: 120, gold: 40, items: [{ item: 'runa_vinculo', qty: 3 }, { item: 'runa_vinculo_plata', qty: 1 }, { item: 'pocion_curacion', qty: 2 }] },
   },
   {
     id: 'sq_mineral', name: 'Hierro para la forja', kind: 'secundaria', giver: 'herrera_brunna',

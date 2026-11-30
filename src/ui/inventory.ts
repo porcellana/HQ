@@ -16,6 +16,7 @@ import { itemIconElement } from '@/gfx/items';
 import { describeItem } from '@/game/battle/describe';
 import { attachHold } from './propCard';
 import { h } from './dom';
+import { runeBlurb, runeSpec } from '@/game/pets/runes';
 import type { PlayerState } from '@/game/state';
 
 const SLOT_LABEL: Record<EquipSlot, { name: string; icon: string }> = {
@@ -40,6 +41,7 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
   const root = h('div', { class: 'screen inventory' });
   const p = game.state.player;
   let selected: { it: ItemInstance; slot: EquipSlot | null } | null = null;
+  let runeNote: string | null = null;
 
   const cell = (it: ItemInstance | undefined, onClick: () => void, label?: string, placeholder?: string) => {
     const r = it ? rarityOf(it) : null;
@@ -67,7 +69,7 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
       }, SLOT_LABEL[s].name, SLOT_LABEL[s].icon)),
     );
     const bag = h('div', { class: 'bag-grid' }, [
-      ...p.inventory.map((it) => cell(it, () => { selected = { it, slot: null }; render(); })),
+      ...p.inventory.map((it) => cell(it, () => { selected = { it, slot: null }; runeNote = null; render(); })),
       ...Array.from({ length: Math.max(0, INVENTORY_SLOTS - p.inventory.length) }, () => cell(undefined, () => { selected = null; render(); })),
     ]);
     const parts: Array<HTMLElement | null> = [
@@ -77,7 +79,11 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
         stat('PV', `${p.hp}/${p.maxHp}`), stat('Oro', `${p.gold}`),
       ]),
       h('div', { class: 'panel' }, [h('h3', { text: 'Equipado' }), equipGrid]),
-      selected ? detail(game, selected.it, selected.slot, d, (msg) => { if (msg) game.events.emit('message', { text: msg, kind: 'warn' }); selected = null; onChanged(); render(); }) : null,
+      selected ? detail(game, selected.it, selected.slot, d, (msg) => { if (msg) game.events.emit('message', { text: msg, kind: 'warn' }); selected = null; runeNote = null; onChanged(); render(); }, {
+        note: runeNote,
+        // Runa de vínculo: con criaturas a tiro cierra la Mochila y entra en modo apuntar; si no, explica por qué.
+        use: () => { const r = game.useRune(selected!.it.uid); if (r.started) onClose(); else { runeNote = r.msg; render(); } },
+      }) : null,
       h('div', { class: 'panel' }, [h('h3', { text: `Mochila (${p.inventory.length}/${INVENTORY_SLOTS})` }), bag]),
       h('div', { class: 'menu-buttons' }, [h('button', { class: 'primary', text: 'Cerrar', onClick: onClose })]),
     ];
@@ -110,6 +116,8 @@ export function itemInfo(p: PlayerState, it: ItemInstance, compare: boolean, cur
   const bonuses = describeBonuses(itemBonuses(it));
   if (bonuses) lines.push(h('div', { class: 'bonus', text: bonuses }));
   if (def.description) lines.push(h('div', { class: 'muted', text: def.description }));
+  const rs = runeSpec(def);
+  if (rs) lines.push(h('div', { class: 'rune-stats' }, runeBlurb(rs, p.level).map((t) => h('span', { text: t }))));
   const block = equipBlock(def, p.classId, p.level);
   if (def.classes || def.reqLevel) {
     const clsNames = def.classes ? def.classes.map((c) => c[0]!.toUpperCase() + c.slice(1)).join('/') : '';
@@ -164,7 +172,7 @@ export function itemInfo(p: PlayerState, it: ItemInstance, compare: boolean, cur
 }
 
 /** Ficha de un objeto de la mochila con acciones. */
-function detail(game: Game, it: ItemInstance, equippedSlot: EquipSlot | null, current: Derived, done: (err: string | null) => void): HTMLElement {
+function detail(game: Game, it: ItemInstance, equippedSlot: EquipSlot | null, current: Derived, done: (err: string | null) => void, rune?: { use: () => void; note: string | null }): HTMLElement {
   const def = itemDef(it);
   const r = rarityOf(it);
   const slots = slotsFor(def);
@@ -173,11 +181,13 @@ function detail(game: Game, it: ItemInstance, equippedSlot: EquipSlot | null, cu
     buttons.push(h('button', { text: 'Quitar', onClick: () => done(game.unequipSlot(equippedSlot)) }));
   } else {
     if (slots.length) buttons.push(h('button', { class: 'primary', text: 'Equipar', onClick: () => done(game.equipItem(it.uid)) }));
-    if (def.use) buttons.push(h('button', { class: 'primary', text: 'Usar', onClick: () => done(game.useItem(it.uid)) }));
+    if (def.use?.bind && rune) buttons.push(h('button', { class: 'primary', text: 'Usar', onClick: rune.use }));
+    else if (def.use) buttons.push(h('button', { class: 'primary', text: 'Usar', onClick: () => done(game.useItem(it.uid)) }));
     buttons.push(h('button', { class: 'danger', text: 'Soltar', onClick: () => { game.dropItem(it.uid); done(null); } }));
   }
   return h('div', { class: 'panel item-detail', attrs: { style: `border-color:${r.color}` } }, [
     ...itemInfo(game.state.player, it, !equippedSlot, current),
+    rune?.note ? h('div', { class: 'inv-note', text: rune.note }) : null,
     h('div', { class: 'item-buttons' }, buttons),
   ]);
 }

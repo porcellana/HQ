@@ -20,6 +20,9 @@ import type { Zone } from '@/game/world/zone';
 import { DEFAULT_HERO_COLORS, type HumanoidColors } from '../look';
 import { PLAYER_SIGHT, lungeOffset, type RenderOptions } from '../viewconst';
 import { hexRgb } from './mesh';
+import { captureStyle, confetti, easeOut, lidMatrix, orbMatrix, orbMeshes, runeRingMesh, shardMesh, spiralMote } from './capture3d';
+import { mapCapFrame, type MapCapFrame, type MapCapGeo } from './mapcap';
+import type { PetType } from '@/data/schema';
 import { RangeFx } from './rangefx';
 import { beastRig, chestModel, humanoidRig, lootModel, oreModel, staticModel, type Rig } from './models';
 import { rigMatrices, rigPose, type AnimState } from './anim';
@@ -115,6 +118,9 @@ export class Renderer3D {
   private statSnap: RenderStats = { fps: 0, calls: 0, tris: 0, chunks: 0, total: 0, scale: 1, quality: 'media', shadows: false, bloom: false, heapMb: 0 };
   private fpsAcc = { t: 0, n: 0 };
   private drawnChunks = 0;
+  /** Captura en curso sobre el mapa (v0.27): fotograma y geometría de este cuadro. */
+  private capFrame: MapCapFrame | null = null;
+  private capGeo: MapCapGeo | null = null;
   private builds = 0;
   /** Lo llama el renderizador si pierde el contexto GL o hay que bajar calidad. */
   onContextLost: (() => void) | null = null;
@@ -501,10 +507,22 @@ export class Renderer3D {
     const px = v.rx + 0.5, pz = v.ry + 0.5;
     const py = geo.heightAt(px, pz);
     const k = 1 - Math.exp(-Math.min(dt, 0.05) * 5.5);
+    this.capFrame = null;
+    this.capGeo = null;
+    const mc = game.mapCap;
+    let capMx = px, capMz = pz, capSep = 0;
+    if (mc) {
+      const ex = mc.enemy.rx + 0.5, ez = mc.enemy.ry + 0.5, ey = geo.heightAt(ex, ez);
+      const dx = ex - px, dz = ez - pz, L = Math.hypot(dx, dz) || 1;
+      this.capGeo = { hand: [px + (dx / L) * 0.3, py + 1.05, pz + (dz / L) * 0.3], chest: [ex, ey + 0.62, ez], ground: [ex, ey, ez] };
+      this.capFrame = mapCapFrame(mc.plan, mc.t, this.capGeo);
+      capMx = (px + ex) / 2; capMz = (pz + ez) / 2; capSep = L;
+    }
+    const capK = this.capFrame?.camK ?? 0;
     // Casas pequeñas: la cámara se inclina hacia el centro de la sala para que se vea entera.
     const small = zone.def.kind === 'interior';
-    const camX = small ? px + (zone.width / 2 - px) * 0.6 : px;
-    const camZ = small ? pz + (zone.height / 2 - pz) * 0.6 : pz;
+    const camX = (small ? px + (zone.width / 2 - px) * 0.6 : px) + (capMx - px) * capK;
+    const camZ = (small ? pz + (zone.height / 2 - pz) * 0.6 : pz) + (capMz - pz) * capK;
     if (this.camZone !== zone.id) {
       this.cam = { x: camX, y: py, z: camZ };
       this.camZone = zone.id;
@@ -522,7 +540,8 @@ export class Renderer3D {
     this.zoomCur += (this.step - this.zoomCur) * Math.min(1, dt * (this.gesturing ? 20 : 8));
     const di = Math.max(0, Math.min(4, 2 - this.zoomCur));
     const lo = Math.floor(di), hi = Math.ceil(di);
-    const dist = camDistance(2 - lo) + (camDistance(2 - hi) - camDistance(2 - lo)) * (di - lo);
+    // Captura: un respiro de cámara hacia atrás (suave, sin zoom exagerado) para que quepan jugador y bestia.
+    const dist = (camDistance(2 - lo) + (camDistance(2 - hi) - camDistance(2 - lo)) * (di - lo)) * (1 + capK * Math.min(0.4, Math.max(0, capSep - 1.5) * 0.09));
     const enclosed = style.enclosed;
     const pitch = enclosed ? Math.max(PITCH_MIN, Math.min(PITCH_MAX, 1.0 + (this.pitch - PITCH_DEFAULT))) : this.pitch;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -609,6 +628,10 @@ export class Renderer3D {
       const col = hexRgb(f.color);
       addL(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5) + 0.8, f.y + 0.5, col[0] * a * 1.4, col[1] * a * 1.4, col[2] * a * 1.4, 4.5, -0.5);
     }
+    if (this.capFrame?.orb.vis && game.mapCap) {
+      const o = this.capFrame.orb, c = hexRgb(game.mapCap.rune.color), a = Math.min(1.6, o.glow);
+      addL(o.pos[0], o.pos[1] + 0.2, o.pos[2], c[0] * a, c[1] * a, c[2] * a, 4.2, -0.6);
+    }
     const L = this.lightList;
     L.sort((a, b) => a.d - b.d);
     const nl = Math.min(L.length, q.lights, MAX_LIGHTS);
@@ -690,6 +713,7 @@ export class Renderer3D {
     this.drawXray(ents[0], P);
     for (const e of ents) this.drawEnt(e, P);
     this.drawSignals(game, geo, ents, P, px, pz, opts.questGuide !== false);
+    this.drawMapCap(game, geo, P);
     {
       const rv = game.rangeView();
       this.rangeFx.draw(this.vp, {
@@ -1098,7 +1122,9 @@ export class Renderer3D {
     }
     // Enemigos.
     const p = game.playerPos;
+    const cap = this.capFrame && game.mapCap ? { f: this.capFrame, mc: game.mapCap } : null;
     for (const en of game.enemies) {
+      if (cap && cap.mc.enemy === en && cap.f.foe.hidden) continue;
       if (Math.hypot(en.x - p.x, en.y - p.y) > PLAYER_SIGHT || !game.isVisible(en.x, en.y)) continue;
       const wild = en.def.pet ? PET_SPECIES.get(en.def.pet.species) : undefined;
       const look = wild ? lookOf(wild, en.def.pet?.shiny) : en.def.look;
@@ -1120,8 +1146,29 @@ export class Renderer3D {
       this.setState(e, en.bumpT, en.flashT);
       if (en.statuses.length) e.icons = en.statuses.slice(0, 3).map((s) => STATUS_INFO[s.id].icon);
       (e as Ent & { anim?: Anim }).anim = an;
+      if (cap && cap.mc.enemy === en) {
+        // Mientras la runa actúa: sin marcas, la bestia tiembla, entra en la runa (se encoge) o reaparece enfadada.
+        const f = cap.f.foe;
+        e.scale *= f.scale;
+        e.flash = Math.max(e.flash, f.flash);
+        e.gx += Math.sin(this.time * 70) * 0.04 * f.shake;
+        delete e.ico; delete e.icons; e.label = '';
+        if (f.angry > 0.05) e.halo = '#ff2a20'; else delete e.halo;
+      }
       reg(e, 0.9, 4);
       out.push(e);
+    }
+    // Éxito: la criatura vinculada reaparece libre de la runa, sobre el suelo.
+    if (cap && cap.f.petK >= 0.12 && cap.mc.plan.success) {
+      const sp = PET_SPECIES.get(cap.mc.species);
+      if (sp) {
+        const r = this.rig(`p:${sp.id}${cap.mc.shiny ? '*' : ''}`, () => beastRig(sp.look.shape, lookOf(sp, cap.mc.shiny)));
+        const ex = cap.mc.enemy.rx + 0.5, ez = cap.mc.enemy.ry + 0.5;
+        const pk = Math.min(1, (cap.f.petK - 0.12) / 0.3);
+        const e: Ent = { gx: ex, gz: ez, gy: gy(ex, ez), yaw: Math.atan2(p.x + 0.5 - ex, p.y + 0.5 - ez), scale: 1.05 * (0.3 + 0.7 * easeOut(pk)), rig: r, mesh: null, walk: 0, flash: Math.max(0, 1 - pk * 2), alpha: 1, hover: 0, tile: null, kind: 'pet' };
+        this.setState(e, 0, 0);
+        out.push(e);
+      }
     }
     // Botín y elementos del mapa.
     for (const g of game.ground) {
@@ -1315,6 +1362,119 @@ export class Renderer3D {
       }
     }
     void geo;
+  }
+
+
+  /** Cinemática de captura sobre el mapa: runa, estela, absorción, sacudidas, anillo de éxito o esquirlas de fallo. */
+  private drawMapCap(game: Game, geo: Geo, P: Prog): void {
+    const f = this.capFrame, g = this.capGeo, mc = game.mapCap;
+    if (!f || !g || !mc) return;
+    const gl = this.gl, spr = this.spr, t = this.time;
+    const style = captureStyle(game.state.player.classId, mc.type as PetType, mc.rarity, mc.shiny);
+    const tier = mc.rune.tier;
+    const rc = hexRgb(mc.rune.color), tc = hexRgb(style.palette[1]), lc = hexRgb(style.light), t0 = hexRgb(style.palette[0]);
+    const o = f.orb;
+    const feetY = (x: number, z: number): number => geo.heightAt(x, z);
+    const draw = (m: Gpu, mat: Float32Array): void => {
+      gl.uniformMatrix4fv(P.u.uModel!, false, mat);
+      this.bindMesh(m);
+      gl.drawArrays(gl.TRIANGLES, 0, m.n);
+    };
+    // Círculo de runas bajo el jugador mientras se prepara el lanzamiento (más grande y vistoso con runas mejores).
+    if (f.phase === 'frame' || f.phase === 'throw') {
+      const k = f.phase === 'frame' ? easeOut(f.k) : 1 - f.k;
+      const n = 12 + tier * 2, px = game.view.rx + 0.5, pz = game.view.ry + 0.5;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + t * 1.4, r = (0.55 + tier * 0.04) * k;
+        spr.add(px + Math.cos(a) * r, feetY(px, pz) + 0.08, pz + Math.sin(a) * r, 0.13 + tier * 0.012, 0.9 * k, rc[0], rc[1], rc[2]);
+      }
+    }
+    if (o.vis) {
+      const key = `orb|${style.kind}|${style.type}|${style.shiny ? 1 : 0}`;
+      const top = this.staticMesh(`${key}|top`, () => orbMeshes(style).top);
+      const bot = this.staticMesh(`${key}|bot`, () => orbMeshes(style).bottom);
+      const trim = this.staticMesh(`${key}|trim`, () => orbMeshes(style).trim);
+      const base = orbMatrix(o.pos[0], o.pos[1], o.pos[2], o.roll, o.spin, o.scale * 2.1);
+      gl.uniform4f(P.u.uFlash!, rc[0], rc[1], rc[2], Math.min(0.5, o.glow * 0.28));
+      draw(top, lidMatrix(base, o.open));
+      draw(bot, base);
+      draw(trim, base);
+      gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
+      gl.uniformMatrix4fv(P.u.uModel!, false, ident());
+      spr.add(o.pos[0], o.pos[1] + 0.05, o.pos[2], (0.55 + tier * 0.1 + o.glow * 0.35) * o.scale, 0.35 + Math.min(0.5, o.glow * 0.3), rc[0], rc[1], rc[2]);
+      spr.add(o.pos[0], o.pos[1] + 0.05, o.pos[2], 0.32 * o.scale, 0.8, lc[0], lc[1], lc[2]);
+      // Motas en órbita alrededor de la runa.
+      if (f.phase === 'frame' || f.phase === 'shake') {
+        for (let i = 0; i < 4 + tier; i++) {
+          const a = t * 3 + (i / (4 + tier)) * 6.283;
+          spr.add(o.pos[0] + Math.cos(a) * 0.3, o.pos[1] + Math.sin(a * 1.3) * 0.12, o.pos[2] + Math.sin(a) * 0.3, 0.07, 0.8, lc[0], lc[1], lc[2]);
+        }
+      }
+    }
+    // Estela del vuelo: posiciones pasadas de la propia curva.
+    if (f.phase === 'throw') {
+      for (let i = 1; i <= 8; i++) {
+        const q = mapCapFrame(mc.plan, Math.max(0, mc.t - i * 0.022), g).orb.pos;
+        spr.add(q[0], q[1], q[2], 0.3 - i * 0.027, 0.85 - i * 0.09, i % 2 ? rc[0] : tc[0], i % 2 ? rc[1] : tc[1], i % 2 ? rc[2] : tc[2]);
+      }
+    }
+    // Absorción: la bestia se vuelve luz y entra en la runa en espiral, con el color de su tipo.
+    if (f.phase === 'absorb') {
+      const to: [number, number, number] = [o.pos[0], o.pos[1], o.pos[2]];
+      const n = Math.round(24 * style.absorb.amount * (this.quality === 'baja' ? 0.5 : 1));
+      for (let i = 0; i < n; i++) {
+        const m = spiralMote(f.k, i, [g.chest[0], g.chest[1] - 0.1, g.chest[2]], to, style.absorb, 0.3);
+        if (m) spr.add(m.p[0], m.p[1], m.p[2], m.size * 1.3, m.alpha, i % 3 ? tc[0] : t0[0], i % 3 ? tc[1] : t0[1], i % 3 ? tc[2] : t0[2]);
+      }
+      spr.add(g.chest[0], g.chest[1], g.chest[2], 1.2 * (1 - f.k) + 0.4, 0.55 * (1 - f.k), tc[0], tc[1], tc[2]);
+    }
+    // Caída y sacudidas: polvo y chispas en cada tic.
+    if (f.phase === 'drop' && f.k > 0.55) for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; spr.add(g.ground[0] + Math.cos(a) * f.k * 0.35, g.ground[1] + 0.07, g.ground[2] + Math.sin(a) * f.k * 0.35, 0.16, 0.4 * (1 - f.k), 0.8, 0.75, 0.62); }
+    if (f.phase === 'shake') {
+      const pulse = Math.max(0, 1 - f.k * 2.2);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + f.shakeIdx; spr.add(o.pos[0] + Math.cos(a) * (0.15 + 0.4 * (1 - pulse)), o.pos[1] + 0.1 + 0.3 * (1 - pulse), o.pos[2] + Math.sin(a) * (0.15 + 0.4 * (1 - pulse)), 0.1, pulse, lc[0], lc[1], lc[2]); }
+    }
+    // ÉXITO: destello, columna de luz, anillo de runas que se expande y confeti con los colores del tipo.
+    if (f.ringK >= 0 && mc.plan.success) {
+      const k = f.ringK, e = easeOut(k);
+      const rare = mc.rarity !== 'comun' || mc.shiny;
+      const n = 28;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + k * 2.2;
+        spr.add(g.ground[0] + Math.cos(a) * 1.15 * e, g.ground[1] + 0.1, g.ground[2] + Math.sin(a) * 1.15 * e, 0.17, 0.95 * (1 - k * 0.7), rc[0], rc[1], rc[2]);
+        if (i % 2) spr.add(g.ground[0] + Math.cos(-a) * 0.8 * e, g.ground[1] + 0.1, g.ground[2] + Math.sin(-a) * 0.8 * e, 0.12, 0.8 * (1 - k * 0.7), lc[0], lc[1], lc[2]);
+      }
+      for (let i = 0; i < 7; i++) spr.add(g.ground[0], g.ground[1] + 0.2 + i * 0.32 * Math.min(1, k * 3), g.ground[2], 0.9 - i * 0.07, Math.max(0, 0.6 * (1 - k * 1.1)), lc[0], lc[1], lc[2]);
+      const cn = rare ? 36 : 22;
+      for (let i = 0; i < cn; i++) {
+        const c = confetti(i, cn), kk = Math.min(1, k * 1.25);
+        const col = c.hue < 0.33 ? tc : c.hue < 0.66 ? lc : rc;
+        spr.add(g.ground[0] + Math.cos(c.a) * c.speed * kk * 0.6, g.ground[1] + 0.3 + c.up * kk - 3.2 * kk * kk, g.ground[2] + Math.sin(c.a) * c.speed * kk * 0.6, 0.09, 0.9 * (1 - kk * 0.8), col[0], col[1], col[2]);
+      }
+      const ring = this.staticMesh(`rr|${mc.rune.color}`, () => runeRingMesh(mc.rune.color));
+      gl.uniform4f(P.u.uFlash!, rc[0], rc[1], rc[2], 0.35 * (1 - k));
+      draw(ring, trs(g.ground[0], g.ground[1], g.ground[2], t * 0.8, 0.4 + 1.1 * e));
+      gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
+    }
+    // FALLO: la runa estalla en esquirlas, humo rojizo y la bestia reaparece enfadada.
+    if (f.shardK >= 0 && !mc.plan.success) {
+      const k = f.shardK;
+      const n = 9;
+      gl.uniform4f(P.u.uFlash!, 1, 0.4, 0.3, Math.max(0, 0.4 * (1 - k * 2)));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + i, sp = 1.1 + (i % 3) * 0.5, kk = Math.min(1, k * 1.4);
+        const x = g.ground[0] + Math.cos(a) * sp * kk * 0.7, z = g.ground[2] + Math.sin(a) * sp * kk * 0.7, y = g.ground[1] + 0.25 + (1.4 + (i % 2) * 0.6) * kk - 3.4 * kk * kk;
+        draw(this.staticMesh(`shard|${style.kind}|${style.type}|${i % 3}`, () => shardMesh(style, i)), trs(x, Math.max(g.ground[1] + 0.03, y), z, t * 6 + i, Math.max(0.01, 1.6 * (1 - kk * 0.7))));
+      }
+      gl.uniform4f(P.u.uFlash!, 0, 0, 0, 0);
+      if (k < 0.5) { const b = 1 - k * 2; spr.add(g.ground[0], g.ground[1] + 0.3, g.ground[2], 1.5 * (0.4 + k), 0.6 * b, 1, 0.55, 0.3); spr.add(g.ground[0], g.ground[1] + 0.3, g.ground[2], 0.8, 0.9 * b, 1, 0.95, 0.8); }
+      const e = mc.enemy, ex = e.rx + 0.5, ez = e.ry + 0.5;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * 6.283 + t * 2.5, ph = (t * 1.1 + i / 8) % 1;
+        spr.add(ex + Math.cos(a) * 0.5, g.ground[1] + 0.15 + ph * 1.1, ez + Math.sin(a) * 0.5, 0.15, 0.8 * f.foe.angry * Math.sin(ph * 3.14), 1, 0.2, 0.15);
+      }
+    }
+    gl.uniformMatrix4fv(P.u.uModel!, false, ident());
   }
 
   private drawSignals(game: Game, geo: Geo, ents: Ent[], P: Prog, px: number, pz: number, showGuide: boolean): void {

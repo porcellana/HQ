@@ -1,0 +1,47 @@
+/* v0.29.0 — captura sobre el mapa y runas */
+.mc-layer { position: absolute; inset: 0; z-index: 30; pointer-events: auto; touch-action: none; }
+.mc-bar { position: absolute; left: 0; right: 0; height: 0; background: linear-gradient(rgba(6,4,14,.82), rgba(6,4,14,0)); transition: height .45s ease; pointer-events: none; }
+.mc-bar.top { top: 0; } .mc-bar.bottom { bottom: 0; transform: scaleY(-1); }
+.mc-layer.on .mc-bar { height: 17%; }
+.mc-skip { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); font-size: 10px; letter-spacing: .04em; color: rgba(255,255,255,.75); background: rgba(8,6,16,.45); padding: 2px 10px; border-radius: 10px; pointer-events: none; }
+.mc-skip:empty { display: none; }
+.mc-card { position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); width: min(90%, 330px); transform: translate(-50%, 18px) scale(.97); opacity: 0; transition: opacity .25s, transform .25s; display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 14px; background: linear-gradient(180deg, rgba(36,28,52,.97), rgba(18,14,30,.98)); border: 1px solid rgba(126,224,138,.75); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 18px rgba(126,224,138,.25); color: #f4efe0; pointer-events: none; }
+.mc-card.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.mc-card.rare { border-color: rgba(120,210,255,.8); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 22px rgba(90,200,255,.4); }
+.mc-card.shiny { border-color: rgba(255,226,110,.95); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 26px rgba(255,214,80,.6); }
+.mc-card.ko { border-color: rgba(255,138,128,.85); box-shadow: 0 8px 28px rgba(0,0,0,.55), 0 0 20px rgba(255,90,70,.3); bottom: auto; top: 20%; justify-content: center; text-align: center; }
+.mc-pic { width: 62px; height: 62px; flex: none; border-radius: 12px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,0)); }
+.mc-info { min-width: 0; flex: 1; }
+.mc-info.center { text-align: center; }
+.mc-title { display: block; font-size: 17px; line-height: 1.15; color: #9cf0a6; }
+.mc-card.ko .mc-title { color: #ff9a90; }
+.mc-name { font-weight: 700; font-size: 13px; margin: 1px 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-card.ko .mc-name { white-space: normal; }
+.mc-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: #cdd6e8; align-items: center; }
+.mc-sub.center { justify-content: center; }
+.mc-stars { color: #ffd870; }
+.mc-chip { padding: 1px 8px; border-radius: 9px; background: rgba(255,255,255,.1); color: #e8f0ff; font-size: 10px; }
+.mc-small { font-size: 10px; color: #aeb8cc; }
+/* Aviso del modo apuntar con runa */
+.rune-pick { display: flex; gap: 5px; overflow-x: auto; padding: 2px 0 3px; scrollbar-width: none; }
+.rune-pick::-webkit-scrollbar { display: none; }
+.rune-opt { flex: none; position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.07); color: #f4efe0; font: inherit; font-size: 11px; }
+.rune-opt canvas { width: 22px; height: 22px; }
+.rune-opt b { font-size: 12px; }
+.rune-opt small { opacity: .7; font-size: 9px; display: block; line-height: 1; }
+.rune-opt.sel { background: rgba(255,214,120,.16); box-shadow: 0 0 0 1.5px var(--rc, #ffd870); }
+.rune-opt .star { position: absolute; right: -2px; top: -5px; font-size: 10px; filter: drop-shadow(0 0 2px #000); }
+.aim-go.big { font-size: 15px; padding: 10px 14px; font-weight: 800; }
+.inv-note { margin: 6px 0 0; padding: 6px 9px; border-radius: 9px; background: rgba(255,170,90,.12); border: 1px solid rgba(255,170,90,.4); font-size: 12px; color: #ffd8b0; }
+.rune-stats { display: flex; flex-wrap: wrap; gap: 3px 6px; margin: 4px 0; }
+.rune-stats span { font-size: 10px; padding: 1px 7px; border-radius: 9px; background: rgba(255,255,255,.08); color: #dfe6f6; }
+.aim-bar { flex-wrap: wrap; }
+.aim-bar .rune-pick { flex: 1 1 100%; order: 5; }
+.aim-bar .aim-odds { flex: 1 1 100%; order: 6; display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: center; font-size: 0.7em; }
+.aim-odds-bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+.aim-odds-bar i { display: block; height: 100%; border-radius: 4px; }
+.aim-odds b { font-size: 1.35em; }
+.aim-odds-tip { grid-column: 1 / -1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aim-odds-parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 5px; }
+.aim-odds-parts span { padding: 0 6px; border-radius: 8px; background: rgba(255,255,255,.08); font-size: .95em; }
+.aim-odds-parts .pos { color: #9cf0a6; } .aim-odds-parts .neg { color: #ff9a90; }

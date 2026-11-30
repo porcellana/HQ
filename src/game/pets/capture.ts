@@ -4,9 +4,10 @@
  * (más sacudidas = más cerca de lograrlo); `attemptCapture` además aplica el resultado al
  * equipo / granja. La escena de batalla sólo reproduce lo que se calculó aquí.
  */
-import type { PetSpeciesDef, StatusId } from '@/data/schema';
+import type { PetSpeciesDef, PetType, StatusId } from '@/data/schema';
 import type { AlertState } from '../stealth';
 import * as Pets from './pets';
+import type { RuneSpec } from './runes';
 
 export type Shakes = 1 | 2 | 3;
 
@@ -39,8 +40,12 @@ export interface OddsIn {
   statuses?: readonly StatusId[];
   /** Estado de alerta de la criatura (dormida / sin notarte dan bonus). */
   alert?: AlertState;
-  /** Bonificación de la runa usada. */
+  /** Bonificación simple de la runa (compatibilidad; se suma tal cual). */
   runeBonus?: number;
+  /** Runa usada (v0.27): bonus, mínimo, niveles que aguanta y especialidad. */
+  rune?: RuneSpec;
+  /** Tipo de la especie (para las runas afinadas a un tipo). */
+  petType?: PetType;
 }
 export interface OddsPart { label: string; delta: number }
 export interface Odds {
@@ -50,6 +55,8 @@ export interface Odds {
   parts: OddsPart[];
   /** Nivel muy superior: casi imposible. */
   hopeless: boolean;
+  /** Nombre de la runa con la que se calculó (si hay). */
+  rune?: string;
 }
 const STATUS_BONUS: Partial<Record<StatusId, [string, number]>> = {
   aturdido: ['Aturdida', 0.15], ralentizado: ['Ralentizada', 0.08], veneno: ['Envenenada', 0.05], sangrado: ['Sangrando', 0.05], quemado: ['Quemada', 0.05],
@@ -74,20 +81,39 @@ export function captureOdds(i: OddsIn): Odds {
     if (b) { st += b[1]; names.push(b[0]); }
   }
   if (st > 0) parts.push({ label: names.join(' + '), delta: Math.min(0.2, st) });
+  const rune = i.rune;
+  const covered = rune?.levels ?? 0;
   const gap = i.level - i.playerLevel;
-  if (gap > 2) parts.push({ label: `Es de nivel superior (+${gap})`, delta: -Math.min(0.3, 0.04 * (gap - 2)) });
+  const eff = gap - covered;
+  if (eff > 2) parts.push({ label: `Es de nivel superior (+${gap})`, delta: -Math.min(0.3, 0.04 * (eff - 2)) });
   else if (gap < -1) parts.push({ label: `Nivel ${gap}`, delta: Math.min(0.1, 0.03 * (-gap - 1)) });
   if (i.runeBonus) parts.push({ label: 'Runa', delta: i.runeBonus });
-  const hopeless = gap >= HOPELESS_GAP;
+  if (rune) {
+    if (rune.bonus) parts.push({ label: rune.name, delta: rune.bonus });
+    const f = rune.focus;
+    if (f) {
+      const st = (i.statuses ?? []);
+      const ok = f.kind === 'calma' ? i.alert === 'dormido' || st.includes('aturdido') || st.includes('ralentizado')
+        : f.kind === 'caza' ? i.hpRatio <= 0.35
+          : !!f.type && i.petType === f.type;
+      if (ok) parts.push({ label: f.kind === 'calma' ? 'Calma' : f.kind === 'caza' ? 'Presa debilitada' : `Afinidad ${f.type}`, delta: f.bonus });
+    }
+  }
+  const hopeless = eff >= HOPELESS_GAP;
   let chance = base + parts.reduce((a, p) => a + p.delta, 0);
   // Con PV muy bajos hay un mínimo razonable (la runa, el sueño y los estados ya suman por encima).
   if (i.hpRatio <= Pets.LOW_HP_RATIO && !hopeless) {
     const floor = Pets.LOW_HP_FLOOR[i.rarity];
     if (chance < floor) { parts.push({ label: 'Muy debilitada (mínimo)', delta: floor - chance }); chance = floor; }
   }
+  // Mínimo de la runa con la criatura debilitada (PV ≤ 50 %).
+  if (rune && rune.floor > 0 && i.hpRatio <= 0.5 && !hopeless && chance < rune.floor) {
+    parts.push({ label: `Mínimo de ${rune.name}`, delta: rune.floor - chance });
+    chance = rune.floor;
+  }
   chance = Math.max(0.03, Math.min(0.95, chance));
-  if (hopeless) chance = Math.min(chance, 0.12);
-  return { chance, base, parts, hopeless };
+  if (hopeless) chance = Math.min(chance, 0.12 + 0.03 * Math.max(0, (rune?.tier ?? 1) - 1));
+  return { chance, base, parts, hopeless, ...(rune ? { rune: rune.name } : {}) };
 }
 
 export function rollCapture(chance: number, rng: { next(): number }): CaptureRoll {

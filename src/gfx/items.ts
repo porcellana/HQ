@@ -76,6 +76,24 @@ const tilt = (ctx: Ctx, deg: number, fn: () => void): void => {
 };
 
 type Draw = (ctx: Ctx, c: string) => void;
+
+/** Piedra de runa: disco con anillo grabado; cada variante añade su glifo (escala de runas de vínculo, v0.27). */
+const runeDisc = (x: Ctx, c: string, ring = 1): void => {
+  circ(x, 50, 52, 36, shade(c, -0.45));
+  circ(x, 50, 52, 31, c);
+  x.beginPath(); x.arc(50, 52, 25, 0, Math.PI * 2); x.lineWidth = 2.5; x.strokeStyle = 'rgba(30,20,40,0.45)'; x.stroke();
+  if (ring > 1) { x.beginPath(); x.arc(50, 52, 33.5, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,0.55)'; x.stroke(); }
+  shine(x, 30, 34, 6, 10);
+};
+const glyph = (x: Ctx, pts: number[][], col = 'rgba(30,20,50,0.75)', w = 3.5): void => {
+  x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(p[0]!, p[1]!) : x.moveTo(p[0]!, p[1]!))); x.lineWidth = w; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = col; x.stroke();
+};
+const star = (x: Ctx, n: number, r0: number, r1: number, color: string): void => {
+  const pts: number[][] = [];
+  for (let i = 0; i < n * 2; i++) { const a = (i / (n * 2)) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? r0 : r1; pts.push([50 + Math.cos(a) * r, 52 + Math.sin(a) * r]); }
+  x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(p[0]!, p[1]!) : x.moveTo(p[0]!, p[1]!))); x.closePath(); paint(x, color, 52 - r1, 52 + r1);
+};
+
 const SHAPES: Readonly<Record<string, Draw>> = {
   espada: (x, c) => tilt(x, 45, () => { rr(x, 44, 2, 12, 64, 6, c); shine(x, 47, 8, 3, 50); rr(x, 28, 66, 44, 9, 4.5, GOLD); rr(x, 45, 74, 10, 18, 5, WOOD); circ(x, 50, 94, 5.5, GOLD); }),
   daga: (x, c) => tilt(x, 45, () => { rr(x, 44, 22, 12, 42, 6, c); shine(x, 47, 25, 3, 30); rr(x, 34, 64, 32, 8, 4, GOLD); rr(x, 45, 71, 10, 16, 5, WOOD); }),
@@ -106,6 +124,14 @@ const SHAPES: Readonly<Record<string, Draw>> = {
   seda: (x, c) => { for (let i = 0; i < 3; i++) { x.beginPath(); x.ellipse(50, 50, 38 - i * 9, 26 - i * 6, 0.4 * i, 0, Math.PI * 2); x.lineWidth = 6; x.strokeStyle = shade(c === '#9aa0ac' ? '#e8e6f6' : c, -i * 0.12); x.stroke(); } },
   polvo: (x, c) => { x.beginPath(); x.moveTo(14, 84); x.quadraticCurveTo(14, 44, 50, 36); x.quadraticCurveTo(86, 44, 86, 84); x.closePath(); paint(x, c === '#9aa0ac' ? '#d8c890' : c, 36, 84); for (const [px, py] of [[34, 22], [58, 14], [74, 28]] as const) { x.beginPath(); x.arc(px, py, 3, 0, 7); x.fillStyle = 'rgba(255,255,255,0.75)'; x.fill(); } },
   mineral: (x, c) => { x.beginPath(); x.moveTo(12, 78); x.lineTo(28, 36); x.lineTo(54, 22); x.lineTo(84, 40); x.lineTo(90, 80); x.closePath(); x.lineJoin = 'round'; paint(x, '#7a7782', 22, 80); poly(x, [[46, 62], [54, 34], [66, 62]], c); poly(x, [[24, 74], [34, 50], [44, 74]], shade(c, 0.1)); poly(x, [[64, 76], [74, 50], [84, 76]], shade(c, -0.1)); },
+  runa_basica: (x, c) => { runeDisc(x, c); glyph(x, [[50, 38], [50, 66]]); glyph(x, [[38, 46], [50, 38], [62, 46]]); circ(x, 50, 66, 3.5, 'rgba(30,20,50,0.75)', false); },
+  runa_plata: (x, c) => { runeDisc(x, c, 2); glyph(x, [[38, 62], [50, 38], [62, 62]]); circ(x, 50, 52, 6, '#7ad0ff'); },
+  runa_oro: (x, c) => { for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; glyph(x, [[50 + Math.cos(a) * 36, 52 + Math.sin(a) * 36], [50 + Math.cos(a) * 46, 52 + Math.sin(a) * 46]], shade(c, 0.15), 4); } runeDisc(x, c, 2); star(x, 4, 5, 16, '#fff2b0'); circ(x, 50, 52, 5, '#ff9a40'); },
+  runa_maestra: (x, c) => { star(x, 8, 38, 49, shade(c, 0.1)); runeDisc(x, c, 2); star(x, 6, 7, 20, '#ffffff'); circ(x, 50, 52, 6, shade(c, 0.35)); },
+  runa_calma: (x, c) => { runeDisc(x, c, 1); x.beginPath(); x.arc(50, 52, 17, 0.5, 5.8); x.arc(56, 49, 14, 5.3, 0.9, true); x.closePath(); paint(x, '#f4f0d8', 34, 70, false); circ(x, 66, 40, 2.5, '#fff', false); },
+  runa_caza: (x, c) => { runeDisc(x, c, 1); x.beginPath(); x.arc(50, 52, 15, 0, 6.283); x.lineWidth = 3.5; x.strokeStyle = 'rgba(40,10,10,0.8)'; x.stroke(); glyph(x, [[50, 30], [50, 42]]); glyph(x, [[50, 62], [50, 74]]); glyph(x, [[28, 52], [40, 52]]); glyph(x, [[60, 52], [72, 52]]); circ(x, 50, 52, 3.5, '#ff4a3a', false); },
+  runa_red: (x, c) => { runeDisc(x, c, 2); for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283 - 1.57; glyph(x, [[50, 52], [50 + Math.cos(a) * 24, 52 + Math.sin(a) * 24]], 'rgba(255,255,255,0.8)', 2.5); } for (const r of [10, 18]) { x.beginPath(); for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283 - 1.57; i ? x.lineTo(50 + Math.cos(a) * r, 52 + Math.sin(a) * r) : x.moveTo(50 + Math.cos(a) * r, 52 + Math.sin(a) * r); } x.closePath(); x.lineWidth = 2.2; x.strokeStyle = 'rgba(255,255,255,0.8)'; x.stroke(); } },
+  runa_tipo: (x, c) => { runeDisc(x, shade(c, -0.15), 1); poly(x, [[50, 30], [68, 52], [50, 74], [32, 52]], shade(c, 0.25)); glyph(x, [[50, 38], [50, 66]], 'rgba(255,255,255,0.6)', 2); glyph(x, [[40, 52], [60, 52]], 'rgba(255,255,255,0.6)', 2); },
   gema: (x, c) => { poly(x, [[50, 14], [80, 34], [50, 90], [20, 34]], c, 3); x.beginPath(); x.moveTo(20, 34); x.lineTo(80, 34); x.moveTo(36, 34); x.lineTo(50, 90); x.moveTo(64, 34); x.lineTo(50, 90); x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,0.45)'; x.stroke(); shine(x, 36, 22, 6, 8); },
   pergamino: (x, c) => { rr(x, 20, 18, 60, 68, 8, c === '#9aa0ac' ? '#f0e4c0' : c); rr(x, 14, 12, 72, 14, 7, '#d8c690'); rr(x, 14, 78, 72, 14, 7, '#d8c690'); for (let i = 0; i < 4; i++) rr(x, 28, 34 + i * 10, 44 - (i % 2) * 10, 4, 2, 'rgba(90,60,40,0.7)', false); },
   bomba: (x, c) => { circ(x, 48, 58, 30, c === '#9aa0ac' ? '#3a3a48' : c); shine(x, 32, 40, 8, 16); rr(x, 42, 22, 12, 10, 3, '#5a5a68'); x.beginPath(); x.moveTo(52, 22); x.quadraticCurveTo(66, 10, 76, 18); x.lineWidth = 4; x.strokeStyle = '#8a6a40'; x.stroke(); circ(x, 78, 16, 7, '#ffb040', false); circ(x, 78, 16, 3.5, '#fff2a0', false); },

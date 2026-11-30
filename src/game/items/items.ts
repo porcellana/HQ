@@ -62,7 +62,7 @@ function affixValue(stat: BonusStat, level: number, rng: Rng): number {
 export function createItem(id: string, rarity: Rarity, rng: Rng, opts: { qty?: number; level?: number } = {}): ItemInstance {
   const def = getItem(id);
   if (!def) throw new Error(`Objeto desconocido: ${id}`);
-  const r: Rarity = def.plain || def.stackable ? 'comun' : def.unique ? 'legendario' : rarity;
+  const r: Rarity = def.fixedRarity ? def.fixedRarity : def.plain || def.stackable ? 'comun' : def.unique ? 'legendario' : rarity;
   const affixes: Affix[] = [];
   const pool = AFFIX_POOLS[def.kind];
   let n = RARITY.get(r)?.affixes ?? 0;
@@ -123,7 +123,7 @@ export function itemValue(it: ItemInstance): number {
   const def = itemDef(it);
   const bonus = it.affixes.reduce((s, a) => s + a.value, 0) * 3;
   const plus = (it.plus ?? 0) * Math.max(10, def.value * 0.25);
-  return Math.round(def.value * rarityOf(it).priceMult + bonus + plus);
+  return Math.round(def.value * (def.fixedRarity ? 1 : rarityOf(it).priceMult) + bonus + plus);
 }
 
 /** Ranuras donde puede ir un objeto. */

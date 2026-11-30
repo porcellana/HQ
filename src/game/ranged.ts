@@ -9,6 +9,7 @@ import { derive } from './rules/derived';
 import { unlockedSkills } from './rules/character';
 import type { GameState } from './state';
 import { skillMods } from './talents';
+import { runesOf } from './pets/runes';
 
 /** Alcance máximo desde el mapa (casillas). */
 export const MAP_RANGE_MAX = 8;
@@ -113,9 +114,18 @@ export function mapActions(state: GameState, cls: ClassDef): MapAction[] {
     const d = itemDef(it);
     out.push({ kind: 'item', id: it.uid, name: d.name, icon: '💣', reach: THROW_RANGE, element: elementOf(d.use!.damage!.type), area: false, cost: 0, qty: p.inventory.filter((x) => x.id === it.id).reduce((a, x) => a + x.qty, 0) });
   }
-  const rune = p.inventory.find((it) => !!itemDef(it).use?.bind);
-  if (rune) out.push({ kind: 'item', id: rune.uid, name: 'Vincular', icon: '🐾', reach: BIND_RANGE, element: 'vinculo', area: false, cost: 0, qty: p.inventory.filter((x) => !!itemDef(x).use?.bind).reduce((a, x) => a + x.qty, 0), bind: true });
+  const runes = runesOf(state);
+  if (runes.length) {
+    // Entrada única «Vincular»: alcance de la mejor runa; la runa concreta se elige al apuntar.
+    const top = runes[0]!;
+    out.push({ ...bindAction(top.it.uid, top.spec.name, top.spec.reach), qty: runes.reduce((a, r) => a + r.qty, 0), name: 'Vincular', reach: Math.min(MAP_RANGE_MAX, Math.max(...runes.map((r) => r.spec.reach))) });
+  }
   return out;
+}
+
+/** Acción de lanzar una runa concreta (uid del objeto). */
+export function bindAction(uid: string, name: string, reach: number): MapAction {
+  return { kind: 'item', id: uid, name, icon: '🐾', reach: Math.min(MAP_RANGE_MAX, reach), element: 'vinculo', area: false, cost: 0, bind: true };
 }
 
 /** Alcance con el que se dibuja el anillo cuando no hay nada elegido: arma a distancia o la habilidad que más llega. */

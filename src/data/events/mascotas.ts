@@ -61,4 +61,23 @@ export default [
       calmar: fin('(La criatura se deja ayudar y huye, agradecida. Deja un caramelo brillante entre las hojas.)', [{ type: 'item', item: 'caramelo_experiencia' }]),
     },
   },
+  {
+    id: 'cazador_runas', name: 'Cazadora de runas', icon: '🐾', weight: 6, minLevel: 3,
+    npc: { name: 'Isolda', title: 'Cazadora de bestias', look: { cloth: '#4a6a4a', clothDark: '#2a3a2a', pants: '#3a2f22', hair: '#a05a2a', skin: '#d9a67a' } },
+    dialog: {
+      inicio: {
+        text: '«¿Buscas criaturas para tu equipo? Las runas básicas sirven para las comunes, pero una bestia rara pide algo mejor. Mira: estas son de plata y de calma.»',
+        options: [
+          { label: 'Comprarle un lote (80 de oro)', ifGold: 80, goto: 'lote' },
+          { label: 'Preguntarle cómo se usan', goto: 'consejo' },
+          END,
+        ],
+      },
+      lote: fin('«Úsalas desde la Mochila cuando tengas una bestia a la vista. Con poca vida y dormida, mucho mejor.»', [{ type: 'gold', amount: -80 }, { type: 'item', item: 'runa_vinculo_plata', qty: 2 }, { type: 'item', item: 'runa_calma' }]),
+      consejo: {
+        text: '«Abre la Mochila, elige la runa y pulsa Usar: apuntas a la criatura y lanzas. Si fallas, se enfurece y toca combatir. Las de oro alcanzan más lejos y aguantan mejor a las bestias de nivel alto.»',
+        options: [{ label: 'Gracias, Isolda', goto: 'inicio' }, END],
+      },
+    },
+  },
 ] satisfies TravelEventDef[];

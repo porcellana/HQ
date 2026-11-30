@@ -36,6 +36,7 @@ import { skillMods, talentEffects } from '../talents';
 import { skillTargetOf } from './describe';
 import { SURPRISE_DMG, sneakDice } from '../stealth';
 import { foeOdds } from '../pets/captureInfo';
+import { runeSpec } from '../pets/runes';
 import { getClass, getBackground } from '@/data/registry';
 
 export type Side = 'party' | 'foe';
@@ -1109,14 +1110,15 @@ export class Battle {
     const sp = Pets.getSpecies(e.def.pet!.species);
     const hpRatio = e.hp / e.maxHp;
     // Mismas cuentas que la ficha y la etiqueta (foeOdds); la runa se gasta DESPUÉS de calcular.
-    const odds = foeOdds(e, t.statuses, this.state)!;
-    removeQty(this.state.player, rune.uid, 1);
+    const spec = runeSpec(itemDef(rune));
+    const odds = foeOdds(e, t.statuses, this.state, spec)!;
+    if (!(spec?.keep)) removeQty(this.state.player, rune.uid, 1);
     // La tirada y su aplicación son lógica pura (pets/capture.ts); la escena sólo la anima.
     const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, hpRatio, chance: odds.chance, rng: this.rng, now: Date.now() });
-    this.emit({ t: 'say', text: 'Runa de vínculo' });
+    this.emit({ t: 'say', text: spec?.name ?? 'Runa de vínculo' });
     this.emit({ t: 'capture', to: t.id, success: out.success, shakes: out.shakes, chance: out.chance, species: sp.id, level: e.def.pet!.level, shiny: !!e.def.pet!.shiny, ...(out.where ? { where: out.where } : {}), ...(out.pet ? { uid: out.pet.uid } : {}) });
     if (!out.success) {
-      this.emit({ t: 'info', text: `La runa se rompe. ${captureTip(out.chance, out.shakes)}`, kind: 'warn' });
+      this.emit({ t: 'info', text: `${spec?.keep ? 'La red se recoge.' : 'La runa se rompe.'} ${captureTip(out.chance, out.shakes)}`, kind: 'warn' });
       this.endPlayerAction();
       return { ok: true };
     }

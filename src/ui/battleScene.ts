@@ -19,6 +19,8 @@ import { biomeOf, type Biome } from '@/game/battle/biome';
 import { STATUS_INFO } from '@/game/combat/status';
 import { turnBarPlan } from '@/game/battle/turnbar';
 import { bondBlock } from './bondCard';
+import type { ItemDef } from '@/data/schema';
+import { runeSpec } from '@/game/pets/runes';
 import { GOOD_CHANCE, TONE_COLOR, captureInfo, foeOdds, toneOf } from '@/game/pets/captureInfo';
 import { LEVEL_COLOR, levelOf, levelTone, unitInfo } from '@/game/battle/info';
 import {
@@ -1831,7 +1833,7 @@ export class BattleScene {
           cat: itemCategory(def),
           el: this.cell({
             icon: itemIconElement(def.icon, 'dr-ico'), name: def.name, badges: [{ t: `×${it.qty}`, c: 'qty' }], card: () => describeItem(p, it),
-            ...(def.use?.bind ? bindCell(b) : {}),
+            ...(def.use?.bind ? bindCell(b, def) : {}),
             tap: () => {
               this.closeDrawer();
               this.lastSrc = 'item';
@@ -2038,9 +2040,10 @@ export class BattleScene {
 }
 
 /** Runa de vínculo en el menú de objetos: resaltada si hay criatura vinculable a la vista; atenuada con motivo si no. */
-function bindCell(b: Battle): { extra: string; why?: string } {
+function bindCell(b: Battle, def: ItemDef): { extra: string; why?: string } {
   const foes = b.foes().filter((f) => f.enemy?.def.pet);
   if (!foes.length) return { extra: 'bindrune dim', why: 'Aquí no hay criatura vinculable' };
-  const best = Math.max(...foes.map((f) => foeOdds(f.enemy!, f.statuses, b.state)?.chance ?? 0));
+  const spec = runeSpec(def);
+  const best = Math.max(...foes.map((f) => foeOdds(f.enemy!, f.statuses, b.state, spec)?.chance ?? 0));
   return { extra: 'bindrune', why: `Probabilidad ${Math.round(best * 100)}%` };
 }

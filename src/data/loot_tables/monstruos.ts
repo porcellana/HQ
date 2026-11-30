@@ -28,6 +28,9 @@ export default [
     entries: [
       { nothing: true, weight: 35 },
       { item: 'piel_lobo', weight: 25 },
+      { item: 'runa_vinculo', weight: 4 },
+      { item: 'runa_vinculo_plata', weight: 2 },
+      { item: 'runa_caza', weight: 1 },
       { item: 'cola_rata', weight: 20 },
       { item: 'carne_seca', weight: 20, min: 1, max: 2 },
       { item: 'garra_lobo', weight: 10 },
@@ -88,6 +91,9 @@ export default [
       { item: 'cetro_aurora', weight: 2 },
       { item: 'diadema_olvido', weight: 1.5 },
       { item: 'amuleto_abismo', weight: 1.5 },
+      { item: 'runa_vinculo_oro', weight: 3 },
+      { item: 'runa_vinculo_abismo', weight: 1 },
+      { item: 'runa_red_luz', weight: 1.5 },
     ],
   },
   // Jefes de la trama: botín propio y un único garantizado.

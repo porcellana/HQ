@@ -77,6 +77,16 @@ Criaturas originales que te acompañan, luchan, aprenden movimientos y evolucion
   vida: la probabilidad (que ves en el botón) sube cuanto menos vida tenga. Más runas: Pim
   (tienda de la aldea), el alquimista de Puerto Ceniza y algún botín de goblin. Si ya llevas
   3 mascotas en el equipo, la nueva va a la granja de Tobías (con un aviso).
+- **Runas de vínculo (v0.29.0)**: «Usar» una runa en la Mochila (o 🐾 Vincular en ✨ Habilidad) cierra la
+  Mochila y apunta a la criatura vinculable con más probabilidad (si hay una sola, lanza sola tras 0,9 s;
+  si no hay ninguna a tiro, un mensaje explica por qué y dónde está la más cercana). La captura se
+  reproduce SOBRE EL MAPA (cámara encuadrando, runa en arco, absorción, sacudidas) y termina en
+  «¡Capturado!» (mini-ficha) o «¡Se ha escapado! ¡A combatir!» (batalla sin sorpresa). Escala:
+  básica (común), plata, oro, abismo, primigenia (legendaria); calma, caza, 8 de tipo y Red de luz
+  (no se pierde al fallar). Cada una: bonus, mínimo con PV ≤ 50 %, alcance 5-8 y niveles extra que
+  aguanta. Decisiones: sin reputación de tiendas (se reparten por nivel de la ciudad); el fallo
+  convierte la emboscada en batalla normal aunque la bestia durmiera; la tirada se hace al lanzar y la
+  cinemática sólo la reproduce.
 - **Dónde viven** (siempre hay al menos una al entrar en su zona, hasta 3 a la vez):
 
   | Especie | Tipo | Dónde |

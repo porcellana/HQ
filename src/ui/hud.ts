@@ -3,7 +3,7 @@
  * registro de mensajes y barra de acciones con botones grandes.
  */
 import { bondBlock } from './bondCard';
-import { captureInfo } from '@/game/pets/captureInfo';
+import { TONE_COLOR, captureInfo } from '@/game/pets/captureInfo';
 import type { Game } from '@/game/game';
 import type { Enemy } from '@/game/combat/entities';
 import { THREAT_COLOR } from '@/game/stealth';
@@ -12,6 +12,8 @@ import type { Settings } from '@/game/settings';
 import type { HumanoidColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { h } from './dom';
+import { getItem } from '@/data/registry';
+import { itemIconElement } from '@/gfx/items';
 import { iconEl, type IconName } from './icons';
 import type { SkillDef } from '@/data/schema';
 import type { MapAction } from '@/game/ranged';
@@ -258,23 +260,53 @@ export class Hud {
     const ok = rep.filter((r) => r.ok);
     const n = ok.length;
     const bad = rep.filter((r) => !r.ok && r.dist <= aim.act.reach + 2.5).slice(0, 3);
-    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${bad.map((b) => b.e.uid + (b.reason ?? '')).join(',')}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}` : ''}`;
+    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${bad.map((b) => b.e.uid + (b.reason ?? '')).join(',')}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}|${aim.runeUid ?? ''}|${aim.auto !== undefined}` : ''}`;
     if (sig === this.aimSig) return;
     this.aimSig = sig;
     const t = aim.target;
     const info = t ? `${t.def.name} · Nv ${t.def.level}${n > 1 ? ` · +${n - 1} a tiro` : ''}` : n > 1 ? 'Toca un enemigo o lanza al más cercano' : (rep[0]?.reason ?? 'Nadie a tiro');
-    const go = h('button', { class: 'aim-go', text: `${aim.act.icon} ${aim.act.bind ? 'Vincular' : 'Lanzar'}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
+    const verb = aim.act.bind ? 'Lanzar runa' : 'Lanzar';
+    const go = h('button', { class: `aim-go${aim.act.bind ? ' big' : ''}`, text: aim.auto !== undefined ? '🐾 Lanzando…' : `${aim.act.icon} ${verb}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
     if (!n) go.disabled = true;
     const whyList = bad.length ? [h('div', { class: 'aim-why' }, bad.map((b) => h('span', { text: `${b.e.def.name} Nv ${b.e.def.level}: ${b.reason ?? ''}` })))] : [];
+    let picker: HTMLElement | null = null;
+    let bond: HTMLElement | null = null;
+    if (aim.act.bind && t) {
+      const choices = game.bindChoices(t);
+      const cur = choices.find((c) => c.uid === aim.runeUid);
+      if (choices.length > 1 || (choices[0] && aim.auto === undefined)) {
+        picker = h('div', { class: 'rune-pick' }, choices.map((c) => {
+          const def = getItem(c.spec.id);
+          const b = h('button', { class: `rune-opt${c.uid === aim.runeUid ? ' sel' : ''}`, attrs: { style: `--rc:${c.spec.color}`, 'aria-label': c.spec.name } }, [
+            def ? itemIconElement(def.icon, 'item-icon') : null,
+            h('span', {}, [h('b', { text: `${Math.round(c.odds.chance * 100)}%` }), h('small', { text: `${c.spec.name.replace(/^Runa (de |del )?/, '')} ×${c.qty}` })]),
+            c.recommended ? h('span', { class: 'star', text: '⭐' }) : null,
+          ]);
+          b.addEventListener('click', () => game.setAimRune(c.uid));
+          return b;
+        }));
+      }
+      const ci = captureInfo(t, game.state, undefined, cur?.spec ?? null);
+      const pct = Math.round(ci.chance * 100);
+      bond = h('div', { class: 'aim-odds' }, [
+        h('div', { class: 'aim-odds-bar' }, [h('i', { attrs: { style: `width:${pct}%;background:${TONE_COLOR[ci.tone]}` } })]),
+        h('b', { text: `${pct}%` }),
+        h('span', { class: 'aim-odds-tip', text: `${ci.speciesName} · ${ci.tip}` }),
+        h('div', { class: 'aim-odds-parts' }, ci.parts.slice(0, 4).map((x) => h('span', { class: x.delta >= 0 ? 'pos' : 'neg', text: `${x.label} ${x.delta >= 0 ? '+' : '−'}${Math.round(Math.abs(x.delta) * 100)}%` }))),
+      ]);
+    }
     this.aimBar.replaceChildren(
-      h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.reach)} · ${info}` })]),
+      h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.bind ? (game.aim?.runeUid ? game.runeAt(game.aim.runeUid)?.name ?? aim.act.name : aim.act.name) : aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.bind && aim.runeUid ? game.runeAt(aim.runeUid)?.reach ?? aim.act.reach : aim.act.reach)} · ${info}` })]),
       h('button', { class: 'aim-cancel', text: 'Cancelar', onClick: () => game.cancelAim() }),
       go,
-      ...(aim.act.bind && t ? [bondBlock(captureInfo(t, game.state))] : []),
+      ...(picker ? [picker] : []),
+      ...(bond ? [bond] : []),
       ...whyList,
     );
     this.aimBar.dataset.el = aim.act.element;
     this.aimBar.style.display = '';
+    const selEl = this.aimBar.querySelector<HTMLElement>('.rune-opt.sel');
+    if (selEl && selEl.parentElement) selEl.parentElement.scrollLeft = Math.max(0, selEl.offsetLeft - 40);
   }
 
   /** Giro de la cámara para orientar el minimapa. */

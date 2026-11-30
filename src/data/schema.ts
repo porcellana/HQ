@@ -544,6 +544,18 @@ export interface ItemDef {
     bind?: boolean;
     /** Bonificación a la probabilidad de vínculo de esta runa (0..0,3; v0.22.1). */
     bindBonus?: number;
+    /** Runa: nivel de la escala (1 básica … 5 primigenia). */
+    bindTier?: number;
+    /** Runa: probabilidad mínima si la criatura está debilitada (PV ≤ 50 %). */
+    bindFloor?: number;
+    /** Runa: alcance de lanzamiento en casillas (por defecto 5). */
+    bindReach?: number;
+    /** Runa: niveles de la criatura por encima de los que ya no penaliza (efectiva hasta nivel tuyo + 2 + N). */
+    bindLevels?: number;
+    /** Runa especializada: bonus extra si la criatura cumple la condición. */
+    bindFocus?: { kind: 'calma' | 'caza' | 'tipo'; bonus: number; type?: PetType };
+    /** Runa «red de luz»: no se pierde al fallar. */
+    bindKeep?: boolean;
     /** Bomba: daño a un enemigo (sólo en batalla) con un estado opcional. */
     damage?: { dice: string; type: DamageType; status?: StatusApply };
   };
@@ -551,6 +563,8 @@ export interface ItemDef {
   pickaxeTier?: number;
   /** Nunca recibe bonos aleatorios (pociones, materiales...). */
   plain?: boolean;
+  /** Rareza fija de un consumible (p. ej. las runas de vínculo: color por nivel). */
+  fixedRarity?: Rarity;
   /** Sólo estas clases pueden equiparlo (ids de clase). */
   classes?: string[];
   /** Nivel de personaje mínimo para equiparlo. */

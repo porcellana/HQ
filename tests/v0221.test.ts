@@ -112,7 +112,8 @@ describe('vincular desde el mapa', () => {
     const w = g.spawnWildPet('guijarrin', { x: spot.x, y: spot.y + 1 }) ?? g.spawnWildPet('guijarrin', { x: spot.x + 1, y: spot.y });
     if (w) expect(g.actionTargets(a).every((e) => !!e.def.pet)).toBe(true);
   });
-  it('éxito: consume una runa, la criatura va al equipo y no queda enemigo', () => {
+  const finish = (g: Game) => { for (let i = 0; i < 200 && g.mapCap; i++) { g.update(0.1); if (g.mapCap && g.mapCap.t > g.mapCap.tl.at.result + 1.6) g.skipMapCap(); } };
+  it('éxito: consume una runa, la criatura va al equipo y no queda enemigo (cinemática en el mapa)', () => {
     const { g, spot } = mkGame(0);
     rune(g, 2);
     const e = g.spawnWildPet('guijarrin', spot)!;
@@ -121,26 +122,24 @@ describe('vincular desde el mapa', () => {
     expect(g.aim?.target).toBe(e);
     expect(g.castFromMap()).toBeNull();
     expect(e.bindAlert).toBeDefined();
-    const b = g.beginBattle(g.pendingBattle!.enemies);
-    b.step();
-    const evs = b.drain();
-    expect(evs.find((x) => x.t === 'capture')).toMatchObject({ success: true });
+    expect(g.mapCap).not.toBeNull();
+    expect(g.pendingBattle).toBeNull();
+    finish(g);
     expect(g.state.pets.team[0]?.species).toBe('guijarrin');
     expect(g.state.player.inventory.find((x) => x.id === 'runa_vinculo')?.qty).toBe(1);
-    expect(b.foes()).toHaveLength(0);
+    expect(g.enemies).not.toContain(e);
   });
-  it('fallo: la runa se pierde y la criatura sigue viva en la batalla', () => {
+  it('fallo: la runa se pierde, la bestia sigue viva y se entra en batalla sin sorpresa', () => {
     const { g, spot } = mkGame(0.999);
     rune(g, 1);
     const e = g.spawnWildPet('guijarrin', spot)!;
     g.startAim(act(g)!);
     expect(g.castFromMap()).toBeNull();
-    const b = g.beginBattle(g.pendingBattle!.enemies);
-    b.step();
-    expect(b.drain().find((x) => x.t === 'capture')).toMatchObject({ success: false });
+    finish(g);
     expect(g.state.pets.team).toHaveLength(0);
     expect(g.state.player.inventory.some((x) => x.id === 'runa_vinculo')).toBe(false);
     expect(e.hp).toBeGreaterThan(0);
-    expect(b.foes().length).toBe(1);
+    expect(g.pendingBattle?.enemies).toContain(e);
+    expect(g.pendingBattle?.surprise).toBeUndefined();
   });
 });

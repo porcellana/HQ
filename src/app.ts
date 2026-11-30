@@ -41,6 +41,7 @@ import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen, type P
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
 import { buzz, h } from '@/ui/dom';
+import { MapCaptureUi } from '@/ui/mapCapture';
 import { Hud } from '@/ui/hud';
 import { SENS_FACTOR } from '@/engine/gestures';
 import { mainMenu, settingsScreen } from '@/ui/menus';
@@ -360,6 +361,7 @@ export class App {
     if (this.game) {
       this.game.setPetsOnMap(this.settings.petsOnMap ?? 'una');
       this.game.petControl = this.settings.petControl ?? 'manual';
+      this.game.captureMode = this.settings.captureAnim ?? 'completa';
       this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.normal;
       setWalkSpeed(1.15 / this.game.stepDuration);
     }
@@ -498,6 +500,8 @@ export class App {
     this.applySettings();
 
     game.events.on('message', (m) => hud.pushMessage(m.text, m.kind));
+    // Captura con runa sobre el mapa (v0.27): capa de cine, resultado y vibración.
+    void new MapCaptureUi(this.ui, game, (ms) => buzz(this.settings.vibration, ms));
     // Tiradas fuera de batalla (trampas, diálogos): dado clásico.
     game.events.on('dice', (d) => this.onDice(d));
     // Batalla: aviso breve («!») y escena aparte.

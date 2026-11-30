@@ -17,6 +17,7 @@ export function bondBlock(i: CaptureInfo): HTMLElement {
       h('span', { class: `bond-chip ${i.collection}`, text: i.collection === 'ya' ? 'Ya la tienes' : '¡Nueva!' }),
     ]),
     h('div', { class: 'bond-barw' }, [h('div', { class: 'bond-bar' }, [bar]), h('em', { text: `${pct}%` })]),
+    i.runeName ? h('small', { class: 'bond-rune', text: `⭐ Con ${i.runeName}` }) : null,
     i.parts.length ? h('div', { class: 'bond-parts' }, i.parts.map((x) => h('span', { class: `bond-part ${x.delta >= 0 ? 'pos' : 'neg'}`, text: `${x.label} ${x.delta >= 0 ? '+' : '−'}${Math.round(Math.abs(x.delta) * 100)} %` }))) : null,
     h('small', { class: `bond-tip${i.hopeless ? ' bad' : ''}`, text: i.tip }),
   ]);

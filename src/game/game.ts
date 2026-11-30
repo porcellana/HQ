@@ -7,7 +7,10 @@
  * src/game/battle (lógica pura) y se reproduce en una escena aparte; al acabar,
  * `finishBattle` aplica el resultado (XP, mapa, muerte).
  */
-import { captureInfo, type CaptureInfo } from './pets/captureInfo';
+import { captureInfo, foeOdds, markRecommended, runeChoices, whyNot, type CaptureInfo, type RuneChoice } from './pets/captureInfo';
+import { runeSpec, runesOf, type RuneSpec } from './pets/runes';
+import { attemptCapture, type CaptureOutcome } from './pets/capture';
+import { mapTimeline, type MapCapPlan, type MapTimeline } from '@/gfx/world3d/mapcap';
 import { stepCurve, followK } from '@/engine/motion';
 import { stepSfxFor } from '@/data/music';
 import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
@@ -19,7 +22,7 @@ import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
-import { ELEMENT_COLOR, MELEE_REACH, actionBlocked, defaultPreview, mapActions, reachDist, reachReport, type ReachEntry, type Element, type MapAction, type Opener } from './ranged';
+import { ELEMENT_COLOR, MAP_RANGE_MAX, MELEE_REACH, actionBlocked, bindAction, defaultPreview, mapActions, reachDist, reachReport, reachTargets, type ReachEntry, type Element, type MapAction, type Opener } from './ranged';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
 import { alertOf, exposure, partySurprised, perceive, resolveAmbush, threatOf, type StealthCtx } from './stealth';
@@ -149,6 +152,9 @@ export interface GameEvents extends Record<string, unknown> {
   petTapped: Record<string, never>;
   /** Un enemigo te ha visto: en un instante empieza la batalla. */
   battleSoon: Record<string, never>;
+  mapCapStart: Record<string, never>;
+  mapCapResult: { success: boolean };
+  mapCapEnd: { success: boolean };
   /** Tocaste a un enemigo lejano: ficha rápida (nombre, nivel, grupo, amenaza). */
   enemyInspect: { enemy: Enemy };
   /** Empieza una batalla (la interfaz abre la escena). */
@@ -226,6 +232,15 @@ const WILD_NOTICE_DIST = 9;
 /** Distingue partidas creadas en el mismo milisegundo (semillas distintas). */
 let gameCounter = 0;
 
+/** Captura en curso sobre el mapa (v0.27). */
+export interface MapCap {
+  enemy: Enemy; rune: RuneSpec; plan: MapCapPlan; tl: MapTimeline; t: number; out: CaptureOutcome;
+  species: string; speciesName: string; level: number; shiny: boolean; rarity: 'comun' | 'raro' | 'epico'; type: string;
+  odds: import('./pets/capture').Odds; cue: number; resolved: boolean;
+  /** Segundos extra tras el resultado antes de cerrar solo. */
+  extra: number;
+}
+
 export class Game {
   readonly events = new Emitter<GameEvents>();
   zone: Zone;
@@ -273,7 +288,13 @@ export class Game {
   /** Grupo de enemigos que ha iniciado una batalla y espera a la transición. */
   pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean }; opener?: Opener & { targetUid: number } } | null = null;
   /** Modo apuntar (v0.21): acción elegida y enemigo marcado. */
-  aim: { act: MapAction; target: Enemy | null } | null = null;
+  aim: { act: MapAction; target: Enemy | null; /** Runa elegida (uid) al vincular. */ runeUid?: string; /** La eligió el jugador (no se recalcula al cambiar de objetivo). */ manual?: boolean; /** Lanzamiento automático en N s (un solo objetivo). */ auto?: number } | null = null;
+  /** Cinemática de captura sobre el mapa (v0.27): la tirada ya está hecha; esto sólo la reproduce. */
+  mapCap: MapCap | null = null;
+  /** Fin del anillo de pista (s) tras «Usar» una runa sin objetivo a tiro. */
+  private previewT = 0;
+  /** Próxima batalla sin sorpresa (la bestia se ha escapado de la runa y ya te vio). */
+  private calmEncounter = false;
   /** Acción cuyo alcance se dibuja sin apuntar (desplegable de habilidades abierto). */
   preview: MapAction | null = null;
   /** Modo sigilo (agachado: más lento y más difícil de ver). */
@@ -346,7 +367,7 @@ export class Game {
   }
   /** ¿Puede el jugador actuar ahora mismo? */
   get canAct(): boolean {
-    return this.phase === 'player' && !this.isMoving;
+    return this.phase === 'player' && !this.isMoving && !this.mapCap;
   }
   /** Hay enemigos alerta a la vista: estamos en combate. */
   get inCombat(): boolean {
@@ -417,7 +438,7 @@ export class Game {
   // ======================================================================= input
   /** Toque en una casilla: moverse, atacar, apuntar habilidad o informar. */
   tapTile(x: number, y: number): void {
-    if (!this.zone.inBounds(x, y) || this.phase === 'dead') return;
+    if (!this.zone.inBounds(x, y) || this.phase === 'dead' || this.mapCap) return;
     const from = this.isMoving ? this.view.to : this.playerPos;
     this.pendingTalk = null;
     if (this.aim) {
@@ -427,6 +448,7 @@ export class Game {
         // pide confirmar (se ve antes la probabilidad): 1.er toque elige, 2.º toque o «Vincular» lanza.
         const confirm = this.aim.act.bind && this.aim.target !== en;
         this.aim.target = en;
+        if (this.aim.act.bind) { this.aim.auto = undefined; this.reselectRune(); }
         if (!confirm) {
           const err = this.castFromMap();
           if (err) this.msg(err, 'warn');
@@ -560,6 +582,12 @@ export class Game {
   update(dt: number): void {
     this.state.playTimeSec += dt;
     this.updateAnimations(dt);
+    if (this.previewT > 0 && (this.previewT -= dt) <= 0) this.preview = null;
+    if (this.mapCap) { this.updateMapCap(dt); return; }
+    if (this.aim?.auto !== undefined && this.aim.target) {
+      this.aim.auto -= dt;
+      if (this.aim.auto <= 0) { this.aim.auto = undefined; const err = this.castFromMap(); if (err) this.msg(err, 'warn'); }
+    }
     if (this.aim && (this.heldDir || this.view.stepT >= 0 || this.phase !== 'player')) this.aim = null;
     else if (this.aim) this.refreshAim();
     // Transición de entrada en batalla: tras el «!» de quien te ha visto.
@@ -958,6 +986,12 @@ export class Game {
     this.heldDir = null;
     this.aim = { act, target: t[0]! };
     this.preview = null;
+    if (act.bind) {
+      // Vincular: se preselecciona la criatura con mejor probabilidad y la runa recomendada.
+      const best = t.map((e) => ({ e, c: this.bindChoices(e).find((x) => x.recommended)?.odds.chance ?? 0 })).sort((a, b) => b.c - a.c)[0]!;
+      this.aim.target = best.e;
+      this.reselectRune();
+    }
     return null;
   }
 
@@ -967,6 +1001,7 @@ export class Game {
     if (!a) return;
     const tg = this.actionTargets(a.act);
     if (!a.target || !tg.includes(a.target)) a.target = tg[0] ?? null;
+    if (a.act.bind && a.target) this.reselectRune();
   }
 
   /** El desplegable de habilidades pide (o deja de pedir) el anillo de alcance por defecto. */
@@ -977,6 +1012,175 @@ export class Game {
 
   cancelAim(): void {
     this.aim = null;
+  }
+
+
+  // ============================================================ runas de vínculo (v0.27)
+  /** Datos de una runa por uid del objeto. */
+  runeAt(uid: string): RuneSpec | null {
+    const it = this.state.player.inventory.find((x) => x.uid === uid);
+    return it ? runeSpec(itemDef(it)) : null;
+  }
+
+  /** Runas que llegan hasta esta criatura, con su probabilidad real; ⭐ = la recomendada. */
+  bindChoices(e: Enemy): RuneChoice[] {
+    const d = reachDist(this.playerPos.x, this.playerPos.y, e.x, e.y);
+    return markRecommended(runeChoices(e, this.state).filter((c) => c.spec.reach + 0.01 >= d));
+  }
+
+  /** Runa recomendada para el objetivo actual (salvo que el jugador haya elegido otra). */
+  private reselectRune(): void {
+    const a = this.aim;
+    if (!a?.act.bind || !a.target) return;
+    const ch = this.bindChoices(a.target);
+    if (a.manual && a.runeUid && ch.some((c) => c.uid === a.runeUid)) return;
+    a.manual = false;
+    const rec = ch.find((c) => c.recommended) ?? ch[0];
+    if (rec) { a.runeUid = rec.uid; a.act = { ...a.act, id: rec.uid }; }
+  }
+
+  /** Elige a mano la runa del lanzamiento (el selector del modo apuntar). */
+  setAimRune(uid: string): void {
+    const a = this.aim;
+    if (!a?.act.bind || !a.target) return;
+    if (!this.bindChoices(a.target).some((c) => c.uid === uid)) return;
+    a.runeUid = uid;
+    a.manual = true;
+    a.auto = undefined;
+    a.act = { ...a.act, id: uid };
+  }
+
+  /**
+   * «Usar» una runa de vínculo fuera de batalla (Mochila u objeto del mapa): SIEMPRE pasa algo claro.
+   * Con criaturas vinculables a tiro entra en modo apuntar con la mejor preseleccionada (si hay una sola
+   * lanza tras un breve encuadre); si no, devuelve el motivo y dónde está la más cercana.
+   */
+  useRune(uid: string): { started: boolean; msg: string | null } {
+    const no = (msg: string): { started: false; msg: string } => { this.msg(msg, 'warn'); return { started: false, msg }; };
+    if (this.isDead || this.battle || this.pendingBattle || this.mapCap || this.phase !== 'player') return { started: false, msg: 'Ahora no.' };
+    const spec = this.runeAt(uid);
+    if (!spec) return { started: false, msg: 'No tienes esa runa.' };
+    const p = this.playerPos;
+    const live = this.enemies.filter((e) => e.hp > 0 && this.isVisible(e.x, e.y));
+    const bindable = live.filter((e) => !!e.def.pet);
+    const reach = Math.min(MAP_RANGE_MAX, spec.reach);
+    const env = { los: (a: { x: number; y: number }, b: { x: number; y: number }) => this.los(a, b), visible: (x: number, y: number) => this.isVisible(x, y) };
+    const inReach = reachTargets(p, bindable, reach, env);
+    const qty = runesOf(this.state).filter((r) => r.it.id === this.state.player.inventory.find((x) => x.uid === uid)?.id).reduce((a, r) => a + r.qty, 0);
+    if (inReach.length) {
+      const best = inReach.map((e) => ({ e, c: foeOdds(e, e.statuses, this.state, spec)?.chance ?? 0 })).sort((a, b) => b.c - a.c)[0]!;
+      this.cancelPath();
+      this.heldDir = null;
+      this.preview = null;
+      this.aim = { act: { ...bindAction(uid, spec.name, spec.reach), qty }, target: best.e, runeUid: uid, manual: true, ...(inReach.length === 1 ? { auto: 0.9 } : {}) };
+      return { started: true, msg: null };
+    }
+    const act = { ...bindAction(uid, spec.name, spec.reach), qty };
+    if (bindable.length) {
+      const e = bindable.map((x) => ({ x, d: reachDist(p.x, p.y, x.x, x.y) })).sort((a, b) => a.d - b.d)[0]!;
+      const dirs = ['este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste', 'norte', 'noreste'];
+      const dir = dirs[((Math.round(Math.atan2(e.x.y - p.y, e.x.x - p.x) / (Math.PI / 4)) % 8) + 8) % 8]!;
+      const n = Math.round(e.d);
+      this.floatText(e.x.x, e.x.y - 0.5, '🐾', '#6ff0d8');
+      this.preview = act;
+      this.previewT = 4;
+      if (e.d <= reach + 0.01) return no(`${e.x.def.name} está a ${n} casillas al ${dir}, pero sin línea de visión: rodea el obstáculo.`);
+      return no(`${e.x.def.name} está a ${n} casillas al ${dir}, fuera del alcance de la runa (${Math.round(reach)}). Acércate.`);
+    }
+    if (live.length) {
+      const names = [...new Map(live.map((e) => [e.def.name, `${e.def.name} (${whyNot(e.def)})`])).values()].slice(0, 3);
+      return no(`Estas criaturas no se pueden vincular: ${names.join(', ')}.`);
+    }
+    return no('No hay criaturas vinculables a tu alcance. Acércate a una bestia visible.');
+  }
+
+  /** Tirada y puesta en escena de una captura desde el mapa. La lógica ya está resuelta al empezar. */
+  private startMapCapture(e: Enemy, runeUid: string): void {
+    const it = this.state.player.inventory.find((x) => x.uid === runeUid);
+    const spec = it ? runeSpec(itemDef(it)) : null;
+    if (!it || !spec || !e.def.pet) return;
+    e.bindAlert = alertOf(e);
+    const sp = Pets.getSpecies(e.def.pet.species);
+    const odds = foeOdds(e, e.statuses, this.state, spec)!;
+    const out = attemptCapture({ pets: this.state.pets, species: sp, level: e.def.pet.level, shiny: !!e.def.pet.shiny, hpRatio: e.hp / e.maxHp, chance: odds.chance, rng: this.rng, now: Date.now() });
+    if (out.success || !spec.keep) removeQty(this.state.player, runeUid, 1);
+    const mode = this.captureMode;
+    const plan: MapCapPlan = { mode, shakes: out.shakes, success: out.success, chance: out.chance };
+    this.cancelPath();
+    this.heldDir = null;
+    this.preview = null;
+    this.inspected = null;
+    this.mapCap = {
+      enemy: e, rune: spec, plan, tl: mapTimeline(out.shakes, mode), t: 0, out, species: sp.id, speciesName: sp.name, level: e.def.pet.level, shiny: !!e.def.pet.shiny,
+      rarity: sp.rarity, type: sp.type, odds, cue: 0, resolved: false, extra: out.success ? 0.9 : 0.5,
+    };
+    this.msg(`🐾 Lanzas ${spec.name} a ${e.def.name} (${Math.round(out.chance * 100)} %).`, 'info');
+    this.events.emit('mapCapStart', {});
+  }
+
+  /** Ajuste de la animación de captura (lo pone la aplicación). */
+  captureMode: 'completa' | 'corta' | 'sin' = 'completa';
+
+  private updateMapCap(dt: number): void {
+    const c = this.mapCap;
+    if (!c) return;
+    const prev = c.t;
+    c.t += dt;
+    const a = c.tl.at;
+    const cue = (t0: number, id: SfxId, rate?: number): void => { if (prev < t0 && c.t >= t0) this.sfx(id, rate); };
+    if (c.plan.mode !== 'sin') {
+      if (c.t === dt) this.sfx('cap_lanza', 0.8);
+      cue(a.throwT, 'whoosh');
+      cue(a.absorb, 'cap_absorbe');
+      cue(a.drop, 'cap_tick', 0.7);
+      for (let i = 0; i < c.plan.shakes; i++) cue(a.shake + i * (c.tl.shake + c.tl.gap) + c.tl.gap, 'cap_tick', 0.9 + i * 0.18);
+    }
+    if (!c.resolved && c.t >= a.result) this.resolveMapCap(c);
+    if (c.t >= a.total + c.extra) this.finishMapCap();
+  }
+
+  /** Aplica el resultado visible: quita a la bestia y da XP si se capturó; si no, anuncia que se escapa. */
+  private resolveMapCap(c: MapCap): void {
+    c.resolved = true;
+    if (c.t < c.tl.at.result) c.t = c.tl.at.result;
+    const e = c.enemy;
+    if (c.plan.success) {
+      this.sfx(c.rarity === 'comun' && !c.shiny ? 'cap_exito' : 'cap_exito_raro');
+      this.enemies = this.enemies.filter((x) => x !== e);
+      const where = c.out.where!;
+      this.msg(
+        where === 'lleno' ? `¡Vínculo logrado! Pero la granja está llena: ${c.speciesName} vuelve a la naturaleza.` : where === 'granja' ? `Tu equipo está completo: ${c.speciesName} se queda en la granja de Tobías.` : `¡${c.speciesName} se une a ti!`,
+        where === 'lleno' ? 'warn' : 'good',
+      );
+      void Quests.onBind(this.state, c.species);
+      if (where === 'equipo') this.spawnPet();
+      this.events.emit('questsChanged', {});
+      this.gainXp(Math.round(e.def.xp * 0.5), 'vínculo');
+    } else {
+      this.sfx('cap_rompe');
+      this.msg(`${c.rune.keep ? 'La red se recoge.' : 'La runa se rompe.'} ${e.def.name} se ha escapado.`, 'warn');
+    }
+    this.events.emit('mapCapResult', { success: c.plan.success });
+  }
+
+  /** Un toque durante la cinemática salta al resultado; con el resultado ya ≥ 1,5 s en pantalla, lo cierra. */
+  skipMapCap(): void {
+    const c = this.mapCap;
+    if (!c) return;
+    if (c.t < c.tl.at.result) { c.t = c.tl.at.result; this.resolveMapCap(c); return; }
+    if (c.t - c.tl.at.result >= 1.5) this.finishMapCap();
+  }
+
+  private finishMapCap(): void {
+    const c = this.mapCap;
+    if (!c) return;
+    this.mapCap = null;
+    this.events.emit('mapCapEnd', { success: c.plan.success });
+    if (c.plan.success) { this.endPlayerTurn(); return; }
+    // Fallo: la bestia ya te vio → batalla con iniciativa normal y sin sorpresa.
+    this.calmEncounter = true;
+    this.startEncounter(c.enemy);
+    this.calmEncounter = false;
   }
 
   /** Confirma «Lanzar»: empieza la batalla con la acción como apertura. */
@@ -992,12 +1196,16 @@ export class Game {
       return this.castFromMap();
     }
     if (!this.actionResourceOk(a.act)) return `Falta ${this.cls.resource.name.toLowerCase()}`;
-    this.aim = null;
     if (a.act.bind) {
-      // Vincular desde el mapa: la runa es la acción de apertura (gratis). Se anota si dormía / no te había notado.
-      e.bindAlert = alertOf(e);
-      this.msg(`🐾 Lanzas una runa de vínculo a ${e.def.name}…`, 'info');
+      // Vincular desde el mapa: cinemática sobre el mapa con la runa elegida (sin entrar antes en batalla).
+      const ch = this.bindChoices(e);
+      const pick = ch.find((c) => c.uid === a.runeUid) ?? ch.find((c) => c.recommended);
+      if (!pick) return 'Ninguna de tus runas llega hasta ahí.';
+      this.aim = null;
+      this.startMapCapture(e, pick.uid);
+      return null;
     }
+    this.aim = null;
     this.startEncounter(e, 'player', { kind: a.act.kind, id: a.act.id, targetUid: e.uid }, a.act.element);
     return null;
   }
@@ -1017,7 +1225,9 @@ export class Game {
     if (!act) return null;
     const rep = this.actionReport(act);
     const targets = rep.filter((r) => r.ok).map((r) => r.e);
-    return { x: this.view.rx, y: this.view.ry, reach: act.reach, element: act.element, color: ELEMENT_COLOR[act.element], targets, blocked: rep.filter((r) => !r.ok && r.why !== 'alcance' || !r.ok && r.dist <= act.reach + 2.5), selected: this.aim?.target ?? null, aiming: !!this.aim };
+    const runeReach = this.aim?.act.bind && this.aim.runeUid ? this.runeAt(this.aim.runeUid)?.reach : undefined;
+    const reach = runeReach ?? act.reach;
+    return { x: this.view.rx, y: this.view.ry, reach, element: act.element, color: ELEMENT_COLOR[act.element], targets, blocked: rep.filter((r) => !r.ok && r.why !== 'alcance' || !r.ok && r.dist <= act.reach + 2.5), selected: this.aim?.target ?? null, aiming: !!this.aim };
   }
 
   /** Datos de la ficha rápida de un enemigo. */
@@ -1113,6 +1323,12 @@ export class Game {
         timer = 0.45;
         if (reachDist(p0.x, p0.y, first.x, first.y) <= MELEE_REACH && opener.kind === 'attack') timer = 0.25;
       }
+    } else if (this.calmEncounter) {
+      // La bestia se ha escapado de la runa: ya te vio, iniciativa normal y sin sorpresa para nadie.
+      this.calmEncounter = false;
+      for (const e of group) { e.alerted = true; e.alert = 'persecucion'; }
+      timer = 0.8;
+      this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
     } else {
       const ambushed = partySurprised(this.rng, { playerLevel: this.state.player.level, classId: this.state.player.classId, enemyLevel: first.def.level, enemyVisible: this.isVisible(first.x, first.y) });
       for (const e of group) e.alerted = true;
@@ -1582,7 +1798,7 @@ export class Game {
     const def = itemDef(it);
     const use = def.use;
     if (!use) return 'Eso no se puede usar.';
-    if (use.bind) return 'La Runa de vínculo se usa en batalla, sobre una criatura salvaje.';
+    if (use.bind) return this.useRune(uid).msg;
     if (use.damage) return 'Las bombas se lanzan en batalla.';
     if (use.petRevive !== undefined) return 'Se usa desde Mascotas → Curar, sobre una mascota herida.';
     if (use.candy) {
