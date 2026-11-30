@@ -192,7 +192,9 @@ export type SfxId =
   // Captura de bestias (v0.21.1)
   | 'cap_lanza' | 'cap_absorbe' | 'cap_tick' | 'cap_rompe' | 'cap_exito' | 'cap_exito_raro'
   // Evolución de mascotas (v0.25)
-  | 'evo_inicio' | 'evo_crece' | 'evo_destello' | 'evo_final' | 'evo_epico';
+  | 'evo_inicio' | 'evo_crece' | 'evo_destello' | 'evo_final' | 'evo_epico'
+  // Descansos (v0.28)
+  | 'rest_fuego' | 'rest_fin';
 
 /** Efectos visuales efímeros (el renderizador los dibuja). */
 export type Fx =

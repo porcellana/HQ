@@ -37,6 +37,11 @@ import { zoneMapScreen } from '@/ui/zoneMap';
 import { worldMapScreen } from '@/ui/worldMap';
 import { configureEvolution, openEvolutionSheet } from '@/ui/evoSheet';
 import { playEvolution } from '@/ui/evoScene';
+import { playRest } from '@/ui/restScene';
+import { restScreen } from '@/ui/restSheet';
+import type { RestReport } from '@/game/rest/rest';
+import { beastRig, humanoidRig, type HumanLook, type Rig } from '@/gfx/world3d/models';
+import { extent } from '@/gfx/world3d/studio';
 import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen, type PetTab } from '@/ui/pets';
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
@@ -50,7 +55,7 @@ import { victoryScreen } from '@/ui/victory';
 import { AudioDirector } from '@/audio/director';
 
 /** Pantallas que se muestran como hoja inferior deslizable. */
-const SHEET_SCREENS = ['inventory', 'journal', 'pet-screen', 'stable', 'sheet', 'shop', 'talents', 'help', 'settings'];
+const SHEET_SCREENS = ['rest-sheet', 'inventory', 'journal', 'pet-screen', 'stable', 'sheet', 'shop', 'talents', 'help', 'settings'];
 
 /** Cada cuántos turnos se autoguarda además de al cambiar de zona. */
 const AUTOSAVE_EVERY_TURNS = 40;
@@ -485,6 +490,7 @@ export class App {
       onPets: (tab, uid) => { if (!this.screen && !this.pauseClose) this.showPets(tab, uid); },
       onPetsOnMap: (v) => { this.settings = { ...this.settings, petsOnMap: v }; saveSettings(this.settings); },
       onHelp: () => { if (!this.screen && !this.pauseClose) this.setScreen(helpScreen(() => this.setScreen(null))); },
+      onRest: () => this.showRest(),
       onZoom: (dir) => this.zoomMap(dir),
       onOpenQuest: (id) => {
         if (!this.screen && !this.pauseClose) this.showJournal(id);
@@ -531,6 +537,7 @@ export class App {
       void this.autosave('victoria');
     });
     game.events.on('npcTalk', ({ npc }) => this.showNpcDialog(npc));
+    game.events.on('restScene', ({ report }) => void this.playRestScene(report));
     game.events.on('zoneChanged', ({ zone, firstVisit }) => {
       this.zoneFade(zone.def.kind === 'interior' ? 'rgba(18,10,4,1)' : 'rgba(6,5,12,1)');
       this.audio.zone(game);
@@ -708,6 +715,40 @@ export class App {
       void this.autosave('mascota');
     };
     evolutionScreen(this.ui, game, () => moveChoice(this.ui, game, finish));
+  }
+
+  private showRest(): void {
+    const game = this.game;
+    if (!game || this.pauseClose || this.screen) return;
+    game.heldDir = null;
+    this.setScreen(restScreen(game, () => this.setScreen(null)));
+  }
+
+  /** Escena de campamento tras un descanso; al acabar abre el evento nocturno (si lo hubo) y guarda. */
+  private async playRestScene(report: RestReport): Promise<void> {
+    const game = this.game;
+    if (!game) return;
+    this.setScreen(null);
+    const p = game.state.player;
+    const c = this.colors;
+    const hero: HumanLook = { skin: c.skin, hair: c.hair, cloth: c.cloth, clothDark: c.clothDark, pants: c.pants, ...(c.hat ? { hat: c.hat } : {}), ...(c.overlay ? { overlay: c.overlay } : {}) };
+    const members: Array<{ rig: Rig; fit: number }> = [];
+    const cd = game.companionDef;
+    if (cd && !game.state.party.down) members.push({ rig: humanoidRig({ skin: cd.look.skin ?? '#d9a67a', hair: cd.look.hair ?? '#3a2418', cloth: cd.look.cloth, clothDark: cd.look.clothDark, pants: cd.look.pants, ...(cd.look.overlay ? { overlay: cd.look.overlay } : {}) }), fit: 1.02 });
+    for (const pet of game.state.pets.team.filter((x) => !Pets.isKO(x)).slice(0, 2)) {
+      const sp = Pets.getSpecies(pet.species);
+      members.push({ rig: beastRig(sp.look.shape, Pets.lookOf(sp, pet.shiny)), fit: Math.min(1.5, 0.9 / Math.max(0.5, Math.pow(extent(beastRig(sp.look.shape, Pets.lookOf(sp, pet.shiny))), 0.5))) });
+    }
+    void p;
+    const mode = this.settings.quality === 'baja' && this.settings.restAnim === 'completa' ? 'corta' : this.settings.restAnim;
+    try {
+      await playRest(this.ui, report, { mode, low: this.settings.quality === 'baja', hero, members, sfx: (id) => this.sfx.play(id, 0, 1) });
+    } catch (err) {
+      console.warn('[descanso] escena no disponible', err);
+    }
+    this.hud?.pushMessage(`${report.kind === 'long' ? '🌅' : '☕'} ${report.summary}`, 'good');
+    void this.autosave(report.kind === 'long' ? 'descanso largo' : 'descanso corto');
+    game.finishRest();
   }
 
   private showJournal(openId: string | null = null): void {

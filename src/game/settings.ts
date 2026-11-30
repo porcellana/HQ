@@ -59,6 +59,8 @@ export interface Settings {
   captureAnim: 'completa' | 'corta' | 'sin';
   /** Ceremonia de evolución (v0.25). */
   evoAnim: 'completa' | 'corta' | 'sin';
+  /** Escena de descanso en el campamento (v0.28). */
+  restAnim: 'completa' | 'corta' | 'sin';
   /** Control de las mascotas del equipo en batalla (v0.22). */
   petControl: 'manual' | 'auto';
   /** Anillo de alcance al lanzar desde el mapa (v0.21). */
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showVision: false,
   captureAnim: 'completa',
   evoAnim: 'completa',
+  restAnim: 'completa',
   petControl: 'manual',
   showRange: true,
   showBindable: true,

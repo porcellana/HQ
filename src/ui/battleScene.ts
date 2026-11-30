@@ -28,6 +28,8 @@ import {
   type Card,
 } from '@/game/battle/describe';
 import { derive } from '@/game/rules/derived';
+import { tierBadge, tierOf } from '@/game/rules/slots';
+import { resBar } from './slotBar';
 import { attachHold, hideCard } from './propCard';
 import { itemDef } from '@/game/items/items';
 import * as Pets from '@/game/pets/pets';
@@ -1732,12 +1734,12 @@ export class BattleScene {
       const list = b.skills();
       for (const s of list) {
         const cd = b.player.cooldowns[s.skill.id] ?? 0;
-        const badges = [{ t: `${s.cost} ${this.d.game.cls.resource.short}`, c: '' }, ...(s.skill.cooldown > 0 ? [{ t: cd > 0 ? `⏳${cd}` : `↻${s.skill.cooldown}`, c: 'cd' }] : [])];
+        const badges = [{ t: tierBadge(s.skill, p.res, p.level), c: tierOf(s.skill).kind === 'basic' ? 'free' : '' }, ...(s.skill.cooldown > 0 ? [{ t: cd > 0 ? `⏳${cd}` : `↻${s.skill.cooldown}`, c: 'cd' }] : [])];
         entries.push({
           cat: skillCategory(s.skill),
           el: this.cell({
             icon: s.skill.icon, name: s.skill.name, badges, why: s.usable ? null : s.reason, blocked: !s.usable,
-            card: () => describeSkill(p, s.skill, { cost: s.cost, cooldownLeft: cd, reason: s.reason }),
+            card: () => describeSkill(p, s.skill, { cost: s.cost, cooldownLeft: cd, reason: s.reason, res: p.res }),
             tap: () => {
               if (!s.usable) return this.say(s.reason ?? '', 1.4);
               this.closeDrawer();
@@ -1859,6 +1861,7 @@ export class BattleScene {
         for (const c of cats) tabs.push(h('button', { class: `bm-tab${c.id === cat ? ' on' : ''}`, onClick: () => { cat = c.id; paint(); } }, [c.label, h('small', { text: String(c.n) })]));
       }
       if (kind === 'skills') tabs.push(...extraTabs);
+      if (kind === 'skills') { const sb = resBar(p.res, this.d.game.cls, p.level, { compact: true }); if (sb) tabs.unshift(sb); }
       this.tabsEl.replaceChildren(...tabs);
       this.tabsEl.style.display = tabs.length ? '' : 'none';
       const shown = entries.filter((e) => cats.length <= 1 || e.cat === cat).map((e) => e.el);
@@ -1985,7 +1988,7 @@ export class BattleScene {
       if (!u) continue;
       const max = Math.max(1, u.maxHp);
       const shown = Math.round(Math.max(0, u.hpShown));
-      const key = `${shown}|${b.petManual(u.c)}|${b.mp().value}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}|${u.c.surprised}`;
+      const key = `${shown}|${b.petManual(u.c)}|${b.mp().value}|${b.state.player.res?.slots.join('')}|${u.c.statuses.map((s) => s.id + s.turns).join()}|${this.activeId === id}|${this.targeting?.valid.has(id) ?? false}|${u.c.buffs.length}|${u.c.surprised}`;
       if ((r.el as HTMLElement & { _k?: string })._k === key) continue;
       (r.el as HTMLElement & { _k?: string })._k = key;
       r.hp.style.width = `${(100 * shown) / max}%`;
@@ -1993,7 +1996,7 @@ export class BattleScene {
       if (r.mp && r.mpTx) {
         const m = b.mp();
         r.mp.style.width = `${(100 * m.value) / Math.max(1, m.max)}%`;
-        r.mpTx.textContent = `${this.d.game.cls.resource.short} ${m.value}/${m.max}`;
+        r.mpTx.textContent = `${m.label} ${m.value}/${m.max}`;
       }
       const icons: HTMLElement[] = u.c.statuses.filter((s) => s.turns > 0).map((s) => {
         const e = h('span', { text: STATUS_INFO[s.id].icon });

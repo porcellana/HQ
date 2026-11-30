@@ -23,6 +23,7 @@ import { Minimap } from './minimap';
 import { SkillBar } from './skillbar';
 import './v021.css';
 import './v026.css';
+import { resBar } from './slotBar';
 import * as Quests from '@/game/quests/quests';
 import { QuestTracker } from './questTracker';
 import { ZoomControls } from './zoomControls';
@@ -52,6 +53,8 @@ export interface HudActions {
   onPets(tab?: PetTab, uid?: string): void;
   onPetsOnMap(v: 'ninguna' | 'una' | 'todas'): void;
   onHelp(): void;
+  /** Abre la hoja «Descansar». */
+  onRest(): void;
   onOpenQuest(id: string | null): void;
   /** Zoom del mapa: +1 acercar, −1 alejar, 0 restablecer. */
   onZoom(dir: -1 | 0 | 1): void;
@@ -89,7 +92,6 @@ export class Hud {
   private readonly nameEl: HTMLElement;
   private readonly goldEl: HTMLElement;
   private readonly hp = bar('hp');
-  private readonly mp = bar('mp');
   private readonly xp = bar('xp', true);
   private readonly lvlEl: HTMLElement;
   private pct = { hp: -1, mp: -1, xp: -1 };
@@ -99,6 +101,9 @@ export class Hud {
   readonly skillBar: SkillBar;
   /** Barra del modo apuntar (v0.21): objetivo, «Cancelar» y «Lanzar». */
   private readonly aimBar: HTMLDivElement;
+  /** Ranuras (◆◇) o usos de la clase, en lugar de la barra de recurso. */
+  private readonly resEl: HTMLDivElement = h('div', { class: 'hud-res' });
+  private resSig = '';
   private aimSig = '';
   readonly dice = new DiceRoller();
   readonly zoom: ZoomControls;
@@ -117,7 +122,6 @@ export class Hud {
   /** Desplegable de habilidades abierto. */
   skillsOpen = false;
   private bannerTimer = 0;
-  private resourceShort = 'PM';
   /** Última firma de datos mostrada, para no tocar el DOM si no cambia nada. */
   private lastSig = '';
   /** Mini barra del compañero. */
@@ -147,7 +151,7 @@ export class Hud {
       h('div', { class: 'hud-face' }, [this.portrait, this.lvlEl]),
       h('div', { class: 'hud-name' }, [this.nameEl, this.goldEl]),
       this.hp.el,
-      this.mp.el,
+      this.resEl,
       this.xp.el,
       this.allyEl,
     ]);
@@ -176,7 +180,7 @@ export class Hud {
       this.skillsOpen = false;
       fn(...a);
     };
-    this.skillBar = new SkillBar(closing(actions.onSkill), closing(actions.onPotion), closing(actions.onAct));
+    this.skillBar = new SkillBar(closing(actions.onSkill), closing(actions.onPotion), closing(actions.onAct), closing(actions.onRest));
     this.aimBar = h('div', { class: 'aim-bar' });
     this.aimBar.style.display = 'none';
     this.zoom = new ZoomControls(actions.onZoom, actions.onRotate);
@@ -370,8 +374,8 @@ export class Hud {
 
   /** Nombre corto y color del recurso de la clase (PM, VIG, ENE, FE). */
   setResource(short: string, color: string): void {
-    this.resourceShort = short;
-    this.mp.fill.style.background = `linear-gradient(${color}, ${color}cc)`;
+    void short; void color; // el recurso ahora son ranuras y usos (ver slotBar)
+    this.resSig = '';
     this.lastSig = '';
   }
 
@@ -379,7 +383,13 @@ export class Hud {
     const p = game.state.player;
     const prog = levelProgress(p.xp);
     const hpNow = p.hp;
-    const sig = `${p.name}|${p.level}|${p.gold}|${hpNow}/${p.maxHp}|${p.mp}/${p.maxMp}|${p.xp}|${p.attributePoints}`;
+    const rsig = `${p.level}|${JSON.stringify(p.res ?? '')}`;
+    if (rsig !== this.resSig) {
+      this.resSig = rsig;
+      const bar = resBar(p.res, game.cls, p.level, { compact: true });
+      this.resEl.replaceChildren(...(bar ? [bar] : []));
+    }
+    const sig = `${p.name}|${p.level}|${p.gold}|${hpNow}/${p.maxHp}|${p.xp}|${p.attributePoints}`;
     if (sig !== this.lastSig) {
       this.lastSig = sig;
       this.nameEl.replaceChildren(
@@ -394,10 +404,6 @@ export class Hud {
       this.pct.hp = hpP;
       this.hp.el.classList.toggle('low', hpP <= 30 && hpNow > 0);
       this.hp.label.textContent = `PV ${hpNow}/${p.maxHp}`;
-      const mpP = (100 * p.mp) / Math.max(1, p.maxMp);
-      setBar(this.mp, mpP, this.pct.mp);
-      this.pct.mp = mpP;
-      this.mp.label.textContent = `${this.resourceShort} ${p.mp}/${p.maxMp}`;
       setBar(this.xp, prog.ratio * 100, this.pct.xp);
       this.pct.xp = prog.ratio * 100;
       this.xp.el.title = prog.needed ? `XP ${prog.current}/${prog.needed}` : 'Nivel máximo';

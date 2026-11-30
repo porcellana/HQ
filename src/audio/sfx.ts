@@ -132,6 +132,9 @@ const RECIPES: Record<SfxId, Recipe> = {
   evo_destello: (c, o, t) => { noise(c, o, t, 0.6, 7000, 0.3); sweep(c, o, t, 0.7, 6000, 500, 0.2, 'highpass'); [1047, 1568, 2093].forEach((f, i) => tone(c, o, t + i * 0.03, f, 0.9, 'sine', 0.07)); tone(c, o, t, 110, 0.5, 'sine', 0.2, 55); },
   evo_final: (c, o, t) => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(c, o, t + i * 0.11, f, i === 4 ? 1 : 0.25, 'triangle', 0.12)); [523, 659, 784].forEach((f) => tone(c, o, t + 0.6, f, 1.4, 'sine', 0.06)); [2093, 2637].forEach((f, i) => tone(c, o, t + 0.8 + i * 0.1, f, 0.6, 'sine', 0.04)); },
   evo_epico: (c, o, t) => { tone(c, o, t, 98, 2, 'sine', 0.2, 65); [392, 523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(c, o, t + i * 0.09, f, i === 7 ? 1.6 : 0.3, 'triangle', 0.12)); [262, 392, 523, 659, 784].forEach((f) => tone(c, o, t + 0.8, f, 2, 'sine', 0.06)); sweep(c, o, t + 0.2, 1.4, 2000, 9000, 0.08, 'highpass'); [2637, 3136, 3951].forEach((f, i) => tone(c, o, t + 1 + i * 0.12, f, 0.8, 'sine', 0.04)); },
+  // Descansos (v0.28): chisporroteo de hoguera y campanita suave de amanecer.
+  rest_fuego: (c, o, t) => { for (let i = 0; i < 7; i++) noise(c, o, t + i * 0.09 + Math.random() * 0.06, 0.03, 1800 + Math.random() * 2200, 0.1); sweep(c, o, t, 0.9, 180, 420, 0.06, 'lowpass', 0.7); },
+  rest_fin: (c, o, t) => { [523, 659, 784].forEach((f, i) => tone(c, o, t + i * 0.12, f, 0.7, 'sine', 0.08)); tone(c, o, t + 0.1, 1568, 0.9, 'sine', 0.035); },
   /** Las fanfarrias las compone el motor de audio (compose.ts); aquí sólo el aviso. */
   fanfarria: () => undefined,
   derrota: () => undefined,

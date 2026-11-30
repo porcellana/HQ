@@ -347,10 +347,10 @@ export class Battle {
     }
   }
   /** Ranuras (o usos, en clases marciales) que quedan y su total: alimenta las barras. */
-  mp(): { value: number; max: number } {
+  mp(): { value: number; max: number; label: string } {
     const p = this.state.player;
     const r = resSummary(p.res ?? fullRes(this.cls, p.level), this.cls, p.level);
-    return { value: r.left, max: r.max };
+    return { value: r.left, max: r.max, label: r.label === 'Usos' ? 'USO' : 'RAN' };
   }
   private setHp(c: Combatant, v: number): void {
     const hp = Math.max(0, Math.min(this.maxHp(c), v));

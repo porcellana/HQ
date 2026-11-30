@@ -37,7 +37,7 @@ describe('describeEffect con estadísticas reales', () => {
     expect(c.lines[0]!.text).toContain(`Daño 4d6${mod > 0 ? `+${mod}` : ''}`);
     expect(c.lines.some((l) => l.text.startsWith(`CD ${8 + 3 + mod} salvación DES`))).toBe(true);
     expect(c.target).toBe('Todos los enemigos');
-    expect(c.chips.map((x) => x.text)).toContain('Coste 6');
+    expect(c.chips.map((x) => x.text).some((t) => /Ranura de 3.er nivel/.test(t))).toBe(true);
     expect(c.lines[0]!.tone).toBe('bad');
   });
 

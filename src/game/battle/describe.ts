@@ -13,6 +13,7 @@ import { abilityModifier, parseDice } from '../rules/dice';
 import { proficiencyBonus, formatMod } from '../rules/character';
 import { describeBonuses, itemBonuses, itemDef, rarityOf, type ItemInstance } from '../items/items';
 import type { PlayerState } from '../state';
+import { ordinal, tierOf, usesMax, type ResState } from '../rules/slots';
 import { skillMods, talentEffects } from '../talents';
 import { DAMAGE_LABEL } from './info';
 import type { TargetKind } from './battle';
@@ -159,7 +160,7 @@ export function describeStatus(id: StatusId, turns?: number): Card {
 }
 
 // ------------------------------------------------------------------ habilidades
-export interface SkillCtx { cost?: number; cooldownLeft?: number; reason?: string | null }
+export interface SkillCtx { cost?: number; cooldownLeft?: number; reason?: string | null; res?: ResState }
 
 function effectLines(p: PlayerState, skill: SkillDef, e: SkillEffect, lines: Chip[]): void {
   const d = derive(p);
@@ -217,12 +218,19 @@ function effectLines(p: PlayerState, skill: SkillDef, e: SkillEffect, lines: Chi
   for (const s of modStatus) if (e.type === 'attack' || e.type === 'spell') lines.push(statusLine(s));
 }
 
+/** Chip de coste: básico ∞, ranura ◆N o usos por descanso. */
+function costChip(skill: SkillDef, level: number, res?: ResState): string {
+  const t = tierOf(skill);
+  if (t.kind === 'basic') return '∞ Básico · gratis, sin límite';
+  if (t.kind === 'slot') return `◆${t.level} Ranura de ${ordinal(t.level)} nivel o superior${res ? ` · quedan ${res.slots.slice(t.level - 1).reduce((a, b) => a + b, 0)}` : ''}`;
+  return `×${res ? (res.uses[skill.id] ?? 0) : usesMax(skill, level)}/${usesMax(skill, level)} por descanso ${t.rest === 'short' ? 'corto' : 'largo'}`;
+}
+
 export function describeSkill(p: PlayerState, skill: SkillDef, ctx: SkillCtx = {}): Card {
-  const cost = ctx.cost ?? Math.max(0, skill.cost + skillMods(p, skill.id).reduce((a, m) => a + (m.costDelta ?? 0), 0));
   const cat = SKILL_CATS.find((c) => c.id === skillCategory(skill))!.label;
   const lines: Chip[] = [];
   for (const e of skill.effects) effectLines(p, skill, e, lines);
-  const chips: Chip[] = [{ tone: 'cost', text: `Coste ${cost}` }];
+  const chips: Chip[] = [{ tone: 'cost', text: costChip(skill, p.level, ctx.res) }];
   chips.push({ tone: 'cost', text: skill.cooldown > 0 ? `⏳ Recarga ${skill.cooldown}` : 'Sin recarga' });
   if (ctx.cooldownLeft && ctx.cooldownLeft > 0) chips.push({ tone: 'bad', text: `Faltan ${ctx.cooldownLeft} turnos` });
   return {

@@ -12,6 +12,7 @@ import { recalcPlayer, type PlayerState } from '@/game/state';
 import { heroColors } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { skillList } from './creation';
+import { fullRes, resSummary } from '@/game/rules/slots';
 import { h } from './dom';
 import { attachHold } from './propCard';
 
@@ -32,7 +33,7 @@ export function characterSheet(p: PlayerState, onClose: () => void, onChanged: (
       ]),
       h('div', { class: 'derived' }, [
         item('PV', `${p.hp}/${p.maxHp}`),
-        item(cls.resource.short, `${p.mp}/${p.maxMp}`),
+        item(resSummary(p.res ?? fullRes(cls, p.level), cls, p.level).label, `${resSummary(p.res ?? fullRes(cls, p.level), cls, p.level).left}/${resSummary(p.res ?? fullRes(cls, p.level), cls, p.level).max}`),
         item('CA', `${d.ac}`),
         item('Ataque', `${formatMod(d.toHit)}`),
         item('Daño', `${d.weapon.dice}${formatMod(d.damageMod)}`),

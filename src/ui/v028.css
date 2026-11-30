@@ -1,0 +1,53 @@
+/* v0.28: ranuras, usos y descansos */
+.sl-bar { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; font-size: 0.72rem; line-height: 1; }
+.sl-bar .sl-row, .sl-bar .us-row { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 10px; background: rgba(0,0,0,0.32); border: 1px solid var(--line); }
+.sl-bar .sl-row b { font-size: 0.62rem; color: var(--gold-l); min-width: 8px; text-align: center; opacity: 0.9; }
+.sl-bar .us-ico { font-size: 0.9rem; }
+.sl-pips { display: inline-flex; gap: 2px; }
+.sl-pips i { width: 8px; height: 8px; transform: rotate(45deg); border-radius: 2px; border: 1px solid rgba(160,190,255,0.6); background: transparent; box-shadow: none; transition: background 0.25s, box-shadow 0.25s; }
+.sl-pips i.on { background: linear-gradient(135deg, #bfe4ff, #5a9aff); border-color: #cfe8ff; box-shadow: 0 0 6px rgba(120,180,255,0.75); }
+.us .sl-pips i.on { background: linear-gradient(135deg, #ffd9a0, #e0822c); border-color: #ffe2b8; box-shadow: 0 0 6px rgba(255,170,90,0.7); }
+.sl-bar .dry { opacity: 0.55; }
+.sl-bar.compact { gap: 2px 5px; }
+.sl-bar.compact .sl-row, .sl-bar.compact .us-row { padding: 1px 4px 1px 3px; gap: 3px; }
+.sl-bar.compact .sl-pips i { width: 6px; height: 6px; }
+.bm-badge.free { color: #aef0c0; border-color: rgba(120,220,160,0.5); }
+.bm-tabs .sl-bar, .bm-tab-strip .sl-bar { margin-right: 6px; }
+.dr-item .why { flex-basis: 100%; }
+
+/* Escena de descanso */
+.rest-back { position: fixed; inset: 0; z-index: 90; opacity: 0; transition: opacity 0.5s ease; background: #05060c; touch-action: manipulation; }
+.rest-back.in { opacity: 1; }
+.rest-sky, .rest-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rest-layer { pointer-events: none; }
+.rest-hud { position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px; pointer-events: none; }
+.rest-title { font-size: 0.82rem; letter-spacing: 0.04em; color: #ffe9b8; text-shadow: 0 1px 6px rgba(0,0,0,0.8); }
+.rest-bar { width: min(52vw, 220px); height: 4px; border-radius: 3px; background: rgba(255,255,255,0.14); overflow: hidden; transition: opacity 0.4s; }
+.rest-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffb04a, #ffe08a); border-radius: 3px; }
+.rest-result { font-size: 0.78rem; color: #cfe8ff; opacity: 0; transform: translateY(6px); transition: opacity 0.5s, transform 0.5s; text-align: center; text-shadow: 0 1px 6px rgba(0,0,0,0.8); max-width: 92vw; }
+.rest-result.on { opacity: 1; transform: none; }
+.rest-skip { font-size: 0.64rem; color: rgba(255,255,255,0.55); opacity: 0; transition: opacity 0.6s; }
+.rest-skip.on { opacity: 1; }
+
+/* Hoja Descansar */
+.rest-sheet { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.rest-sheet h2 { margin: 0; }
+.rs-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.rs-pv { font-size: 0.8rem; color: #ffb4a8; white-space: nowrap; }
+.rs-res { padding: 4px 0; }
+.rs-card { border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); display: flex; flex-direction: column; gap: 6px; }
+.rs-card.long { border-color: rgba(150,170,255,0.4); background: linear-gradient(180deg, rgba(90,100,200,0.14), rgba(30,30,60,0.2)); }
+.rs-card.off { opacity: 0.78; }
+.rs-title { display: flex; align-items: baseline; gap: 8px; font-size: 0.92rem; }
+.rs-title small { margin-left: auto; opacity: 0.7; }
+.rs-card p { margin: 0; font-size: 0.74rem; opacity: 0.85; line-height: 1.3; }
+.rs-card ul { margin: 0; padding-left: 16px; font-size: 0.72rem; line-height: 1.35; }
+.rs-card li.dim, .rs-card .dim { opacity: 0.65; font-size: 0.7rem; }
+.rs-step { display: flex; align-items: center; gap: 10px; font-size: 0.74rem; }
+.rs-step span { flex: 1; }
+.rs-step button { width: 34px; height: 34px; border-radius: 17px; font-size: 1.1rem; padding: 0; }
+.rs-step b { min-width: 16px; text-align: center; }
+.rs-why { font-size: 0.7rem; color: #f3b090; }
+.rs-go { min-height: 44px; border-radius: 22px; font-weight: 700; font-size: 0.82rem; }
+.rs-go.big { background: linear-gradient(#b9c4ff, #6a78e0 65%, #4a56b8); color: #0c1030; border: 1px solid rgba(190,200,255,0.8); }
+.rs-go:disabled { opacity: 0.4; }
