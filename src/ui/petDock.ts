@@ -12,6 +12,7 @@ import { h } from './dom';
 import { ICONS } from './icons';
 import { frame, pvBar, type PetTab } from './pets';
 import './v0271.css';
+import { tapGuard } from './touch';
 
 export interface PetDockActions {
   /** Abre la pantalla completa (pestaña y mascota opcionales). */
@@ -90,7 +91,7 @@ export class PetDock {
   open(): void {
     if (!this.game || !this.host || this.panel) return;
     this.veil = h('div', { class: 'pd-veil' });
-    this.veil.addEventListener('pointerdown', () => this.close());
+    tapGuard(this.veil, () => this.close());
     this.panel = h('div', { class: 'pd-panel', attrs: { role: 'dialog', 'aria-label': 'Mis mascotas' } });
     this.host.append(this.veil, this.panel);
     this.btn.classList.add('on');

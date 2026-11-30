@@ -1,0 +1,35 @@
+/* v0.32.1 — táctil unificado: listas con pan vertical, sin encadenar scroll, objetivos grandes. */
+.screen, .modal, .bm-grid, .skill-bar, .log-scroll, .scrollable {
+  touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-behavior: auto;
+}
+.bm-tabs { touch-action: pan-x; overscroll-behavior: contain; }
+.bm-grid { scroll-padding: 8px; }
+button, .dr-item, .bm-cell, .bm-tab { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { touch-action: manipulation; -webkit-user-select: text; user-select: text; }
+/* La hoja deja sitio al último elemento (barra de gestos, botones fijos). */
+.sheet-panel { top: calc(6dvh + env(safe-area-inset-top)); }
+.sheet-panel > .screen { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+.sheet-panel > .screen::after { content: ''; flex: none; height: 6px; }
+.sheet-panel { touch-action: manipulation; }
+.sheet-grab { height: 36px; }
+.modal { max-height: 88dvh; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+/* Objetivos táctiles: mínimo 40-44 px en pantallas táctiles. */
+@media (pointer: coarse) {
+  .bm-tab { min-height: 40px; padding: 0 14px; }
+  .bm-pick button { min-height: 40px; }
+  .bm-cell, .dr-item { min-height: 48px; }
+  button.mini { min-width: 44px; min-height: 44px; }
+  .skill-bar, .hud.in-combat .skill-bar, .bm-grid { gap: 8px; }
+  /* El desenfoque sobre el WebGL en marcha encarece cada fotograma y hace que el scroll vaya a tirones. */
+  .sheet-back, .modal-back, .bm-sheet, .bm-pick, .skill-bar, .quest-line, .b-menu, .b-panel, .b-drawer, .battle * {
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  .sheet-back { background: rgba(6, 5, 12, 0.7); }
+  .modal-back { background: rgba(6, 5, 12, 0.78); }
+  .bm-sheet { background: rgba(16, 13, 28, 0.97); }
+  .bm-grid, .bm-grid.at-end, .bm-grid.at-top { -webkit-mask-image: none; mask-image: none; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet-panel, .screen { animation-duration: 0.01s; } }
+/* Teclado virtual abierto: las hojas y pantallas ocupan solo lo visible. */
+.kb-open .sheet-panel, .kb-open #ui > .screen, .kb-open .modal-back { bottom: var(--kb, 0px); }
+.kb-open .sheet-panel > .screen { padding-bottom: 12px; }

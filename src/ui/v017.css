@@ -35,7 +35,7 @@
   visibility: hidden; opacity: 0; transform: translateY(14px); transition: opacity 0.18s, transform 0.2s var(--ease), visibility 0s 0.2s; pointer-events: none; z-index: 6;
 }
 .bm-sheet.open { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; pointer-events: auto; }
-.bm-head { flex: none; padding: 4px 8px 2px; touch-action: none; cursor: grab; }
+.bm-head { flex: none; padding: 4px 8px 2px; touch-action: pan-x; cursor: grab; }
 .bm-grip { width: 38px; height: 4px; border-radius: 2px; margin: 0 auto 4px; background: rgba(255,255,255,0.3); }
 .bm-tabs { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .bm-tabs::-webkit-scrollbar { display: none; }
@@ -45,7 +45,7 @@
 .bm-grid {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px 8px 10px; align-content: start;
   -webkit-mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 16px), transparent);
-  -webkit-overflow-scrolling: touch; scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
 }
 .bm-grid.at-end { -webkit-mask-image: linear-gradient(transparent, #000 6px); mask-image: linear-gradient(transparent, #000 6px); }
 .bm-grid.at-top { -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }

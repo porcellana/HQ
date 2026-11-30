@@ -8,6 +8,7 @@ import type { Card, Chip } from '@/game/battle/describe';
 import { loadSettings } from '@/game/settings';
 import './v017.css';
 import { buzz, h } from './dom';
+import { HoldGuard, installTouchGuards, lastScroll } from './touch';
 
 export const HOLD_MS = 350;
 
@@ -67,10 +68,12 @@ export interface HoldOpts {
  * `click` posterior se ignora. Un movimiento de más de 10 px (scroll) la cancela.
  */
 export function attachHold(el: HTMLElement, get: () => Card | null, opts: HoldOpts = {}): void {
+  installTouchGuards();
   let timer = 0;
-  let sx = 0, sy = 0;
   let fired = false;
+  const guard = new HoldGuard();
   const cancel = () => {
+    guard.cancel();
     window.clearTimeout(timer);
     el.classList.remove('pc-holding');
   };
@@ -87,10 +90,12 @@ export function attachHold(el: HTMLElement, get: () => Card | null, opts: HoldOp
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     fired = false;
-    sx = e.clientX; sy = e.clientY;
+    guard.start(e.clientX, e.clientY, performance.now());
     el.classList.add('pc-holding');
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
+      // Si el dedo se movió o la lista se desplazó, es un scroll: nada de tarjeta.
+      if (!guard.canFire(lastScroll())) return cancel();
       const c = opts.onHold ? null : get();
       if (!opts.onHold && !c) return cancel();
       fired = true;
@@ -99,10 +104,10 @@ export function attachHold(el: HTMLElement, get: () => Card | null, opts: HoldOp
       if (opts.onHold) opts.onHold();
       else showCard(c!, el.getBoundingClientRect());
     }, opts.ms ?? HOLD_MS);
-  });
+  }, { passive: true });
   el.addEventListener('pointermove', (e) => {
-    if (!fired && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel();
-  });
+    if (!fired && guard.move(e.clientX, e.clientY)) cancel();
+  }, { passive: true });
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('pointerleave', () => { if (!fired) cancel(); });

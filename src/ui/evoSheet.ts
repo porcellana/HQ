@@ -3,6 +3,7 @@
  * movimientos nuevos, requisitos con «Te falta: …», ventajas y desventajas) y deja elegir o decir «Todavía no».
  * Al aceptar lanza la ceremonia 3D (`evoScene.ts`).
  */
+import { tapGuard } from './touch';
 import type { Game } from '@/game/game';
 import * as Pets from '@/game/pets/pets';
 import { previewEvolution, STAT_KEYS, STAT_NAME, type EvoPreview } from '@/game/pets/evolution';
@@ -80,6 +81,6 @@ export function openEvolutionSheet(parent: HTMLElement, game: Game, uid: string,
     h('button', { class: 'evo-later', text: 'Todavía no', onClick: () => { game.declinePetEvolution(pi.uid); close(); done(); } }),
   ]);
   back.append(sheet);
-  back.addEventListener('pointerdown', (ev) => { if (ev.target === back) { close(); done(); } });
+  tapGuard(back, (ev) => { if (ev.target === back) { close(); done(); } });
   root.append(back);
 }

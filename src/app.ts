@@ -52,6 +52,7 @@ import { SENS_FACTOR } from '@/engine/gestures';
 import { mainMenu, settingsScreen } from '@/ui/menus';
 import { helpScreen } from '@/ui/help';
 import { victoryScreen } from '@/ui/victory';
+import { sheetDrag, tapGuard } from '@/ui/touch';
 import { AudioDirector } from '@/audio/director';
 
 /** Pantallas que se muestran como hoja inferior deslizable. */
@@ -228,31 +229,8 @@ export class App {
       const btn = [...el.querySelectorAll('button')].reverse().find((b) => /^(✕\s*)?(cerrar|volver)/i.test(b.textContent?.trim() ?? ''));
       btn?.click();
     };
-    let y0 = 0;
-    let dy = 0;
-    let drag = false;
-    grab.addEventListener('pointerdown', (e) => {
-      drag = true;
-      y0 = e.clientY;
-      dy = 0;
-      grab.setPointerCapture(e.pointerId);
-      panel.classList.add('drag');
-    });
-    grab.addEventListener('pointermove', (e) => {
-      if (!drag) return;
-      dy = Math.max(0, e.clientY - y0);
-      panel.style.transform = `translateY(${dy}px)`;
-    });
-    const end = (): void => {
-      if (!drag) return;
-      drag = false;
-      panel.classList.remove('drag');
-      if (dy > 110) close();
-      else panel.style.transform = '';
-    };
-    grab.addEventListener('pointerup', end);
-    grab.addEventListener('pointercancel', end);
-    back.addEventListener('click', (e) => {
+    sheetDrag(panel, grab, { scroller: el, onClose: close });
+    tapGuard(back, (e) => {
       if (e.target === back) close();
     });
     return back;

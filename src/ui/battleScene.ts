@@ -50,6 +50,7 @@ import { ambientPos, ambientSpec, attackKind, damageStyle, elementOf, ghostStep,
 import { drawAura, drawCritStar, drawExplosion, drawHealLight, drawShock, drawSlash, drawThrust, makeVignette } from './battleFxDraw';
 import { h } from './dom';
 import './v023.css';
+import { sheetDrag } from './touch';
 import { CaptureDirector, type CaptureView } from './captureScene';
 import type { CaptureMode } from '@/gfx/world3d/capture3d';
 import { lootSummary } from './lootSummary';
@@ -1677,25 +1678,7 @@ export class BattleScene {
 
   /** Arrastrar la cabecera hacia abajo cierra la hoja. */
   private initSheetDrag(): void {
-    let y0 = 0, dy = 0, on = false;
-    this.headEl.addEventListener('pointerdown', (e) => { on = true; y0 = e.clientY; dy = 0; this.headEl.setPointerCapture(e.pointerId); });
-    this.headEl.addEventListener('pointermove', (e) => {
-      if (!on) return;
-      dy = Math.max(0, e.clientY - y0);
-      this.drawerEl.classList.add('drag');
-      this.drawerEl.style.transform = `translateY(${dy}px)`;
-      this.drawerEl.style.opacity = String(Math.max(0.3, 1 - dy / 200));
-    });
-    const end = () => {
-      if (!on) return;
-      on = false;
-      this.drawerEl.classList.remove('drag');
-      this.drawerEl.style.transform = '';
-      this.drawerEl.style.opacity = '';
-      if (dy > 50) this.closeDrawer();
-    };
-    this.headEl.addEventListener('pointerup', end);
-    this.headEl.addEventListener('pointercancel', end);
+    sheetDrag(this.drawerEl, this.headEl, { onClose: () => this.closeDrawer() });
   }
 
   private closeDrawer(): void {

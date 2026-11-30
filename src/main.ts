@@ -3,8 +3,11 @@ import './ui/styles.css';
 import { Capacitor } from '@capacitor/core';
 import { App } from './app';
 import { installRipple } from './ui/dom';
+import { installKeyboardGuard, installTouchGuards } from './ui/touch';
 
 installRipple();
+installTouchGuards();
+installKeyboardGuard();
 
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
 const ui = document.getElementById('ui');
