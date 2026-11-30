@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.33.1 · 2026-11-30 — Criaturas con mirada, inercia y «juice» de recompensas
+
+- CRIATURAS: ojos con brillo especular en todas las formas (`glintEye`), araña con manchas en el abdomen y colmillos, serpiente con rombos en el lomo, lobos/ratas con mechones de pelaje.
+- ANIMACIÓN (`secondaryMotion`, pura): cola y cabeza siguen al cuerpo con retraso, pasos con peso (inclinación y hundimiento), el humano en reposo mira a los lados y cambia de pie, el impacto aplasta al cuerpo (squash), 3 variantes de celebración por semilla.
+- JUICE (`fx3d.styledBurst`, `BurstStyle`): monedas que rebotan (`bounceCurve`), cofre con resplandor y monedas, botín con motas por rareza, hojas al recoger hierbas, esquirlas al minar, confeti suave al subir de nivel, sello dorado al completar misión (`Fx.burst.style`).
+- ICONOS: acabado común (`finishIcon`: degradado de volumen y reflejo). `ui/v033.css`: brillo en botón principal, pulsación, barras con brillo y halo en marcos épico/legendario (`data-rarity`).
+- Sin cambio de guardado. Tests `v033`. No incluido (queda pendiente): escenarios de batalla, retratos con pose, ropa por oficio de PNJ, polvo de pasos.
+
 ## v0.32.0 · 2026-11-30 — Pasada de arte 3D: clima visible, héroes con capa y cara, más árboles y destellos
 
 - CLIMA (`gfx/world3d/weather.ts` + `weatherDraw.ts`, puro): lluvia, tormenta (relámpagos), nevada, niebla y tormenta de arena, deterministas por zona y día (bosque/pradera: lluvia, tormenta, niebla; nieve: nevada y niebla; desierto: arena; pantano: más niebla y lluvia; cuevas e interiores: nunca). Tiñe niebla y cielo, apaga el sol, espesa la bruma y acelera el viento de la vegetación; rayas de lluvia/copos/granos sobre la escena con densidad según calidad. La batalla hereda el clima del mapa. Ajuste «Clima (lluvia, nieve, niebla)» (sí/no).

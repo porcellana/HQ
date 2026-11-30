@@ -652,7 +652,7 @@ export class Renderer3D {
       const a = 1 - f.t / f.life;
       const col = hexRgb(f.color);
       addL(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5) + 0.8, f.y + 0.5, col[0] * a * 1.4, col[1] * a * 1.4, col[2] * a * 1.4, 4.5, -0.5);
-      burstSprites(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5), f.y + 0.5, f.radius, f.t / f.life, col, (x, y, z, sz, al, r, g, b) => this.spr.add(x, y, z, sz, al, r, g, b));
+      burstSprites(f.x + 0.5, geo.heightAt(f.x + 0.5, f.y + 0.5), f.y + 0.5, f.radius, f.t / f.life, col, (x, y, z, sz, al, r, g, b) => this.spr.add(x, y, z, sz, al, r, g, b), f.style);
     }
     if (this.capFrame?.orb.vis && game.mapCap) {
       const o = this.capFrame.orb, c = hexRgb(game.mapCap.rune.color), a = Math.min(1.6, o.glow);

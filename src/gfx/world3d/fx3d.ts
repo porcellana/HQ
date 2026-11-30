@@ -201,14 +201,101 @@ export function ambientMote(i: number, t: number, kind: 'leaves' | 'snow' | 'emb
  * chispas que salen en abanico con gravedad; si es grande (radio ≥ 1,4: subida de nivel) añade un
  * anillo de luz en el suelo y una columna de motas que sube. `k` = progreso 0..1.
  */
+export type BurstStyle = 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest';
+type AddSprite = (x: number, y: number, z: number, size: number, alpha: number, r: number, g: number, b: number) => void;
+
+/** Color de confeti (suave, cuento) para la subida de nivel. */
+const CONFETTI: Array<[number, number, number]> = [[1, 0.82, 0.35], [0.6, 0.85, 1], [1, 0.6, 0.75], [0.7, 1, 0.7], [0.85, 0.7, 1]];
+/** Rebote con amortiguación: altura 0..1 en el instante k (n rebotes). Pura. */
+export function bounceCurve(k: number, n = 3): number {
+  const kk = Math.max(0, Math.min(1, k));
+  let h = 1, t = kk, d = 0.5;
+  for (let i = 0; i < n; i++) {
+    if (t < d) { const u = t / d; return h * 4 * u * (1 - u); }
+    t -= d; d *= 0.6; h *= 0.45;
+  }
+  return 0;
+}
+
+/** Estilos con carácter propio: monedas con rebote, hojas, esquirlas, confeti, sellos de misión... */
+export function styledBurst(style: BurstStyle, cx: number, cy: number, cz: number, radius: number, k: number, rgb: [number, number, number], add: AddSprite): number {
+  const fade = k < 0.1 ? k / 0.1 : Math.min(1, (1 - k) / 0.35);
+  if (fade <= 0) return 0;
+  let n = 0;
+  const rnd = (i: number, m: number): number => ((i * 7919 + m * 104729) % 1000) / 1000;
+  switch (style) {
+    case 'coin': case 'chest': case 'loot': {
+      const coins = style === 'chest' ? 10 : 6;
+      for (let i = 0; i < coins; i++) {
+        const a = rnd(i, 1) * 6.28, sp = (0.3 + rnd(i, 2) * 0.7) * radius;
+        const e = 1 - (1 - Math.min(1, k * 1.6)) ** 2;
+        const hop = bounceCurve(k, 3) * (0.5 + rnd(i, 3) * 0.6);
+        const tw = 0.6 + 0.4 * Math.abs(Math.sin(k * 18 + i * 1.3));
+        add(cx + Math.cos(a) * sp * e, cy + 0.1 + hop, cz + Math.sin(a) * sp * e, 0.16 * tw, 0.95 * fade, 1, 0.82, 0.3); n++;
+        if (k > 0.25 && k < 0.7 && (i + Math.floor(k * 24)) % 3 === 0) { add(cx + Math.cos(a) * sp * e, cy + 0.16 + hop, cz + Math.sin(a) * sp * e, 0.22, 0.6 * fade, 1, 1, 0.8); n++; }
+      }
+      if (style === 'chest') {
+        // Resplandor que sale del cofre.
+        add(cx, cy + 0.4 + k * 0.5, cz, 1.3 * (1 - k * 0.4), 0.5 * fade, rgb[0], rgb[1], rgb[2]); n++;
+        for (let i = 0; i < 6; i++) { const ph = (k * 1.2 + i / 6) % 1; add(cx + Math.sin(i * 2.1) * 0.25, cy + 0.3 + ph * 1.6, cz + Math.cos(i * 2.1) * 0.25, 0.14, 0.8 * fade * (1 - ph), rgb[0], rgb[1], rgb[2]); n++; }
+      } else if (style === 'loot') {
+        for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.28 + k * 3; add(cx + Math.cos(a) * 0.3 * (1 + k), cy + 0.3 + k * 0.9, cz + Math.sin(a) * 0.3 * (1 + k), 0.16, 0.9 * fade, rgb[0], rgb[1], rgb[2]); n++; }
+      }
+      break;
+    }
+    case 'leaf': {
+      for (let i = 0; i < 9; i++) {
+        const a = rnd(i, 4) * 6.28, sp = (0.3 + rnd(i, 5)) * radius;
+        const sway = Math.sin(k * 7 + i * 1.7) * 0.18;
+        add(cx + Math.cos(a) * sp * k + sway, cy + 0.2 + (0.5 + rnd(i, 6) * 0.6) * Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.6) - k * 0.35, cz + Math.sin(a) * sp * k + sway, 0.14, 0.85 * fade, 0.45 + rnd(i, 7) * 0.2, 0.85, 0.35); n++;
+      }
+      break;
+    }
+    case 'rock': {
+      // Esquirlas que saltan y chispas breves; el temblor lo da el renderer.
+      for (let i = 0; i < 8; i++) {
+        const a = rnd(i, 8) * 6.28, sp = (0.4 + rnd(i, 9) * 0.8) * (0.5 + radius);
+        add(cx + Math.cos(a) * sp * k, cy + 0.3 + 1.1 * k - 2.6 * k * k * (0.6 + rnd(i, 10) * 0.4), cz + Math.sin(a) * sp * k, 0.1 + rnd(i, 11) * 0.05, 0.9 * fade, 0.62, 0.6, 0.58); n++;
+      }
+      for (let i = 0; i < 4; i++) { const a = rnd(i, 12) * 6.28; add(cx + Math.cos(a) * 0.3 * k, cy + 0.35 + 0.4 * k, cz + Math.sin(a) * 0.3 * k, 0.12, 0.9 * (1 - k), 1, 0.9, 0.55); n++; }
+      break;
+    }
+    case 'level': {
+      // Confeti suave que cae girando alrededor, además de las motas del burst clásico.
+      for (let i = 0; i < 20; i++) {
+        const c = CONFETTI[i % CONFETTI.length]!;
+        const a = rnd(i, 13) * 6.28 + k * 2, sp = 0.3 + rnd(i, 14) * radius * 0.9;
+        add(cx + Math.cos(a) * sp, cy + 2.6 - (k * (1.3 + rnd(i, 15))) * 2.2, cz + Math.sin(a) * sp, 0.12 * (0.7 + 0.3 * Math.abs(Math.sin(k * 14 + i))), 0.9 * fade, c[0], c[1], c[2]); n++;
+      }
+      break;
+    }
+    case 'quest': {
+      // Sello dorado: anillo que se expande y estrellas que ascienden.
+      const rr = 0.3 + (1 - (1 - k) * (1 - k)) * radius;
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.28; add(cx + Math.cos(a) * rr, cy + 0.9, cz + Math.sin(a) * rr, 0.16, 0.9 * fade, 1, 0.85, 0.35); n++; }
+      for (let i = 0; i < 6; i++) { const ph = (k * 1.3 + i / 6) % 1; add(cx + Math.sin(i * 2.7) * 0.4, cy + 0.4 + ph * 2, cz + Math.cos(i * 2.7) * 0.4, 0.2, 0.9 * fade * (1 - ph), 1, 0.95, 0.6); n++; }
+      break;
+    }
+    default: break;
+  }
+  return n;
+}
+
+/** Estilo deducido cuando el burst no lo indica (subida de nivel si es grande). */
+export const burstStyleOf = (radius: number, style?: BurstStyle): BurstStyle => style ?? (radius >= 1.4 ? 'level' : 'plain');
+
 export function burstSprites(
   cx: number, cy: number, cz: number, radius: number, k: number, rgb: [number, number, number],
-  add: (x: number, y: number, z: number, size: number, alpha: number, r: number, g: number, b: number) => void,
+  add: AddSprite, style?: BurstStyle,
 ): number {
+  const st = burstStyleOf(radius, style);
+  const extra = st === 'plain' ? 0 : styledBurst(st, cx, cy, cz, radius, k, rgb, add);
+  if (st === 'coin' || st === 'leaf' || st === 'rock' || st === 'quest') return extra;
   const fade = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
   if (fade <= 0) return 0;
   let n = 0;
   const sparks = radius >= 1.4 ? 14 : 9;
+  n += extra;
   const ease = 1 - (1 - k) * (1 - k);
   for (let i = 0; i < sparks; i++) {
     const a = (i / sparks) * 6.2832 + i * 0.7;

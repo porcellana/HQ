@@ -344,6 +344,13 @@ function props(): Record<string, () => MeshBuilder> {
 }
 
 const PROPS = props();
+/** Ojo con brillo especular (punto blanco) para que las criaturas tengan mirada. */
+function glintEye(m: MeshBuilder, x: number, y: number, z: number, rx: number, ry: number, col: RGB): void {
+  m.ball(x, y, z, rx, ry, 0.014, col, { seg: 7, ring: 5, lo: 1, hi: 1.05 });
+  const s = Math.sign(x) || 1;
+  m.ball(x + s * rx * 0.25, y + ry * 0.35, z + 0.011, rx * 0.34, ry * 0.34, 0.006, c('#ffffff'), { seg: 4, ring: 3, lo: 1, hi: 1 });
+}
+
 export const STATIC_MODELS = Object.keys(PROPS);
 const cacheStatic = new Map<string, Float32Array>();
 export function staticModel(id: string): Float32Array | null {
@@ -588,6 +595,7 @@ function quadruped(shape: string, l: BeastLook, hk = 1): Rig {
   if (shape === 'lobo' || shape === 'zorro') for (const s of [-1, 1]) { const f = body.count; body.lathe(0, 0, [[0.055, 0], [0.04, 0.1], [0, 0.18]], dk, { seg: 6 }); body.rotate(f, 0, 0, s * 0.2, 0, 0, s * 0.08, ly + 0.2, hz - 0.03); }
   else if (shape === 'rata' || shape === 'nutria') for (const s of [-1, 1]) body.ball(s * 0.1, ly + 0.2, hz - 0.03, 0.055, 0.06, 0.02, ac, { seg: 8, ring: 5 });
   else if (shape === 'lagarto') body.ball(0, ly + 0.17, hz - 0.02, 0.05, 0.03, 0.08, dk, { seg: 6, ring: 4 });
+  if (shape === 'lobo' || shape === 'rata') for (let i = 0; i < 4; i++) { const f = body.count; body.lathe(0, 0, [[0.035, 0], [0.02, 0.06], [0, 0.11]], shade(dk, 1.1), { seg: 5 }); body.rotate(f, -0.5, 0, 0, 0, 0, 0, ly + bh * 0.92, bl * 0.5 - i * bl * 0.38); }
   const tail = new MeshBuilder();
   if (shape === 'zorro') { tail.limb(0, ly + 0.04, -bl, 0, ly + 0.14, -bl - 0.22, 0.05, 0.075, ac, { seg: 8 }); tail.ball(0, ly + 0.15, -bl - 0.3, 0.07, 0.07, 0.1, c('#f4f0e8'), { seg: 8 }); }
   else if (shape === 'lobo') tail.limb(0, ly + 0.02, -bl, 0, ly - 0.05, -bl - 0.28, 0.04, 0.06, dk, { seg: 7 });
@@ -612,7 +620,10 @@ function spider(l: BeastLook): Rig {
   body.ball(0, 0.26, -0.14, 0.24, 0.22, 0.3, main, { seg: 12, ring: 8 });
   body.ball(0, 0.26, 0.17, 0.17, 0.15, 0.17, dk, { seg: 10, ring: 7 });
   body.ball(0, 0.38, -0.2, 0.08, 0.04, 0.11, ac, { seg: 8, ring: 5 });
-  for (const x of [-0.06, 0.06]) for (const y of [0.3, 0.36]) { const n = body.count; body.ball(x, y, 0.32, 0.026, 0.026, 0.02, eye, { seg: 6, ring: 4, lo: 1, hi: 1.1 }); void n; }
+  for (const x of [-0.06, 0.06]) for (const y of [0.3, 0.36]) glintEye(body, x, y, 0.32, y > 0.33 ? 0.02 : 0.028, y > 0.33 ? 0.02 : 0.028, eye);
+  // Manchas y bandas en el abdomen; colmillos curvos.
+  for (let i = 0; i < 3; i++) body.ball(0, 0.38 - i * 0.015, -0.12 - i * 0.1, 0.1 - i * 0.02, 0.025, 0.035, shade(ac, 1.1), { seg: 8, ring: 4 });
+  for (const x of [-0.045, 0.045]) body.limb(x, 0.2, 0.33, x * 0.7, 0.09, 0.4, 0.014, 0.004, c('#f2ece0'), { seg: 5 });
   for (const x of [-0.09, 0.09]) body.limb(x, 0.2, 0.3, x * 1.1, 0.12, 0.4, 0.025, 0.012, dk, { seg: 5 });
   const parts: RigPart[] = [part(body, [0, 0, 0], 'body')];
   for (let i = 0; i < 8; i++) {
@@ -630,7 +641,8 @@ function serpent(l: BeastLook): Rig {
   const body = new MeshBuilder();
   for (let i = 0; i < 9; i++) body.ball(Math.sin(i * 0.8) * 0.12, 0.08 + (i === 0 ? 0.04 : 0), -i * 0.11, 0.09 - i * 0.006, 0.085 - i * 0.006, 0.09, i % 2 ? dk : main, { seg: 9, ring: 6 });
   body.ball(0, 0.15, 0.1, 0.1, 0.085, 0.13, main, { seg: 10, ring: 7 });
-  for (const s of [-1, 1]) body.ball(s * 0.055, 0.19, 0.17, 0.02, 0.024, 0.014, c(l.eye ?? '#ffe040'), { seg: 6, ring: 4, lo: 1, hi: 1.1 });
+  for (const s of [-1, 1]) glintEye(body, s * 0.055, 0.19, 0.17, 0.02, 0.024, c(l.eye ?? '#ffe040'));
+  for (let i = 1; i < 8; i++) body.ball(Math.sin(i * 0.8) * 0.12, 0.08 + 0.075 - i * 0.002, -i * 0.11, 0.035, 0.012, 0.05, shade(ac, 1.15), { seg: 6, ring: 4 });
   body.ribbon([[0, 0.12, 0.22], [0, 0.11, 0.3], [0.03, 0.11, 0.34]], [0.012, 0.01, 0.004], [0, 1, 0], c('#e04a5a'));
   body.ball(0, 0.04, 0.0, 0.08, 0.04, 0.2, ac, { seg: 8, ring: 5 });
   const tail = new MeshBuilder().limb(Math.sin(8 * 0.8) * 0.12, 0.07, -0.88, Math.sin(9 * 0.8) * 0.12, 0.07, -1.1, 0.04, 0.008, main, { seg: 6 });
@@ -644,7 +656,7 @@ function flyer(shape: string, l: BeastLook, hk = 1): Rig {
   body.ball(0, 0, 0, 0.14, 0.15, 0.2, main, { seg: 11, ring: 8 });
   body.ball(0, 0.0, 0.04, 0.1, 0.1, 0.15, ac, { seg: 9, ring: 6 });
   body.ball(0, 0.14, 0.17, 0.12 * hk, 0.11 * hk, 0.11 * hk, shade(main, 1.08), { seg: 11, ring: 8 });
-  for (const s of [-1, 1]) body.ball(s * 0.05, 0.17, 0.26, 0.022, 0.026, 0.014, eye, { seg: 6, ring: 4, lo: 1, hi: 1.1 });
+  for (const s of [-1, 1]) glintEye(body, s * 0.05, 0.17, 0.26, 0.022, 0.026, eye);
   if (!fairy) body.limb(0, 0.12, 0.25, 0, 0.1, 0.36, 0.026, 0.008, c('#f0b040'), { seg: 5 });
   if (bat) for (const s of [-1, 1]) { const f = body.count; body.lathe(0, 0, [[0.04, 0], [0.025, 0.1], [0, 0.17]], dk, { seg: 6 }); body.rotate(f, 0, 0, s * 0.2, 0, 0, s * 0.06, 0.22, 0.15); }
   const span = bat ? 0.62 : fairy ? 0.26 : 0.46;
@@ -669,7 +681,7 @@ function jelly(l: BeastLook): Rig {
   const body = new MeshBuilder();
   body.lathe(0, 0, [[0, 0.5], [0.12, 0.49], [0.24, 0.42], [0.31, 0.3], [0.3, 0.2], [0.22, 0.17], [0.0, 0.2]], mix(main, [1, 1, 1], 0.15), { seg: 14, lo: 0.85, hi: 1.15 });
   body.ball(0, 0.32, 0, 0.14, 0.12, 0.14, mix(main, ac, 0.6), { seg: 9, ring: 6, lo: 1, hi: 1.2 });
-  for (const s of [-1, 1]) body.ball(s * 0.09, 0.34, 0.25, 0.034, 0.04, 0.012, c(l.eye ?? '#1a1620'), { seg: 7, ring: 5, lo: 1, hi: 1 });
+  for (const s of [-1, 1]) glintEye(body, s * 0.09, 0.34, 0.25, 0.034, 0.04, c(l.eye ?? '#1a1620'));
   const parts: RigPart[] = [part(body, [0, 0, 0], 'body')];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * 6.28;
@@ -684,7 +696,7 @@ function beetle(l: BeastLook, sprout: boolean): Rig {
   const body = new MeshBuilder();
   if (sprout) {
     body.ball(0, 0.2, 0, 0.2, 0.2, 0.2, c('#9a7a4a'), { seg: 11, ring: 8 });
-    for (const s of [-1, 1]) body.ball(s * 0.07, 0.24, 0.17, 0.028, 0.036, 0.014, c(l.eye ?? '#1a1620'), { seg: 7, ring: 5, lo: 1, hi: 1 });
+    for (const s of [-1, 1]) glintEye(body, s * 0.07, 0.24, 0.17, 0.028, 0.036, c(l.eye ?? '#1a1620'));
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * 6.28 + 0.3, dx = Math.cos(a), dz = Math.sin(a);
       const pp = [[0, 0.38, 0], [dx * 0.2, 0.55, dz * 0.2], [dx * 0.42, 0.56, dz * 0.42], [dx * 0.55, 0.45, dz * 0.55]];
@@ -695,7 +707,7 @@ function beetle(l: BeastLook, sprout: boolean): Rig {
     body.limb(0, 0.38, -0.3, 0, 0.38, 0.26, 0.012, 0.012, dk, { seg: 5 });
     body.ball(0, 0.16, 0.33, 0.14, 0.11, 0.12, dk, { seg: 10, ring: 6 });
     for (const s of [-1, 1]) {
-      body.ball(s * 0.06, 0.2, 0.42, 0.022, 0.026, 0.014, c(l.eye ?? '#ffe070'), { seg: 6, ring: 4, lo: 1, hi: 1.1 });
+      glintEye(body, s * 0.06, 0.2, 0.42, 0.022, 0.026, c(l.eye ?? '#ffe070'));
       body.limb(s * 0.04, 0.15, 0.42, s * 0.12, 0.3, 0.56, 0.03, 0.01, ac, { seg: 6 });
     }
   }

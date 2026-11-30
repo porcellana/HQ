@@ -140,6 +140,27 @@ const SHAPES: Readonly<Record<string, Draw>> = {
   saco: (x, c) => { x.beginPath(); x.moveTo(34, 26); x.quadraticCurveTo(10, 56, 18, 80); x.quadraticCurveTo(50, 98, 82, 80); x.quadraticCurveTo(90, 56, 66, 26); x.closePath(); paint(x, c === '#9aa0ac' ? '#b08850' : c, 26, 94); rr(x, 32, 18, 36, 12, 6, shade('#b08850', -0.2)); circ(x, 50, 62, 8, GOLD, false); },
 };
 
+/**
+ * Acabado común a todos los iconos: degradado de volumen (luz arriba, sombra abajo) sólo sobre los
+ * píxeles dibujados y un reflejo especular suave en la esquina superior izquierda.
+ */
+export function finishIcon(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const g = ctx.createLinearGradient(0, 0, 0, 100);
+  g.addColorStop(0, 'rgba(255,255,255,0.20)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0)');
+  g.addColorStop(1, 'rgba(10,6,20,0.24)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 100, 100);
+  const r = ctx.createRadialGradient(34, 28, 1, 34, 28, 26);
+  r.addColorStop(0, 'rgba(255,255,255,0.22)');
+  r.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = r;
+  ctx.fillRect(0, 0, 100, 100);
+  ctx.restore();
+}
+
 const cache = new Map<string, HTMLCanvasElement>();
 
 export function itemIcon(icon: ItemIcon): HTMLCanvasElement {
@@ -159,6 +180,7 @@ export function itemIcon(icon: ItemIcon): HTMLCanvasElement {
   ctx.shadowOffsetY = 2;
   fn(ctx, icon.color ?? '#9aa0ac');
   ctx.restore();
+  finishIcon(ctx);
   cache.set(key, c);
   return c;
 }
@@ -174,3 +196,4 @@ export function itemIconElement(icon: ItemIcon, className = 'item-icon'): HTMLCa
 }
 
 export const ICON_SHAPES = Object.keys(SHAPES);
+import '../ui/v033.css';

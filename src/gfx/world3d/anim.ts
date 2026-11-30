@@ -139,9 +139,50 @@ export function rigPose(rig: Rig, a: AnimInput): Pose {
   }
   if (a.variant) variantPose(pose, rig, a, t, k);
   if (a.state === 'enter' || a.state === 'phase') bossPose(pose, rig, a, k);
+  secondaryMotion(pose, rig, a, t, k);
   pose.legPhase = a.walkT;
   return pose;
 }
+
+/**
+ * Movimiento secundario (inercia): la cola y la cabeza siguen al cuerpo con retraso y rebasan,
+ * el peso se desplaza al caminar, el reposo humano tiene gestos (mirar alrededor, cambiar de pie)
+ * y el golpe aplasta un poco al cuerpo. Todo aditivo y sin estado: depende solo del reloj.
+ */
+export function secondaryMotion(pose: Pose, rig: Rig, a: AnimInput, t: number, k: number): void {
+  const w = clamp01(a.walk);
+  const calm = a.state === 'idle' ? 1 - w : 0;
+  // Cola y cabeza con retraso respecto al cuerpo (amortiguado).
+  pose.tail.rz += Math.sin(t * 2.3 - 0.8) * 0.18 * (0.4 + w) - pose.body.rz * 0.6;
+  pose.tail.rx -= pose.body.rx * 0.5;
+  pose.head.rx -= pose.body.rx * 0.45;
+  pose.head.rz -= pose.body.rz * 0.5;
+  // Pasos con peso: se inclina hacia el lado del apoyo y se hunde al pisar.
+  if (w > 0.05) {
+    pose.body.rz += Math.sin(a.walkT) * 0.035 * w;
+    pose.body.dy -= Math.max(0, -Math.sin(a.walkT * 2)) * 0.012 * w;
+    pose.head.rz -= Math.sin(a.walkT) * 0.03 * w;
+  }
+  // Gestos de reposo: mira a un lado cada cierto tiempo y cambia el peso de pie.
+  if (calm > 0.5 && !rig.flyer && rig.style !== 'beast') {
+    const cyc = (t * 0.17) % 1;
+    const look = keys(cyc, [[0, 0], [0.55, 0], [0.62, 1], [0.76, 1], [0.84, -0.7], [0.94, -0.7], [1, 0]]);
+    pose.head.rz += look * 0.28; pose.body.rz += look * 0.02;
+    const shift = Math.sin(t * 0.45 + a.seed);
+    pose.body.rz += shift * 0.015; pose.legs.l.rx += Math.max(0, shift) * 0.06; pose.legs.r.rx += Math.max(0, -shift) * 0.06;
+  }
+  // Orejas/crestas de bestia: pequeño temblor y cabeceo.
+  if (rig.style === 'beast' && calm > 0.5) pose.head.rz += Math.sin(t * 1.1 + a.seed) * 0.05;
+  // Golpe de ataque: aplasta al cuerpo en el impacto (squash and stretch).
+  if (a.state === 'attack') pose.body.sy *= 1 - 0.07 * Math.exp(-(((k - 0.5) / 0.1) ** 2));
+  // Celebración con variantes por semilla.
+  if (a.state === 'cheer') {
+    const v = Math.floor(Math.abs(a.seed * 7.3)) % 3;
+    if (v === 1) { pose.arms.l.rx = -2.9; pose.arms.r.rx = restOr(rig.restR) + Math.sin(a.time * 9) * 0.3; pose.body.rz += Math.sin(a.time * 6) * 0.08; }
+    else if (v === 2) { pose.body.dy += Math.max(0, Math.sin(a.time * 3)) * 0.12; pose.body.rx += Math.sin(a.time * 3) * 0.08; }
+  }
+}
+const restOr = (v: number | undefined): number => v ?? 0;
 
 /** Entrada del jefe (emerge y ruge) y rugido de cambio de fase (se encoge, se yergue y tiembla). */
 function bossPose(pose: Pose, rig: Rig, a: AnimInput, k: number): void {

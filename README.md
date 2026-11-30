@@ -1118,3 +1118,6 @@ Los mapas del mundo y de la zona se abren **centrados** (`fitBounds`): todo lo d
 
 ## Arte 3D (v0.32)
 Decisiones (sin preguntar): el clima es una capa 2D sobre el GL (rayas/copos/relámpago en el overlay de mapa y batalla) más cambios de entorno (niebla, cielo, sol, viento); así cuesta casi nada en móvil y no toca shaders. `pickWeather` usa hash(zona, día) para que mapa y batalla coincidan; `getActiveWeather()` lo comparte. Dev: `__app.renderer.weatherForce = 'tormenta'`, `__dev.heroes()`. Las partículas escalan con la calidad (Baja 0,35; Media 0,7; Alta 1) y la viñeta no se dibuja en Baja. Pendiente de esta pasada (no hecha): charcos brillantes, olas con espuma, casas con más detalle, retratos con pose por clase, sombras de shadow map en batalla, desenfoque de fondo.
+
+## Criaturas y «juice» (v0.33.1)
+Decisiones: ojos con brillo en todas las criaturas; inercia/gestos como movimiento secundario puro (`secondaryMotion`); recompensas con estilo (`Fx.burst.style`: monedas con rebote, cofre, hojas, esquirlas, confeti de nivel, sello de misión); acabado común de iconos; CSS `ui/v033.css`. Pendiente: fondos de batalla, retratos por clase, ropa de PNJ por oficio, polvo de pasos.

@@ -200,7 +200,7 @@ export type SfxId =
 export type Fx =
   | { kind: 'text'; x: number; y: number; text: string; color: string; t: number; life: number; size?: number }
   | { kind: 'bolt'; fx: number; fy: number; tx: number; ty: number; color: string; t: number; life: number }
-  | { kind: 'burst'; x: number; y: number; radius: number; color: string; t: number; life: number };
+  | { kind: 'burst'; x: number; y: number; radius: number; color: string; t: number; life: number; style?: 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest' };
 
 /** Botín tirado en el suelo (no se guarda: desaparece al cambiar de zona). */
 export interface GroundLoot {
@@ -1797,7 +1797,7 @@ export class Game {
         this.msg(`Recoges: ${displayName(it)}${qty - rest > 1 ? ` ×${qty - rest}` : ''}${r.id !== 'comun' ? ` (${r.name})` : ''}.`, r.id === 'comun' ? 'info' : 'good');
         if (def.unique || ['raro', 'epico', 'legendario'].includes(r.id)) {
           this.floatText(p.x, p.y - 0.6, `✦ ${r.name}`, r.color, 5, 1.4);
-          this.pushFx({ kind: 'burst', x: p.x, y: p.y, radius: 1, color: r.color, t: 0, life: 0.6 });
+          this.pushFx({ kind: 'burst', x: p.x, y: p.y, radius: 1, color: r.color, t: 0, life: 0.6, style: 'loot' });
         }
       }
       if (rest > 0) left.push({ ...it, qty: rest });
@@ -1845,7 +1845,7 @@ export class Game {
     }
     if (use.cleanse) this.msg('Te sientes limpio de males.', 'good');
     if (use.buff) this.msg(`${def.name}: sólo sirve en batalla.`, 'warn');
-    this.pushFx({ kind: 'burst', x: pos.x, y: pos.y, radius: 0.8, color: '#60e070', t: 0, life: 0.4 });
+    this.pushFx({ kind: 'burst', x: pos.x, y: pos.y, radius: 0.8, color: '#60e070', t: 0, life: 0.6, style: 'leaf' });
     removeQty(p, uid, 1);
     return null;
   }
@@ -2093,7 +2093,7 @@ export class Game {
     this.markUsed(f);
     const loot = rollLoot(this.rng, f.loot ?? 'cofre', level, { playerLevel: this.state.player.level, classId: this.state.player.classId, luck: f.locked ? 2 : 0 });
     const best = loot.items.reduce((m, it) => Math.max(m, ['comun', 'poco_comun', 'raro', 'epico', 'legendario'].indexOf(it.rarity)), 0);
-    this.pushFx({ kind: 'burst', x: f.x, y: f.y, radius: 0.8 + best * 0.25, color: best >= 2 ? rarityColor(best) : '#f2d888', t: 0, life: 0.5 + best * 0.1 });
+    this.pushFx({ kind: 'burst', x: f.x, y: f.y, radius: 0.8 + best * 0.25, color: best >= 2 ? rarityColor(best) : '#f2d888', t: 0, life: 0.9 + best * 0.1, style: 'chest' });
     if (!loot.items.length && !loot.gold) {
       this.msg('El cofre está vacío. Alguien llegó antes.', 'info');
       return;
@@ -2122,7 +2122,7 @@ export class Game {
     const hits = (this.mineHits.get(key) ?? 0) + 1;
     this.mineHits.set(key, hits);
     this.floatText(f.x, f.y, '⛏', '#d0d8e8');
-    this.pushFx({ kind: 'burst', x: f.x, y: f.y, radius: 0.4, color: '#d0d8e8', t: 0, life: 0.25 });
+    this.pushFx({ kind: 'burst', x: f.x, y: f.y, radius: 0.4, color: '#d0d8e8', t: 0, life: 0.4, style: 'rock' });
     if (hits < ore.hits) {
       this.msg(`Picas la ${ore.name.toLowerCase()}... (${hits}/${ore.hits})`, 'info');
       return true;
@@ -2248,6 +2248,7 @@ export class Game {
     const p = this.state.player;
     const end = q.endings?.find((e) => e.id === endingId);
     this.msg(`¡Misión completada: ${q.name}!`, 'good');
+    this.pushFx({ kind: 'burst', x: this.playerPos.x, y: this.playerPos.y, radius: 1.1, color: '#ffd860', t: 0, life: 1, style: 'quest' });
     const gold = Math.round(q.rewards.gold * (end?.goldMult ?? 1));
     if (gold) {
       p.gold += gold;
