@@ -1100,3 +1100,13 @@ Decisiones (sin preguntar): se rehízo `ui/pets.ts` con estilos propios en `ui/v
 ## v0.27.1 — Atajo de mascotas
 
 Decisiones (sin preguntar): botón circular en la columna de zoom (derecha, bajo el minimapa) en vez de hueco en el dock (ya lleno) o chip pequeño; `game/pets/dock.ts` (`petDock`, puro) da contadores/alertas; `ui/petDock.ts` + `ui/v0271.css` (panel anclado sobre la barra inferior, 3 tarjetas, no toca el centro). Curar usa el primer objeto válido de la mochila; Evolucionar/Novedad abren la pantalla Mascotas en la pestaña/ficha correspondiente (`petScreen(..., {tab, uid})`). Ajuste `petDock`. Sin cambio de guardado.
+
+## v0.30.0 — Ranuras, usos y descansos
+
+Decisiones (sin preguntar):
+- El maná/vigor/fe desaparece como recurso de habilidades: tres tipos de coste por habilidad (`tier`): **básica** (gratis, ∞), **ranura** (1.º–5.º; subir la ranura da +15 % por nivel) y **usos** por descanso corto/largo. Los lanzadores completos usan la tabla 5e simplificada (`FULL_SLOTS`), el explorador la mitad. Los trucos escalan con el nivel como en 5e.
+- Los descansos largos son una vez por día de juego (600 turnos); el corto, dos entre noches. El corto no recupera ranuras salvo rasgos de clase (arcana del mago; una baja para clérigo/druida; bardo desde el nivel 5). El largo avanza el reloj hasta el amanecer (o 8 h si es de día).
+- Los eventos nocturnos reutilizan el sistema de eventos al viajar (`rest` en `TravelEventDef`) y los bonos temporales (`boon`) duran un combate. La emboscada nocturna fuerza la sorpresa sobre ti salvo que la guardia (Percepción/Sigilo) lo evite.
+- Los compañeros siguen con su ataque simple; las mascotas mantienen su sistema (heridas, cuidador).
+- Versión 0.30.0 (0.29.0 ya la usó la rama de runas).
+
