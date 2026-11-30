@@ -366,7 +366,7 @@ export class BattleScene {
     const def = c.enemy!.def;
     const wild = def.pet ? PET_SPECIES.get(def.pet.species) : undefined;
     const look = wild ? Pets.lookOf(wild, def.pet?.shiny) : def.look;
-    return { rig: beastRig(look.shape, look, wild ? undefined : def.look.overlay), key: `e:${wild ? 'w' + wild.id + (def.pet?.shiny ? '*' : '') : def.id}` };
+    return { rig: beastRig(look.shape, look, wild ? undefined : def.look.overlay, wild ? undefined : { family: def.family, boss: def.boss, crown: def.look.crown }), key: `e:${wild ? 'w' + wild.id + (def.pet?.shiny ? '*' : '') : def.id}` };
   }
 
   private addUnit(c: Combatant, entering = false): Unit {

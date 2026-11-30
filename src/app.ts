@@ -8,9 +8,10 @@ import { STEP_SECONDS } from '@/engine/motion';
 import { setWalkSpeed } from '@/game/combat/walk';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { getClass, getZoneDef, PET_SPECIES } from '@/data/registry';
+import { ENEMIES, getClass, getZoneDef, PET_SPECIES } from '@/data/registry';
+import { npcHumanLook } from '@/gfx/npcstyle';
 import * as Pets from '@/game/pets/pets';
-import { heroPortrait, petPortrait } from '@/gfx/world3d/studio';
+import { fitPortrait, heroPortrait, petPortrait } from '@/gfx/world3d/studio';
 import { zoneIcons } from '@/game/zoneInfo';
 import { GameLoop } from '@/engine/loop';
 import { Input } from '@/engine/input';
@@ -40,7 +41,7 @@ import { playEvolution } from '@/ui/evoScene';
 import { playRest } from '@/ui/restScene';
 import { restScreen } from '@/ui/restSheet';
 import type { RestReport } from '@/game/rest/rest';
-import { beastRig, humanoidRig, type HumanLook, type Rig } from '@/gfx/world3d/models';
+import { beastRig, humanoidRig, type BeastLook, type HumanLook, type Rig } from '@/gfx/world3d/models';
 import { extent } from '@/gfx/world3d/studio';
 import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen, type PetTab } from '@/ui/pets';
 import type { NpcDef } from '@/data/schema';
@@ -174,6 +175,35 @@ export class App {
             (cell.firstChild as HTMLElement).style.width = '100%';
             box.append(cell);
           }
+          document.body.append(box);
+        },
+        gallery2: (kind: 'enemigos' | 'pnj' | 'clases' = 'enemigos', from = 0, n = 12, cols = 4) => {
+          const box = document.createElement('div');
+          box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:4px';
+          const cell = (cv: HTMLCanvasElement, label: string): void => {
+            const d = document.createElement('div');
+            d.style.cssText = `width:${100 / cols}%;color:#fff;font:9px sans-serif;text-align:center;overflow:hidden;white-space:nowrap`;
+            cv.style.width = '100%';
+            d.append(cv, label);
+            box.append(d);
+          };
+          if (kind === 'enemigos') {
+            for (const d of [...ENEMIES.values()].slice(from, from + n)) {
+              const lk = d.look as unknown as BeastLook & { shape: string; overlay?: string; crown?: boolean };
+              cell(fitPortrait(`e:${d.id}`, beastRig(lk.shape, lk, lk.overlay, { family: d.family, boss: d.boss, crown: lk.crown }), '', 0.6), d.id.slice(0, 14));
+            }
+          } else if (kind === 'pnj') {
+            const trades = ['herrero', 'posadera', 'guardia', 'mago', 'mercader', 'nino', 'anciano', 'sacerdotisa', 'pescador'];
+            const titles = ['Herrero', 'Posadera', 'Guardia', 'Mago', 'Mercader', 'Niño', 'Anciano', 'Sacerdotisa', 'Pescador'];
+            trades.forEach((tr, i) => cell(heroPortrait(npcHumanLook({ cloth: ['#7a5a3a', '#8a4a3a', '#6a7a9a', '#4a5fc0', '#7a4a6a', '#5a8a5a', '#8a8a7a', '#e8e0cc', '#4a7a8a'][i]!, clothDark: '#3a2a20', pants: '#3a2a20' }, titles[i], `${tr}:${i}`), '', false), tr));
+          } else {
+            for (const ov of ['guerrero', 'barbaro', 'mago', 'picaro', 'clerigo', 'explorador', 'druida', 'bardo']) cell(heroPortrait({ hair: '#a8642c', skin: '#d9a67a', cloth: '#5a6a8a', clothDark: '#3a4660', pants: '#3a3340', hat: '#8a90a4', overlay: ov }, '', false), ov);
+          }
+          const x = document.createElement('div');
+          x.textContent = 'x';
+          x.style.cssText = 'position:fixed;right:4px;top:4px;color:#fff;font:14px sans-serif';
+          x.onclick = () => box.remove();
+          box.append(x);
           document.body.append(box);
         },
         evoSheet: (species: string, level: number, bond: number, env?: Record<string, unknown>) => {

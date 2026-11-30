@@ -3,12 +3,12 @@
  * Muestra el texto del nodo actual y sus opciones. Las acciones (tienda,
  * posada, templo, misiones...) se delegan en `handlers`.
  */
+import { npcHumanLook } from '@/gfx/npcstyle';
 import { BACKGROUNDS, CLASSES, COMPANIONS, NPCS } from '@/data/registry';
 import type { DialogAction, DialogOption, NpcDef } from '@/data/schema';
 import { SKILLS, successChance } from '@/game/rules/skills';
 import type { Game } from '@/game/game';
 import * as Quests from '@/game/quests/quests';
-import { DEFAULT_HERO_COLORS } from '@/gfx/look';
 import { heroPortrait } from '@/gfx/world3d/studio';
 import { MOOD_ICON, type Mood } from '@/data/worldgen/dialogos';
 import { personalityOf } from '@/game/dialog/greeting';
@@ -32,7 +32,7 @@ export function npcDialog(game: Game, npc: NpcDef, handlers: DialogHandlers): HT
   back.append(sheet);
   const l = npc.look;
   const portrait = heroPortrait(
-    { hair: l.hair ?? DEFAULT_HERO_COLORS.hair, skin: l.skin ?? DEFAULT_HERO_COLORS.skin, cloth: l.cloth, clothDark: l.clothDark, pants: l.pants, ...(l.hat ? { hat: l.hat } : {}), ...(l.overlay ? { overlay: l.overlay } : {}) },
+    npcHumanLook(l, npc.title, npc.id),
     'dialog-portrait',
     true,
   );

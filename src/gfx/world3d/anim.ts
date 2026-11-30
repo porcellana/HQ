@@ -354,3 +354,29 @@ export function rigMatrices(rig: Rig, base: Mat4, pose: Pose, out: Mat4[] = []):
   });
   return out;
 }
+
+/** Pose de retrato por clase u oficio (pura): sobrescribe brazos, cabeza y torso del reposo. */
+export function classPortraitPose(pose: Pose, kind: string): void {
+  const set = (l: number, r: number, head = 0, body = 0, headRz = 0): void => {
+    pose.arms.l.rx = l; pose.arms.r.rx = r; pose.head.rx = head; pose.body.rz = body; pose.head.rz = headRz;
+  };
+  switch (kind) {
+    case 'guerrero': set(-0.5, -2.35, -0.05, 0, 0); pose.arms.r.rz = 0.25; break;
+    case 'barbaro': set(-1.0, -2.5, -0.08, 0.04, 0.04); pose.arms.l.rz = -0.35; pose.arms.r.rz = 0.35; break;
+    case 'mago': set(-0.15, -1.25, -0.08, 0, 0.1); pose.arms.r.rz = 0.2; break;
+    case 'picaro': set(-0.9, -0.95, 0.1, 0.05, 0.12); pose.arms.l.rz = 0.45; pose.arms.r.rz = -0.45; break;
+    case 'clerigo': set(-1.05, -1.05, 0.12, 0, 0); pose.arms.l.rz = 0.35; pose.arms.r.rz = -0.35; break;
+    case 'explorador': set(-1.5, -1.2, -0.02, 0, 0.06); break;
+    case 'druida': set(-0.2, -1.1, -0.04, 0, -0.08); pose.arms.r.rz = 0.3; break;
+    case 'bardo': set(-0.95, -0.75, 0.02, -0.04, 0.1); break;
+    case 'herrero': set(-0.2, -0.6, 0, 0, 0); break;
+    case 'guardia': set(-0.1, 0, -0.03, 0, 0); break;
+    case 'posadera': set(-0.2, -0.8, 0, 0, 0.08); break;
+    case 'sacerdotisa': set(-0.9, -0.9, 0.1, 0, 0); pose.arms.l.rz = 0.3; pose.arms.r.rz = -0.3; break;
+    case 'pescador': set(-0.2, -0.5, 0.05, 0, 0.05); break;
+    case 'anciano': set(-0.1, -0.1, 0.12, 0.06, 0); break;
+    case 'mercader': set(-0.35, -0.35, 0, 0, 0.06); break;
+    case 'nino': set(-0.2, -0.9, 0, 0, 0.12); break;
+    default: break;
+  }
+}

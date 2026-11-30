@@ -6,10 +6,12 @@
 import { PET_SPECIES } from '@/data/registry';
 import type { PetLook } from '@/data/schema';
 import { DEFAULT_HERO_COLORS, type HumanoidColors } from '../look';
-import { rigMatrices, rigPose } from './anim';
+import { classPortraitPose, rigMatrices, rigPose } from './anim';
+import { portraitStyle } from '../portraitstyle';
+import { hexRgb } from './mesh';
 import { initWorldSamplers, makeProg, type Prog } from './glutil';
 import { ident, lookAt, mul, perspective, trs } from './mat';
-import { beastRig, humanoidRig, type Rig } from './models';
+import { beastRig, humanoidRig, type HumanLook, type Rig } from './models';
 import { WORLD_FS, WORLD_VS } from './shaders';
 
 const SIZE = 256;
@@ -45,7 +47,7 @@ class Studio {
     return b;
   }
 
-  draw(rig: Rig, o: { yaw: number; bust: boolean; dim: boolean; scale: number; pose: 'idle' | 'cheer' }): void {
+  draw(rig: Rig, o: { yaw: number; bust: boolean; dim: boolean; scale: number; pose: 'idle' | 'cheer'; kind?: string | undefined; rim?: string | undefined }): void {
     const gl = this.gl, P = this.prog;
     gl.viewport(0, 0, SIZE, SIZE);
     gl.clearColor(0, 0, 0, 0);
@@ -68,14 +70,20 @@ class Studio {
     gl.uniform3f(P.u.uAmbTop!, 0.72, 0.78, 0.9);
     gl.uniform3f(P.u.uAmbBot!, 0.46, 0.4, 0.38);
     gl.uniform4f(P.u.uFlash!, 0.03, 0.02, 0.05, o.dim ? 1 : 0);
-    gl.uniform4fv(P.u.uL!, new Float32Array(40));
-    gl.uniform3fv(P.u.uLC!, new Float32Array(30));
-    gl.uniform1i(P.u.uNL!, 0);
+    // Contraluz de color a la izquierda y relleno cálido a la derecha.
+    const rc = hexRgb(o.rim ?? '#9ab8ff');
+    const L = new Float32Array(40), LC = new Float32Array(30);
+    L.set([-1.5, ty + h * 0.25, -1.4, 4.2, 1.6, ty, 1.4, 4], 0);
+    LC.set([rc[0] * 0.95, rc[1] * 0.95, rc[2] * 0.95, 0.5, 0.36, 0.22], 0);
+    gl.uniform4fv(P.u.uL!, L);
+    gl.uniform3fv(P.u.uLC!, LC);
+    gl.uniform1i(P.u.uNL!, o.dim ? 0 : 2);
     gl.disableVertexAttribArray(4);
     gl.disableVertexAttribArray(5);
     gl.vertexAttrib4f(4, 0, 0, 0, 0);
     gl.vertexAttrib4f(5, 1, 1, 1, 1);
     const pose = rigPose(rig, { state: o.pose === 'cheer' ? 'cheer' : 'idle', k: 0, time: 0.4, walkT: 0, walk: 0, seed: 1 });
+    if (o.kind && o.pose !== 'cheer') classPortraitPose(pose, o.kind);
     const base = trs(0, rig.flyer ? 0.1 : 0, 0, 0, o.scale);
     const mats = rigMatrices(rig, base, pose);
     rig.parts.forEach((part, i) => {
@@ -105,7 +113,8 @@ function getStudio(): Studio | null {
 const cache = new Map<string, HTMLCanvasElement>();
 const rigs = new Map<string, Rig>();
 
-function shot(key: string, rig: Rig, o: { yaw: number; bust: boolean; dim: boolean; scale: number; pose: 'idle' | 'cheer' }, className: string): HTMLCanvasElement {
+type ShotOpts = { yaw: number; bust: boolean; dim: boolean; scale: number; pose: 'idle' | 'cheer'; kind?: string | undefined; bg?: [string, string] | undefined; rim?: string | undefined };
+function shot(key: string, rig: Rig, o: ShotOpts, className: string): HTMLCanvasElement {
   let src = cache.get(key);
   if (!src) {
     src = document.createElement('canvas');
@@ -114,7 +123,16 @@ function shot(key: string, rig: Rig, o: { yaw: number; bust: boolean; dim: boole
     const st = getStudio();
     if (st) {
       st.draw(rig, o);
-      src.getContext('2d')!.drawImage(st.canvas, 0, 0);
+      const cx = src.getContext('2d')!;
+      if (o.bg) {
+        const g = cx.createRadialGradient(SIZE / 2, SIZE * 0.5, SIZE * 0.05, SIZE / 2, SIZE * 0.5, SIZE * 0.52);
+        g.addColorStop(0, o.bg[0] + 'e6');
+        g.addColorStop(0.65, o.bg[1] + '99');
+        g.addColorStop(1, o.bg[1] + '00');
+        cx.fillStyle = g;
+        cx.fillRect(0, 0, SIZE, SIZE);
+      }
+      cx.drawImage(st.canvas, 0, 0);
     }
     cache.set(key, src);
   }
@@ -127,11 +145,14 @@ function shot(key: string, rig: Rig, o: { yaw: number; bust: boolean; dim: boole
 }
 
 /** Retrato 3D de un humanoide (héroe o PNJ). `bust`: busto para avatares pequeños. */
-export function heroPortrait(colors: HumanoidColors = DEFAULT_HERO_COLORS, className = '', bust = false, pose: 'idle' | 'cheer' = 'idle'): HTMLCanvasElement {
+export function heroPortrait(colors: HumanoidColors | HumanLook = DEFAULT_HERO_COLORS, className = '', bust = false, pose: 'idle' | 'cheer' = 'idle'): HTMLCanvasElement {
   const key = `h|${JSON.stringify(colors)}|${bust}|${pose}`;
-  const rig = rigs.get(key) ?? humanoidRig({ skin: colors.skin, hair: colors.hair, cloth: colors.cloth, clothDark: colors.clothDark, pants: colors.pants, hat: colors.hat, overlay: colors.overlay });
+  const hl = colors as HumanLook;
+  const rig = rigs.get(key) ?? humanoidRig({ skin: colors.skin, hair: colors.hair, cloth: colors.cloth, clothDark: colors.clothDark, pants: colors.pants, hat: colors.hat, overlay: colors.overlay, trade: hl.trade, ...(hl.scale ? { scale: hl.scale } : {}) });
   rigs.set(key, rig);
-  return shot(key, rig, { yaw: 0.45, bust, dim: false, scale: 1, pose }, className);
+  const kind = hl.trade ?? colors.overlay;
+  const ps = portraitStyle(kind);
+  return shot(key, rig, { yaw: 0.45, bust, dim: false, scale: 1, pose, kind, bg: ps.bg, rim: ps.rim }, className);
 }
 
 /** Mayor alcance del modelo (altura, mitad de ancho o de largo) para encuadrarlo entero. */
@@ -167,4 +188,9 @@ export function speciesPortrait(id: string, className = '', dim = false): HTMLCa
 export function rigPortrait(key: string, rig: Rig, className = '', scale = 1): HTMLCanvasElement {
   const k = `r|${key}|${scale}`;
   return shot(k, rig, { yaw: 0.5, bust: false, dim: false, scale: Math.min(1.3, scale), pose: 'idle' }, className);
+}
+
+/** Retrato de un rig encuadrado por su tamaño real (galerías y fichas de enemigos). */
+export function fitPortrait(key: string, rig: Rig, className = '', yaw = 0.5): HTMLCanvasElement {
+  return shot(`f|${key}|${yaw}`, rig, { yaw, bust: false, dim: false, scale: Math.min(2.2, 1.3 / Math.pow(extent(rig), 0.75)), pose: 'idle', bg: ['#6a5e84', '#2a2433'], rim: '#a0b8ff' }, className);
 }

@@ -412,12 +412,15 @@ export interface HumanLook {
   hat?: string | undefined; overlay?: string | undefined;
   /** Esqueleto, orco... */
   bone?: boolean; scale?: number; ears?: boolean; eye?: string;
+  /** Oficio del PNJ (atuendo y herramienta): ver `gfx/npcstyle.ts`. */
+  trade?: string | undefined;
 }
 
 export function humanoidRig(l: HumanLook): Rig {
   const skin = c(l.skin), hair = c(l.hair), cloth = c(l.cloth), cd = c(l.clothDark), pants = c(l.pants);
   const ov = l.overlay ?? '';
-  const robe = ov === 'mago' || ov === 'clerigo' || ov === 'druida' || ov === 'bardo';
+  const tr = l.trade ?? '';
+  const robe = ov === 'mago' || ov === 'clerigo' || ov === 'druida' || ov === 'bardo' || tr === 'sacerdotisa' || tr === 'anciano';
   const metal = c('#bcc2d2'), metalD = c('#8a90a4'), gold = c('#f0c860');
   const hat = l.hat ? c(l.hat) : cloth;
   const sk = l.bone ? c('#e8e0cc') : skin;
@@ -434,6 +437,11 @@ export function humanoidRig(l: HumanLook): Rig {
   if (ov === 'clerigo') body.rbox(0, 0.4, 0.105, 0.05, 0.2, 0.02, gold, { r: 0.01 }).rbox(0, 0.46, 0.105, 0.14, 0.05, 0.02, gold, { r: 0.01 });
   if (!l.bone && !robe) { body.rbox(0, 0.2, 0, 0.318, 0.045, 0.218, c('#5a3e28'), { r: 0.02 }); body.rbox(0, 0.2, 0.108, 0.06, 0.05, 0.02, gold, { r: 0.01 }); }
   else if (robe) body.rbox(0, 0.21, 0, 0.3, 0.035, 0.2, ov === 'mago' ? c('#e8c868') : c('#d8c8a0'), { r: 0.015 });
+  if (tr === 'herrero') { body.rbox(0, 0.3, 0.108, 0.22, 0.34, 0.022, c('#6a4a32'), { r: 0.012 }); body.rbox(0, 0.5, 0.105, 0.16, 0.06, 0.02, c('#6a4a32'), { r: 0.01 }); }
+  else if (tr === 'posadera') { body.rbox(0, 0.28, 0.108, 0.26, 0.3, 0.022, c('#efe8da'), { r: 0.012 }); body.rbox(0, 0.4, 0.12, 0.1, 0.06, 0.012, c('#d8cfba'), { r: 0.006 }); }
+  else if (tr === 'guardia') { body.rbox(0, 0.36, 0.108, 0.26, 0.4, 0.02, c('#3a5aa0'), { r: 0.012 }); body.rbox(0, 0.4, 0.12, 0.05, 0.14, 0.012, gold, { r: 0.006 }); }
+  else if (tr === 'mercader') { body.rbox(0, 0.4, -0.2, 0.24, 0.3, 0.13, c('#8a5a30'), { r: 0.05 }); body.rbox(0, 0.6, -0.2, 0.26, 0.07, 0.14, c('#a87240'), { r: 0.03 }); body.rbox(0, 0.22, -0.2, 0.28, 0.08, 0.08, c('#e0d4b0'), { r: 0.035 }); body.rbox(0, 0.44, -0.265, 0.1, 0.08, 0.02, gold, { r: 0.01 }); }
+  else if (tr === 'pescador') { body.rbox(0, 0.36, 0.108, 0.24, 0.3, 0.02, c('#c8b070'), { r: 0.012 }); }
   // ---- cabeza
   const head = new MeshBuilder();
   head.ball(0, 0.8, 0, 0.152, 0.146, 0.146, sk, { seg: 12, ring: 8, lo: 0.85, hi: 1.06 });
@@ -469,6 +477,17 @@ export function humanoidRig(l: HumanLook): Rig {
       else if (hs === 3) for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; head.ball(Math.cos(a) * 0.14, 0.86 + Math.sin(a * 2) * 0.02, Math.sin(a) * 0.13 - 0.03, 0.05, 0.05, 0.05, shade(hair, 0.95 + (i % 2) * 0.1), { seg: 7, ring: 5 }); }
     } else if (hs === 2) head.limb(0, 0.8, -0.14, 0, 0.62, -0.2, 0.04, 0.015, hair, { seg: 6 });
   }
+  if (tr === 'anciano') { head.ball(0, 0.71, 0.085, 0.1, 0.13, 0.07, c('#ece8e0'), { seg: 9, ring: 6 }); for (const sx of [-1, 1]) head.limb(sx * 0.06, 0.86, 0.13, sx * 0.1, 0.88, 0.14, 0.012, 0.005, c('#ece8e0'), { seg: 4 }); }
+  else if (tr === 'guardia') {
+    head.ball(0, 0.87, 0, 0.17, 0.12, 0.165, metal, { seg: 12, ring: 7, lo: 0.8, hi: 1.15 });
+    torus(head, 0, 0.83, 0, 0.155, 0.014, metalD, 14); head.rbox(0, 0.78, 0.15, 0.035, 0.12, 0.025, metal, { r: 0.01 });
+  } else if (tr === 'pescador') {
+    head.lathe(0, 0, [[0.27, 0.9], [0.24, 0.91], [0.15, 0.93], [0.12, 1.0], [0.05, 1.03], [0, 1.03]], c('#d8bc6a'), { seg: 14, lo: 0.8, hi: 1.1 });
+    torus(head, 0, 0.95, 0, 0.15, 0.012, c('#a04a3a'), 14);
+  } else if (tr === 'herrero') torus(head, 0, 0.93, 0, 0.155, 0.018, c('#b8402a'), 14);
+  else if (tr === 'posadera') { head.ball(0, 0.92, -0.01, 0.17, 0.05, 0.16, c('#efe8da'), { seg: 10 }); head.ball(0, 0.96, -0.01, 0.1, 0.04, 0.1, c('#efe8da'), { seg: 8 }); }
+  else if (tr === 'sacerdotisa') { head.ball(0, 0.86, -0.02, 0.17, 0.12, 0.17, c('#f4ecd8'), { seg: 12, lo: 0.8, hi: 1.1 }); head.ball(0, 0.7, -0.1, 0.16, 0.2, 0.08, c('#f4ecd8'), { seg: 10 }); const f = head.count; torus(head, 0, 0.98, -0.03, 0.12, 0.01, gold, 14); emissive(head, f); }
+  else if (tr === 'mercader') head.ball(0, 0.93, 0, 0.18, 0.05, 0.17, c('#9a3a3a'), { seg: 10 }).ball(0.09, 0.97, 0, 0.07, 0.05, 0.06, c('#b84a4a'), { seg: 7, ring: 5 });
   if (l.ears) {
     for (const s of [-1, 1]) {
       const f = head.count;
@@ -521,13 +540,21 @@ export function humanoidRig(l: HumanLook): Rig {
     else m.ball(0.022, -0.275, 0.028, 0.02, 0.026, 0.02, sk, { seg: 6, ring: 4 });
     if (ov === 'guerrero' || ov === 'barbaro') m.ball(0, 0.0, 0, 0.085, 0.06, 0.085, ov === 'barbaro' ? c('#8a6a48') : metal, { seg: 9, ring: 6 });
     const right = side > 0;
-    if (right) {
+    if (tr && tr !== 'nino' && tr !== 'mercader' && tr !== 'sacerdotisa') {
+      if (right) {
+        if (tr === 'herrero') { m.limb(0, -0.2, 0.02, 0, -0.55, 0.02, 0.022, 0.02, WOODD, { seg: 6 }); m.rbox(0, -0.58, 0.02, 0.2, 0.1, 0.1, c('#6a707e'), { r: 0.03 }); }
+        else if (tr === 'posadera') { m.rbox(0, -0.3, 0.09, 0.1, 0.12, 0.1, c('#c8964a'), { r: 0.04 }); m.rbox(0, -0.35, 0.09, 0.104, 0.04, 0.104, c('#efe8da'), { r: 0.02 }); m.limb(0.05, -0.27, 0.09, 0.08, -0.33, 0.09, 0.012, 0.012, c('#a8782e'), { seg: 4 }); }
+        else if (tr === 'guardia') { m.limb(0, -0.35, 0.02, 0, 0.95, 0.02, 0.02, 0.018, WOODD, { seg: 6 }); m.rbox(0, 1.03, 0.02, 0.06, 0.16, 0.02, metal, { r: 0.008 }); m.ball(0, 0.95, 0.02, 0.03, 0.03, 0.03, gold, { seg: 6, ring: 4 }); }
+        else if (tr === 'pescador') { m.limb(0, -0.24, 0.03, 0, 0.4, 0.72, 0.012, 0.005, WOODD, { seg: 5 }); m.limb(0, 0.4, 0.72, 0, -0.3, 0.8, 0.003, 0.003, c('#e8e0d0'), { seg: 3 }); }
+        else if (tr === 'anciano') { m.limb(0, -0.22, 0.03, 0, -0.62, 0.03, 0.02, 0.02, WOODD, { seg: 6 }); m.ball(0, -0.2, 0.03, 0.04, 0.04, 0.04, WOODD, { seg: 6, ring: 4 }); }
+      } else if (tr === 'guardia') m.ball(-0.04, -0.2, 0.07, 0.025, 0.15, 0.14, c('#3a5aa0'), { seg: 10 }).ball(-0.06, -0.2, 0.07, 0.016, 0.06, 0.06, gold, { seg: 6, ring: 4 });
+    } else if (right) {
       if (ov === 'guerrero') { m.rbox(0, -0.85, 0.0, 0.075, 0.56, 0.026, c('#e4e8f2'), { r: 0.012 }).rbox(0, -0.31, 0, 0.17, 0.035, 0.055, gold, { r: 0.016 }).ball(0, -0.2, 0, 0.03, 0.03, 0.03, gold, { seg: 6, ring: 4 }); }
       else if (ov === 'barbaro') { m.limb(0, -0.15, 0, 0, -0.88, 0, 0.025, 0.022, WOODD, { seg: 6 }); m.ball(0, -0.82, 0.07, 0.022, 0.11, 0.14, metal, { seg: 8 }); }
       else if (ov === 'picaro') m.rbox(0, -0.55, 0, 0.045, 0.27, 0.016, c('#d8dcea'), { r: 0.008 }).rbox(0, -0.29, 0, 0.1, 0.025, 0.035, c('#6a4a30'), { r: 0.01 });
       else if (ov === 'clerigo') { m.limb(0, -0.2, 0, 0, -0.66, 0, 0.022, 0.02, WOODD, { seg: 6 }); m.ball(0, -0.7, 0, 0.07, 0.07, 0.07, gold, { seg: 8, ring: 6 }); }
       else if (ov === 'explorador') m.rbox(0, -0.5, 0.0, 0.03, 0.24, 0.012, c('#d8dcea'), { r: 0.006 });
-    } else {
+    } else if (!tr || tr === 'nino' || tr === 'mercader' || tr === 'sacerdotisa') {
       if (ov === 'guerrero') m.ball(-0.04, -0.2, 0.07, 0.025, 0.14, 0.14, c('#4a68b0'), { seg: 10 }).ball(-0.06, -0.2, 0.07, 0.015, 0.05, 0.05, gold, { seg: 6, ring: 4 });
       else if (ov === 'clerigo') m.ball(-0.04, -0.2, 0.07, 0.022, 0.13, 0.12, c('#f4ecd8'), { seg: 10 }).ball(-0.06, -0.2, 0.07, 0.014, 0.05, 0.05, gold, { seg: 6, ring: 4 });
       else if (ov === 'mago' || ov === 'druida') {
@@ -547,7 +574,7 @@ export function humanoidRig(l: HumanLook): Rig {
   const bootC = c(ov === 'picaro' ? '#2c2430' : '#4a362a');
   const leg = (): MeshBuilder => new MeshBuilder().limb(0, 0.36, 0, 0, 0.1, 0, 0.065, 0.055, pants, { seg: 8 }).limb(0, 0.2, 0, 0, 0.06, 0, 0.062, 0.066, bootC, { seg: 8 }).rbox(0, 0, 0.03, 0.12, 0.1, 0.21, bootC, { r: 0.045 }).ball(0, 0.02, 0.12, 0.05, 0.035, 0.05, shade(bootC, 1.25), { seg: 7, ring: 5 });
   const sc = l.scale ?? 1;
-  const hasR = ov === 'guerrero' || ov === 'barbaro' || ov === 'picaro' || ov === 'clerigo' || ov === 'explorador';
+  const hasR = !tr && (ov === 'guerrero' || ov === 'barbaro' || ov === 'picaro' || ov === 'clerigo' || ov === 'explorador') || tr === 'herrero';
   const parts = [
     part(body, [0, 0, 0], 'body'),
     part(head, [0, 0.66, 0], 'head'),
@@ -563,9 +590,9 @@ export function humanoidRig(l: HumanLook): Rig {
     cm.ball(0, 0.64, -0.095, 0.17, 0.05, 0.075, shade(capeCol, 0.9), { seg: 10, ring: 5 });
     parts.push(part(cm, [0, 0.64, -0.11], 'cape'));
   }
-  parts[1] && scalePart(parts[1], 1.13);
-  scaleRig(parts, sc);
-  const style: RigStyle = ov === 'mago' || ov === 'druida' || ov === 'bardo' ? 'cast' : ov === 'explorador' ? 'ranged' : 'melee';
+  parts[1] && scalePart(parts[1], tr === 'nino' ? 1.38 : 1.13);
+  scaleRig(parts, tr === 'nino' ? sc * 0.74 : sc);
+  const style: RigStyle = tr === 'sacerdotisa' || ov === 'mago' || ov === 'druida' || ov === 'bardo' ? 'cast' : ov === 'explorador' ? 'ranged' : 'melee';
   return { parts, height: 1.12 * sc, flyer: false, shadow: 0.3 * sc, style, restR: hasR ? -0.55 : 0, restL: 0 };
 }
 
@@ -731,8 +758,9 @@ function scaleRigXYZ(parts: RigPart[], kx: number, ky: number, kz: number): void
 }
 
 /** Rig de un enemigo o mascota según su forma; con `look.traits` (mascotas) añade rasgos y proporciones propias. */
-export function beastRig(shape: string, l: BeastLook, overlay?: string): Rig {
+export function beastRig(shape: string, l: BeastLook, overlay?: string, deco?: EnemyDeco): Rig {
   const rig = baseBeastRig(shape, l, overlay, headFactor(l.traits));
+  if (deco) decorateEnemy(rig, shape, l, deco);
   const form = l.traits && !HUMANOIDS.has(shape) ? buildForm(shape, l, headFactor(l.traits)) : null;
   if (!form) return rig;
   for (const f of form.parts) rig.parts.push(part(f.m, f.pivot, f.anim));
@@ -800,4 +828,75 @@ export function lootModel(col: string): Float32Array {
   m.lathe(0, 0, [[0, 0.3], [0.07, 0.36], [0.05, 0.44], [0, 0.5]], c(col), { seg: 6, lo: 1, hi: 1.2 });
   emissive(m, n);
   return m.toArray();
+}
+
+/** Rasgos extra de un enemigo por familia (y jefe): cota de malla, huesos, pelaje, hombreras, coronas y aura. */
+export interface EnemyDeco { family?: string | undefined; boss?: boolean | undefined; crown?: boolean | undefined; tier?: number | undefined }
+
+function decorateEnemy(rig: Rig, shape: string, l: BeastLook, d: EnemyDeco): void {
+  const fam = d.family ?? '';
+  const main = c(l.main), dk = c(l.dark), ac = c(l.accent);
+  const bone = c('#e8e0cc'), metal = c('#a8aebd'), metalD = c('#6a7080'), gold = c('#f0c860');
+  const boss = !!d.boss || !!d.crown;
+  const body = new MeshBuilder(), head = new MeshBuilder();
+  const hum = HUMANOIDS.has(shape);
+  if (hum) {
+    const g = shape === 'goblin', sk = shape === 'esqueleto';
+    const k = g ? 0.8 : sk ? 1 : 1.06;
+    if (fam === 'orco' || (fam === 'humano' && !boss && l.accent !== undefined && shape === 'humanoide' && l.eye === '#e03030')) {
+      for (let i = 0; i < 5; i++) torus(body, 0, 0.5 - i * 0.065, 0, 0.158 - Math.abs(i - 1.5) * 0.004, 0.012, i % 2 ? metalD : metal, 14);
+      for (const s of [-1, 1]) { const f = body.count; body.lathe(0, 0, [[0.05, 0], [0.03, 0.08], [0, 0.17]], bone, { seg: 6 }); body.rotate(f, 0, 0, s * 0.5, 0, 0, s * 0.22, 0.68, 0); }
+      for (const s of [-1, 1]) head.limb(s * 0.05, 0.72, 0.13, s * 0.06, 0.8, 0.15, 0.016, 0.006, bone, { seg: 5 });
+    } else if (fam === 'no-muerto') {
+      body.ball(0, 0.18, 0.0, 0.2, 0.09, 0.14, shade(ac, 0.8), { seg: 10, ring: 5 });
+      for (const sx of [-0.06, 0.05]) body.limb(sx, 0.2, 0.1, sx + 0.02, 0.06, 0.12, 0.04, 0.02, shade(ac, 0.7), { seg: 5 });
+      body.ball(-0.2, 0.64, 0, 0.09, 0.05, 0.09, c('#8a6a48'), { seg: 8, ring: 5 });
+      for (let i = 0; i < 3; i++) {
+        const f = head.count;
+        head.ball(Math.sin(i * 2.1) * 0.08, 1.02 + i * 0.07, Math.cos(i * 2.1) * 0.06, 0.03, 0.05, 0.03, c(l.eye ?? '#a0ffa0'), { seg: 6, ring: 5 });
+        emissive(head, f);
+      }
+    } else if (fam === 'goblinoide') {
+      body.limb(-0.16, 0.6, 0, 0.16, 0.22, 0.02, 0.03, 0.03, c('#6a4a2a'), { seg: 6 });
+      body.rbox(0.18, 0.2, 0.06, 0.03, 0.16, 0.03, metal, { r: 0.01 });
+      body.ball(-0.12, 0.2, 0.12, 0.06, 0.07, 0.04, c('#8a6a3a'), { seg: 7, ring: 5 });
+      for (const s of [-1, 1]) head.ball(s * 0.13, 0.84, 0.06, 0.05, 0.02, 0.03, shade(main, 0.9), { seg: 6, ring: 4 });
+    } else if (fam === 'humano') {
+      body.ball(0.14, 0.2, 0.1, 0.06, 0.07, 0.04, c('#8a6a3a'), { seg: 7, ring: 5 });
+      body.rbox(0, 0.52, 0.0, 0.34, 0.05, 0.24, shade(dk, 1.2), { r: 0.02 });
+      head.ball(0, 0.82, -0.06, 0.17, 0.15, 0.13, shade(dk, 1.1), { seg: 10, ring: 7, lo: 0.8, hi: 1.1 });
+    }
+    if (boss) {
+      for (const s of [-1, 1]) {
+        body.ball(s * 0.22, 0.64, 0, 0.1, 0.06, 0.1, metalD, { seg: 9, ring: 6 });
+        const f = body.count;
+        body.lathe(0, 0, [[0.045, 0], [0.03, 0.12], [0, 0.26]], metal, { seg: 6 });
+        body.rotate(f, 0, 0, s * 0.35, 0, 0, s * 0.25, 0.68, 0);
+      }
+      for (let i = 0; i < 5; i++) { const a = (i / 4 - 0.5) * 1.6; const f = head.count; head.lathe(0, 0, [[0.03, 0], [0.02, 0.08], [0, 0.16]], gold, { seg: 5 }); head.rotate(f, 0, 0, -a * 0.3, 0, 0, Math.sin(a) * 0.13, 0.95, Math.cos(a) * 0.05); }
+      const f = head.count; torus(head, 0, 0.95, 0, 0.14, 0.015, gold, 14); emissive(head, f);
+    }
+    if (body.count) { const p = part(body, [0, 0, 0], 'body'); scalePart(p, k); rig.parts.push(p); }
+    if (head.count) { const p = part(head, [0, 0.66 * k, 0], 'head'); scalePart(p, k * 1.13); rig.parts.push(p); }
+  } else if (fam === 'bestia' || fam === 'araña') {
+    const n = boss ? 7 : 5, h = rig.height, z0 = rig.shadow * 0.7;
+    if (fam === 'bestia') for (let i = 0; i < n; i++) { const f = body.count; body.lathe(0, 0, [[0.035, 0], [0.02, 0.07], [0, boss ? 0.2 : 0.11]], shade(dk, 1.15), { seg: 5 }); body.rotate(f, -0.25, 0, 0, 0, 0, 0, h * 0.6, z0 - (i / (n - 1)) * z0 * 1.6); }
+    else {
+      for (let i = 0; i < 4; i++) body.ball((i % 2 ? 1 : -1) * 0.1, 0.4, -0.05 - i * 0.07, 0.03, 0.015, 0.03, shade(ac, 1.2), { seg: 6, ring: 4 });
+    }
+    if (body.count) rig.parts.push(part(body, [0, 0, 0], 'body'));
+  }
+  if (boss) {
+    // Aura: esquirlas brillantes flotando a la espalda (se mueven con el cuerpo).
+    const a = new MeshBuilder(), h = rig.height;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * 6.28, r = rig.shadow * 1.5 + 0.05;
+      const f = a.count;
+      a.lathe(0, 0, [[0.045, 0], [0.03, 0.1], [0, 0.26]], i % 2 ? gold : ac, { seg: 5 });
+      emissive(a, f);
+      a.rotate(f, 0, 0, 0, 0, 0, Math.cos(ang) * r, h * (0.35 + (i % 3) * 0.22), Math.sin(ang) * r - 0.15);
+    }
+    rig.parts.push(part(a, [0, 0, 0], 'body'));
+    rig.shadow *= 1.15;
+  }
 }

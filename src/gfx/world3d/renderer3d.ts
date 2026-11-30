@@ -24,6 +24,7 @@ import { captureStyle, confetti, easeOut, lidMatrix, orbMatrix, orbMeshes, runeR
 import { mapCapFrame, type MapCapFrame, type MapCapGeo } from './mapcap';
 import type { PetType } from '@/data/schema';
 import { RangeFx } from './rangefx';
+import { npcHumanLook } from '../npcstyle';
 import { beastRig, chestModel, humanoidRig, lootModel, oreModel, staticModel, type Rig } from './models';
 import { rigMatrices, rigPose, type AnimState } from './anim';
 import { crystalMotion, gemModel, npcHasShop, npcSignal, runeRingModel, SIGNAL_COLOR, type SignalKind } from './signals';
@@ -1173,7 +1174,7 @@ export class Renderer3D {
     for (const n of game.npcs) {
       if (!game.isVisible(n.x, n.y)) continue;
       const l = (n as NpcDef).look;
-      const r = this.rig(`n:${n.id}`, () => humanoidRig({ skin: l.skin ?? '#d9a67a', hair: l.hair ?? '#3a2418', cloth: l.cloth, clothDark: l.clothDark, pants: l.pants, hat: l.hat, overlay: l.overlay }));
+      const r = this.rig(`n:${n.id}`, () => humanoidRig(npcHumanLook(l, (n as NpcDef).title, n.id)));
       const near = Math.hypot(n.x - v.rx, n.y - v.ry) < 5;
       const an = this.animOf(n, n.x + 0.5, n.y + 0.5, dt, near ? face : { x: n.x + 0.5 + (n.facingLeft ? -1 : 1), z: n.y + 1.6 });
       const mark = game.npcMarker(n.id);
@@ -1191,7 +1192,7 @@ export class Renderer3D {
       const wild = en.def.pet ? PET_SPECIES.get(en.def.pet.species) : undefined;
       const look = wild ? lookOf(wild, en.def.pet?.shiny) : en.def.look;
       const ov = wild ? undefined : en.def.look.overlay;
-      const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov));
+      const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov, wild ? undefined : { family: en.def.family, boss: en.def.boss, crown: en.def.look.crown }));
       const an = this.animOf(en, en.rx + 0.5, en.ry + 0.5, dt, en.alerted ? face : undefined);
       const bump = lungeOffset(en.bumpT) / 16 * 2.2;
       const sc = en.def.boss ? 1.55 : 1.12;
