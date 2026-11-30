@@ -1110,3 +1110,8 @@ Decisiones (sin preguntar):
 - Los compañeros siguen con su ataque simple; las mascotas mantienen su sistema (heridas, cuidador).
 - Versión 0.30.0 (0.29.0 ya la usó la rama de runas).
 
+
+
+## Mapas (v0.31)
+
+Los mapas del mundo y de la zona se abren **centrados** (`fitBounds`): todo lo descubierto, o la zona entera, con margen homogéneo; en zonas enormes se centra en el jugador con zoom legible y «Ver todo» aleja. Cada rótulo va **junto a su icono** (`placeLabels`, sin solapes ni recortes, 2 líneas o abreviado si hace falta) y cada lugar usa el icono de su tipo (`iconForKind`). Decisión: el encuadre inicial del mundo no amplía por encima de ×2,6 (×1,6 con 1–2 lugares) ni baja de ×0,5 para mantener legibilidad.

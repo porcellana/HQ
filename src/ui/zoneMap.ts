@@ -7,10 +7,13 @@ import type { Game } from '@/game/game';
 import { npcMarker } from '@/game/quests/quests';
 import { zoneCarto, parchmentTexture } from '@/gfx/carto';
 import { drawBadge, drawPlayerMarker, type BadgeKind } from '@/gfx/mapIcons';
-import { drawCompass, drawFrame, drawLabel, drawScaleBar, dottedRoute, type LabelBox } from '@/gfx/mapFrame';
+import { LABEL_FONT, LABEL_PAD, drawCartouche, drawLeader, drawScaleBar, dottedRoute, frameLayer } from '@/gfx/mapFrame';
+import { exitLabel, fitBounds, labelVariants, leaderOf, placeLabels, type Dir, type LabelItem, type Rect } from '@/game/world/mapLayout';
+import { getZoneDef } from '@/data/registry';
 import { findPath, pathNodeBudget } from '@/engine/pathfinding';
 import { LAYER_LABEL, MAP_LAYERS, parseLayers, type MapLayer } from '@/game/world/fastTravel';
 import { h } from './dom';
+import './v031.css';
 import { iconEl } from './icons';
 
 interface Target { x: number; y: number; label: string }
@@ -24,6 +27,9 @@ interface Poi {
   prio: number;
   dim?: boolean;
   pulse?: boolean;
+  /** Si es una salida pegada a un borde: hacia dónde colocar su rótulo. */
+  dirs?: readonly Dir[];
+  door?: boolean;
 }
 
 const KEY = 'ecos.maplayers';
@@ -71,12 +77,13 @@ export function zoneMapScreen(
     chips.append(b);
   }
 
-  const place = zone.def.generated;
-  const sub = [zone.def.kind === 'dungeon' ? 'Mazmorra' : zone.def.kind === 'interior' ? 'Interior' : zone.def.kind === 'town' ? 'Asentamiento' : 'Tierras salvajes', zone.def.level ? `nivel ${zone.def.level}` : ''].filter(Boolean).join(' · ');
-  void place;
+  const gen = zone.def.generated;
+  const PLACE_NAME: Record<string, string> = { wild: 'Tierras salvajes', aldea: 'Aldea', pueblo: 'Pueblo', ciudad: 'Ciudad', campamento: 'Campamento', ruinas: 'Ruinas', cueva: 'Cueva', mazmorra: 'Mazmorra' };
+  const kindName = zone.def.kind === 'interior' ? 'Interior' : zone.def.kind === 'dungeon' ? (gen?.place === 'cueva' || /cueva|cavern|gruta/i.test(zone.def.name) ? 'Cueva' : 'Mazmorra') : gen ? PLACE_NAME[gen.place] ?? 'Lugar' : zone.def.kind === 'town' ? (/^aldea/i.test(zone.def.name) ? 'Aldea' : /^pueblo/i.test(zone.def.name) ? 'Pueblo' : /^(ciudad|puerto)/i.test(zone.def.name) ? 'Ciudad' : 'Asentamiento') : 'Tierras salvajes';
+  const sub = [kindName, zone.def.level ? `nivel ${zone.def.level}` : '', `${zone.width}×${zone.height}`].filter(Boolean).join(' · ');
   const root = h('div', { class: 'screen map-screen' }, [
     h('div', { class: 'map-top' }, [
-      h('div', { class: 'map-title' }, [h('b', { text: zone.def.name }), h('small', { text: sub })]),
+      h('div', { class: 'map-title' }, [h('b', { text: zone.def.name.replace(/\s*·\s*Interior$/i, '') }), h('small', { text: sub })]),
       h('button', { class: 'map-close', text: '✕', attrs: { 'aria-label': 'Cerrar' }, onClick: onClose }),
     ]),
     canvas,
@@ -87,6 +94,7 @@ export function zoneMapScreen(
         h('button', { class: 'mini big', attrs: { 'aria-label': 'Alejar' }, onClick: () => zoomBy(1 / 1.5) }, [iconEl('minus')]),
         h('button', { class: 'mini big', attrs: { 'aria-label': 'Acercar' }, onClick: () => zoomBy(1.5) }, [iconEl('plus')]),
         h('button', { class: 'mini big', attrs: { 'aria-label': 'Centrar en mí' }, onClick: () => centerOn(game.view.rx, game.view.ry) }, [iconEl('compass')]),
+        h('button', { class: 'mini big', attrs: { 'aria-label': 'Ver toda la zona' }, onClick: () => fitAll(false, true) }, [iconEl('reset')]),
         h('button', { class: 'mini big wide', attrs: { 'aria-label': 'Mapa del mundo y viaje rápido' }, onClick: onWorld }, [iconEl('compass'), h('span', { text: 'Mundo' })]),
         goBtn,
       ]),
@@ -119,6 +127,38 @@ export function zoneMapScreen(
     const tx = (ax - w / 2) / base.s + base.cx, ty = (ay - hh / 2) / base.s + base.cy;
     base.s = ns; base.cx = tx - (ax - w / 2) / ns; base.cy = ty - (ay - hh / 2) / ns;
     clampCenter(base);
+    if (instant) { tgt.s = view.s; tgt.cx = view.cx; tgt.cy = view.cy; }
+  };
+
+  /** Encuadre de toda la zona centrada; en zonas enormes, centrado en el jugador con zoom legible. */
+  /** Rectángulo explorado (con niebla); null si no hay niebla o todo está a la vista. */
+  const exploredBounds = (): { x0: number; y0: number; x1: number; y1: number } | null => {
+    if (!game.fogActive) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let y = 0; y < zone.height; y++) for (let x = 0; x < zone.width; x++) if (game.isExplored(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+  };
+  const fitAll = (instant = false, everything = false) => {
+    const { w, h: hh } = size();
+    let content = { x0: 0, y0: 0, x1: zone.width, y1: zone.height };
+    let minZoom = everything ? 0 : 6;
+    if (!everything) {
+      // Con niebla se encuadra lo explorado (centrado), con un mínimo de 14×14 casillas para no ampliar de más.
+      const eb = exploredBounds();
+      if (eb) {
+        const pad = 3;
+        let { x0, y0, x1, y1 } = { x0: eb.x0 - pad, y0: eb.y0 - pad, x1: eb.x1 + pad, y1: eb.y1 + pad };
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, mw = Math.max(x1 - x0, 14), mh = Math.max(y1 - y0, 14);
+        x0 = cx - mw / 2; x1 = cx + mw / 2; y0 = cy - mh / 2; y1 = cy + mh / 2;
+        content = { x0, y0, x1, y1 };
+        minZoom = 8;
+      }
+    }
+    const f = fitBounds(content, { w, h: hh }, { margin: 0.03, minMarginPx: 20, minZoom, maxZoom: 30 });
+    const tgtView = f.fits ? { cx: f.cx, cy: f.cy, s: f.scale } : { cx: game.view.rx + 0.5, cy: game.view.ry + 0.5, s: 11 };
+    const v = instant ? view : tgt;
+    v.s = tgtView.s; v.cx = tgtView.cx; v.cy = tgtView.cy;
+    clampCenter(v);
     if (instant) { tgt.s = view.s; tgt.cx = view.cx; tgt.cy = view.cy; }
   };
 
@@ -197,12 +237,25 @@ export function zoneMapScreen(
   const collectPois = (): Poi[] => {
     const out: Poi[] = [];
     const goal = game.questGoal;
-    const seen = new Set<string>();
+    const groups = new Map<string, { tiles: Array<{ x: number; y: number }>; e: (typeof zone.exits)[number] }>();
     for (const e of zone.exits) {
-      if (seen.has(e.digit) || !game.isExplored(e.x, e.y)) continue;
-      seen.add(e.digit);
+      if (!game.isExplored(e.x, e.y)) continue;
+      const g = groups.get(e.digit);
+      if (g) g.tiles.push({ x: e.x, y: e.y }); else groups.set(e.digit, { tiles: [{ x: e.x, y: e.y }], e });
+    }
+    const said = new Set<string>();
+    for (const { tiles, e } of groups.values()) {
       const isGoal = goal?.exitTo === e.to;
-      out.push({ layer: 'salidas', kind: isGoal ? 'exitGoal' : 'exit', x: e.x, y: e.y, label: e.door ? undefined : (e.label ?? e.to), prio: isGoal ? 9 : e.door ? 2 : 6, pulse: isGoal });
+      // Centro de las casillas de la salida (una salida puede ocupar varias).
+      const cx = tiles.reduce((a, q) => a + q.x, 0) / tiles.length, cy = tiles.reduce((a, q) => a + q.y, 0) / tiles.length;
+      let label: string | undefined;
+      if (e.door) label = e.label && e.label !== 'Salir' ? e.label : undefined;
+      else { label = exitLabel(e.label, getZoneDef(e.to)?.name); if (said.has(label)) label = undefined; else said.add(label); }
+      const dirs: Dir[] | undefined = e.door ? undefined
+        : cx < zone.width * 0.12 ? ['right', 'belowRight', 'below', 'above']
+          : cx > zone.width * 0.88 ? ['left', 'belowLeft', 'below', 'above']
+            : cy > zone.height * 0.88 ? ['above', 'aboveRight', 'aboveLeft', 'left', 'right'] : undefined;
+      out.push({ layer: 'salidas', kind: isGoal ? 'exitGoal' : 'exit', x: cx, y: cy, label, prio: isGoal ? 9 : e.door ? 2 : 6, pulse: isGoal, dirs, door: !!e.door });
     }
     for (const n of game.npcs) {
       if (!game.isExplored(n.x, n.y)) continue;
@@ -235,6 +288,13 @@ export function zoneMapScreen(
   let heading = 0;
   let prevPos = { x: game.view.rx, y: game.view.ry };
 
+  const widths = new Map<string, number>();
+  const measure = (c2: CanvasRenderingContext2D, txt: string, size: number): number => {
+    const k = `${size}|${txt}`; let v = widths.get(k);
+    if (v === undefined) { c2.font = LABEL_FONT(size); v = c2.measureText(txt).width; widths.set(k, v); }
+    return v;
+  };
+
   const draw = () => {
     if (!root.isConnected) return;
     const now = performance.now();
@@ -243,11 +303,7 @@ export function zoneMapScreen(
     t += dt;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const { w, h: hh } = size();
-    if (!view.s) {
-      view.s = tgt.s = Math.max(minScale(), Math.min(24, Math.min(w, hh) / 13));
-      view.cx = tgt.cx = game.view.rx + 0.5; view.cy = tgt.cy = game.view.ry + 0.5;
-      clampCenter(view); clampCenter(tgt);
-    }
+    if (!view.s) fitAll(true);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hh * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr); }
     // Suavizado exponencial hacia el destino + inercia del arrastre.
     if (pointers.size === 0) {
@@ -274,8 +330,11 @@ export function zoneMapScreen(
     ctx.drawImage(carto.base, ox, oy, zone.width * s, zone.height * s);
     const fog = carto.fogLayer(game.fogVersion, game.fogActive, (x, y) => game.isExplored(x, y), (x, y) => game.isVisible(x, y));
     if (fog) ctx.drawImage(fog, ox, oy, zone.width * s, zone.height * s);
-    // Borde del mapa
-    ctx.strokeStyle = 'rgba(58,36,14,0.85)'; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, zone.width * s, zone.height * s);
+    // Borde del mapa: filete doble de tinta con marcas en las esquinas.
+    ctx.strokeStyle = 'rgba(58,36,14,0.9)'; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, zone.width * s, zone.height * s);
+    ctx.strokeStyle = 'rgba(58,36,14,0.55)'; ctx.lineWidth = 0.8; ctx.strokeRect(ox - 4, oy - 4, zone.width * s + 8, zone.height * s + 8);
+    ctx.fillStyle = 'rgba(58,36,14,0.9)';
+    for (const [qx, qy] of [[ox - 4, oy - 4], [ox + zone.width * s + 4, oy - 4], [ox - 4, oy + zone.height * s + 4], [ox + zone.width * s + 4, oy + zone.height * s + 4]] as const) { ctx.beginPath(); ctx.arc(qx, qy, 2.2, 0, Math.PI * 2); ctx.fill(); }
 
     // Ruta de la misión
     const goal = game.questGoal;
@@ -286,13 +345,13 @@ export function zoneMapScreen(
 
     // Insignias por capas (ordenadas por y para solapar bien) y etiquetas con prioridad.
     const pois = collectPois().filter((p) => layers[p.layer]);
-    const r = Math.max(8, Math.min(14, s * 0.46));
+    const r = Math.max(6.5, Math.min(13, s * 0.4));
     const onScreen = (p: { x: number; y: number }) => p.x > -20 && p.y > -20 && p.x < w + 20 && p.y < hh + 20;
     const sorted = [...pois].sort((a, b) => a.y - b.y);
     for (const p of sorted) {
       const c = at(p.x, p.y);
       if (!onScreen(c)) continue;
-      drawBadge(ctx, p.kind, c.x, c.y, r, { dim: p.dim, pulse: p.pulse ? (t * 0.9) % 1 : 0 });
+      drawBadge(ctx, p.kind, c.x, c.y, p.door ? r * 0.8 : r, { dim: p.dim, pulse: p.pulse ? (t * 0.9) % 1 : 0 });
     }
     // Selección
     if (target) {
@@ -310,24 +369,37 @@ export function zoneMapScreen(
     const pc = at(pp.x, pp.y);
     drawPlayerMarker(ctx, pc.x, pc.y, Math.max(9, Math.min(15, s * 0.5)), heading, t);
 
-    // Etiquetas
-    const placed: LabelBox[] = [];
-    const all = [...pois].sort((a, b) => b.prio - a.prio);
-    const showAll = s >= 11;
-    for (const p of all) {
-      if (!p.label) continue;
-      if (!showAll && p.prio < 6) continue;
-      const c = at(p.x, p.y);
-      if (!onScreen(c)) continue;
-      const col = p.kind === 'goal' || p.kind === 'exitGoal' ? '#1f5a14' : p.kind === 'quest' || p.kind === 'turnin' ? '#6a4400' : '#3a2410';
-      drawLabel(ctx, placed, p.label, c.x, c.y + r + 3, { w, h: hh }, { color: col, size: 11, force: p.prio >= 9 });
+    // Etiquetas: una por elemento, junto a su icono y sin solapes (prioridad por importancia).
+    {
+      const items: LabelItem[] = [];
+      const showAll = s >= 11, showDoors = s >= 8;
+      const maxW = Math.min(170, w * 0.46);
+      for (const p of pois) {
+        const c = at(p.x, p.y);
+        if (!onScreen(c)) continue;
+        const rr = p.door ? r * 0.8 : r;
+        const want = !!p.label && (p.door ? showDoors : p.prio >= 6 || showAll);
+        const vars = want ? labelVariants(p.label!, (txt) => measure(ctx, txt, 11), 13, LABEL_PAD.x, LABEL_PAD.y, maxW) : [];
+        items.push({ id: `${p.kind}:${p.x},${p.y}`, ax: c.x, ay: c.y, iw: rr, ih: rr, prio: p.prio + (p.label ? 0 : -50), variants: vars, must: p.prio >= 9, dirs: p.dirs ? [...p.dirs, 'below', 'above', 'right', 'left'] : undefined });
+      }
+      const obstacles: Rect[] = [{ x: w - 66, y: 8, w: 60, h: 92 }, { x: 10, y: hh - 44, w: 150, h: 36 }];
+      if (game.fogActive) obstacles.push({ x: w - 230, y: hh - 46, w: 210, h: 24 });
+      const res = placeLabels(items, { x0: 12, y0: 12, x1: w - 12, y1: hh - 12 }, { obstacles });
+      const byKey = new Map(pois.map((p) => [`${p.kind}:${p.x},${p.y}`, p]));
+      const byItem = new Map(items.map((i) => [i.id, i]));
+      for (const pl of res.placed) { const it = byItem.get(pl.id), ld = it ? leaderOf(it, pl) : null; if (ld) drawLeader(ctx, ld); }
+      for (const pl of res.placed) {
+        const p = byKey.get(pl.id);
+        if (!p || !p.label) continue;
+        const col = p.kind === 'goal' || p.kind === 'exitGoal' ? '#1f5a14' : p.kind === 'quest' || p.kind === 'turnin' ? '#6a4400' : '#3a2410';
+        drawCartouche(ctx, pl, { size: 11, color: col });
+      }
     }
     // Adornos
-    drawFrame(ctx, w, hh);
-    drawCompass(ctx, w - 40, 78, 24, 0);
+    ctx.drawImage(frameLayer(w, hh, dpr, { x: w - 38, y: 46, r: 21 }), 0, 0, w, hh);
     const per = [2, 5, 10, 20, 50].find((n) => n * s >= 48) ?? 50;
     drawScaleBar(ctx, 20, hh - 24, per * s, `${per} casillas`);
-    if (game.fogActive) { ctx.fillStyle = 'rgba(58,36,14,0.8)'; ctx.font = 'italic 10px Georgia, serif'; ctx.textAlign = 'right'; ctx.fillText('Lo no explorado queda en blanco', w - 16, hh - 18); }
+    if (game.fogActive) { ctx.fillStyle = 'rgba(58,36,14,0.8)'; ctx.font = 'italic 10px Georgia, serif'; ctx.textAlign = 'right'; ctx.fillText('Lo no explorado queda en blanco', w - 26, hh - 30); }
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);

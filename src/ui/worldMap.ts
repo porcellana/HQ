@@ -8,9 +8,11 @@ import { activeSeed } from '@/game/world/procgen';
 import { atlasBounds, atlasPlaces, atlasRoads, baseZoneId, cellOfZone, checkFastTravel, fastTravelRoute, pointAlong, sizeIconScale, sizeLabel, travelCost, type AtlasPlace } from '@/game/world/fastTravel';
 import { CP, buildAtlasTerrain, cellPx, roadPoints, type AtlasLayout } from '@/gfx/atlas';
 import { parchmentTexture } from '@/gfx/carto';
-import { drawCompass, drawFrame, drawLabel, dottedRoute, type LabelBox } from '@/gfx/mapFrame';
-import { drawBadge, drawPlaceGlyph, drawPlayerMarker, drawWaypoint, type PlaceGlyph } from '@/gfx/mapIcons';
+import { LABEL_FONT, LABEL_PAD, drawCartouche, drawLeader, dottedRoute, frameLayer } from '@/gfx/mapFrame';
+import { drawBadge, drawHereArrow, drawPlaceGlyph, drawPlayerMarker, drawWaypoint, type PlaceGlyph } from '@/gfx/mapIcons';
+import { boundsOf, fitBounds, iconForKind, kindPriority, labelVariants, leaderOf, placeLabels, type LabelItem, type Rect } from '@/game/world/mapLayout';
 import { h } from './dom';
+import './v031.css';
 import { iconEl } from './icons';
 import { MapView } from './mapView';
 
@@ -54,6 +56,12 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
   const terrain = buildAtlasTerrain(places, roads, lay);
   const byId = new Map(places.map((p) => [p.id, p]));
   const TW = terrain.width, TH = terrain.height;
+  const widths = new Map<string, number>();
+  const measure = (ctx: CanvasRenderingContext2D, txt: string, size: number): number => {
+    const k = `${size}|${txt}`; let v = widths.get(k);
+    if (v === undefined) { ctx.font = LABEL_FONT(size); v = ctx.measureText(txt).width; widths.set(k, v); }
+    return v;
+  };
 
   const canvas = h('canvas', { class: 'map-canvas wm-canvas' });
   const card = h('div', { class: 'wm-card' });
@@ -67,21 +75,41 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     ]),
     canvas,
     card,
-    h('div', { class: 'map-chips wm-legend' }, ([['aldea', 'Aldea'], ['ciudad', 'Ciudad'], ['cueva', 'Cueva'], ['mazmorra', 'Mazmorra'], ['ruinas', 'Ruinas'], ['campamento', 'Campamento'], ['viaje', 'Viaje rápido'], ['camino', 'Camino']] as const).map(([k, l]) =>
+    h('div', { class: 'map-chips wm-legend' }, ([['aldea', 'Aldea'], ['pueblo', 'Pueblo'], ['ciudad', 'Ciudad'], ['puerto', 'Puerto'], ['bosque', 'Bosque'], ['montana', 'Montaña'], ['cueva', 'Cueva'], ['mazmorra', 'Mazmorra'], ['ruinas', 'Ruinas'], ['campamento', 'Campamento'], ['viaje', 'Viaje rápido'], ['camino', 'Camino']] as const).map(([k, l]) =>
       h('span', { class: 'map-chip static' }, [legendCanvas(k), h('span', { text: l })]))),
     h('div', { class: 'map-bottom' }, [
       h('div', { class: 'map-buttons' }, [
         h('button', { class: 'mini big', attrs: { 'aria-label': 'Alejar' }, onClick: () => view.zoomBy(1 / 1.5) }, [iconEl('minus')]),
         h('button', { class: 'mini big', attrs: { 'aria-label': 'Acercar' }, onClick: () => view.zoomBy(1.5) }, [iconEl('plus')]),
         h('button', { class: 'mini big wide', attrs: { 'aria-label': 'Centrar en mi posición' }, onClick: () => focus(here) }, [iconEl('compass'), h('span', { text: 'Mi posición' })]),
+        h('button', { class: 'mini big wide', attrs: { 'aria-label': 'Ver todo el mapa' }, onClick: () => fitAll(false, true) }, [iconEl('reset'), h('span', { text: 'Ver todo' })]),
       ]),
     ]),
     fade,
   ]);
 
-  const view = new MapView(canvas, { x0: 0, y0: 0, x1: TW, y1: TH }, () => Math.min((canvas.clientWidth || 360) / TW, (canvas.clientHeight || 500) / TH) * 0.55, 5);
+  let fitScale = 0.3;
+  const view = new MapView(canvas, { x0: 0, y0: 0, x1: TW, y1: TH }, () => Math.min(Math.min((canvas.clientWidth || 360) / TW, (canvas.clientHeight || 500) / TH) * 0.55, fitScale * 0.8), 5);
   const posOf = (p: { cx: number; cy: number }) => cellPx(lay, p.cx, p.cy);
-  const focus = (id: string) => { const c = cellOfZone(id); if (!c) return; const p = posOf(c); view.goTo(p.x, p.y, Math.max(view.scaleTarget, 1.3)); };
+  const focus = (id: string) => { const c = cellOfZone(id); if (!c) return; const p = posOf(c); view.goTo(p.x, p.y); };
+  /** Encuadre que deja TODO lo descubierto (y el objetivo) centrado en el visor. */
+  const computeFit = (w: number, hh: number, minZoom = 0.5) => {
+    const pts = places.filter((p) => p.discovered || p.id === goalId).map(posOf);
+    if (goalCell) pts.push(posOf(goalCell));
+    if (!pts.length) pts.push({ x: TW / 2, y: TH / 2 });
+    const content = boundsOf(pts, CP * 0.62, CP * 0.62);
+    const f = fitBounds(content, { w, h: hh }, { margin: 0.05, minMarginPx: 18, minZoom, maxZoom: places.filter((p) => p.discovered).length > 2 ? 2.6 : 1.6 });
+    return { f, content };
+  };
+  const fitAll = (instant = false, everything = false) => {
+    const { w, h: hh } = view.size;
+    const { f } = computeFit(w, hh, everything ? 0.05 : 0.5);
+    fitScale = f.scale;
+    const hp = byId.get(here);
+    // Si no cabe con legibilidad se centra en el jugador con el zoom mínimo legible.
+    const c = f.fits || !hp ? { x: f.cx, y: f.cy } : posOf(hp);
+    if (instant) view.jump(c.x, c.y, f.scale); else view.goTo(c.x, c.y, f.scale);
+  };
 
   let selected: string | null = null;
   let travel: { pts: Array<{ x: number; y: number }>; t: number; dur: number; to: AtlasPlace; hours: number; done: boolean } | null = null;
@@ -96,7 +124,11 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     const def = getZoneDef(p.id);
     const kind = KIND_LABEL[p.place] ?? 'Lugar';
     const goal = goalId === p.id;
+    const ico = legendCanvas(p.discovered ? iconForKind(p.place, p.biome, p.name) : 'wild');
+    ico.className = 'wm-ico'; ico.width = ico.height = 76;
+    if (p.discovered) { const x = ico.getContext('2d')!; x.clearRect(0, 0, 76, 76); drawPlaceGlyph(x, iconForKind(p.place, p.biome, p.name), 38, 42, 56); }
     const head = h('div', { class: 'wm-head' }, [
+      ico,
       h('b', { text: p.discovered ? p.name : 'Región inexplorada' }),
       h('button', { class: 'wm-x', text: '✕', attrs: { 'aria-label': 'Cerrar ficha' }, onClick: () => select(null) }),
     ]);
@@ -107,7 +139,7 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
       return;
     }
     card.append(h('div', { class: 'wm-tags' }, [
-      h('span', { class: 'wm-tag', text: kind }), h('span', { class: 'wm-tag', text: p.biomeName }),
+      h('span', { class: 'wm-tag kind', text: kind }), h('span', { class: 'wm-tag', text: p.biomeName }),
       def?.level ? h('span', { class: 'wm-tag', text: `Nivel ${def.level}` }) : null,
       h('span', { class: 'wm-tag', text: `${sizeLabel(p.size)} · ${p.size.w}×${p.size.h}` }),
       p.waypoint ? h('span', { class: 'wm-tag wp', text: 'Punto de viaje' }) : null,
@@ -169,16 +201,7 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const { w, h: hh } = view.size;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hh * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr); }
-    if (!inited) {
-      inited = true;
-      const hp = byId.get(here);
-      const fit = Math.min(w / TW, hh / TH) * 0.97;
-      const known = places.filter((p) => p.discovered);
-      const minX = Math.min(...known.map((p) => posOf(p).x)), maxX = Math.max(...known.map((p) => posOf(p).x));
-      const minY = Math.min(...known.map((p) => posOf(p).y)), maxY = Math.max(...known.map((p) => posOf(p).y));
-      const sc = Math.max(fit, Math.min(1.6, Math.min(w / (maxX - minX + CP * 1.6), hh / (maxY - minY + CP * 1.6))));
-      view.jump(hp ? posOf(hp).x : TW / 2, hp ? posOf(hp).y : TH / 2, sc);
-    }
+    if (!inited) { inited = true; fitAll(true); }
     // Viaje: avanza el marcador y la cámara lo sigue.
     let marker: { x: number; y: number; ang: number } | null = null;
     let prog = 0;
@@ -195,25 +218,22 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = ctx.createPattern(parchmentTexture(), 'repeat')!; ctx.fillRect(0, 0, w, hh);
-    ctx.fillStyle = 'rgba(70,45,20,0.28)'; ctx.fillRect(0, 0, w, hh);
+    ctx.fillStyle = 'rgba(80,55,25,0.16)'; ctx.fillRect(0, 0, w, hh);
     const s = view.s;
     const o = view.toScreen(0, 0);
-    ctx.save(); ctx.shadowColor = 'rgba(30,18,6,0.55)'; ctx.shadowBlur = 20; ctx.fillStyle = '#d9c590'; ctx.fillRect(o.x, o.y, TW * s, TH * s); ctx.restore();
     ctx.drawImage(terrain, o.x, o.y, TW * s, TH * s);
     const sc = (p: { x: number; y: number }) => ({ x: o.x + p.x * s, y: o.y + p.y * s });
 
-    const gl = Math.max(26, Math.min(64, CP * 0.62 * s));
-    const placed: LabelBox[] = [];
+    const gl = Math.max(24, Math.min(60, CP * 0.54 * s));
     // Lugares (de abajo arriba para solapar bien)
     const known = places.filter((p) => p.discovered).sort((a, c) => a.cy - c.cy);
+    const glyphOf = (p: AtlasPlace) => iconForKind(p.place, p.biome, p.name);
+    const sizeOf = (p: AtlasPlace) => gl * sizeIconScale(p.size);
     for (const p of known) {
       const c = sc(posOf(p));
       if (c.x < -60 || c.y < -60 || c.x > w + 60 || c.y > hh + 60) continue;
-      if (p.place === 'wild') {
-        ctx.fillStyle = 'rgba(244,232,196,0.9)'; ctx.strokeStyle = 'rgba(58,36,14,0.9)'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(3.5, gl * 0.1), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else drawPlaceGlyph(ctx, p.place as PlaceGlyph, c.x, c.y, gl * sizeIconScale(p.size));
-      if (p.waypoint) drawWaypoint(ctx, c.x + gl * 0.42, c.y - gl * 0.42, Math.max(5, gl * 0.14), t);
+      drawPlaceGlyph(ctx, glyphOf(p), c.x, c.y, sizeOf(p));
+      if (p.waypoint) drawWaypoint(ctx, c.x + sizeOf(p) * 0.46, c.y - sizeOf(p) * 0.42, Math.max(5, gl * 0.14), t);
     }
     // Ruta del viaje
     if (travel) {
@@ -230,20 +250,36 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     if (goalCell && goalId !== here) { const c = sc(posOf(goalCell)); drawBadge(ctx, 'goal', c.x, c.y - gl * 0.5, 13, { pulse: (t * 0.9) % 1 }); }
     // Selección
     if (selected) { const p = byId.get(selected); if (p) { const c = sc(posOf(p)); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.beginPath(); ctx.arc(c.x, c.y, gl * 0.62 + 2 * Math.sin(t * 6), 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0; } }
-    // Tú
+    // Tú: flecha dorada que flota sobre tu lugar (o el marcador en pleno viaje).
     const hp = byId.get(here);
     if (marker) { const m = sc(marker); drawPlayerMarker(ctx, m.x, m.y, 13, marker.ang + Math.PI / 2, t); }
-    else if (hp) { const c = sc(posOf(hp)); drawPlayerMarker(ctx, c.x, c.y + gl * 0.48, 11, 0, t); }
-    // Etiquetas con prioridad: objetivo, tu zona, seleccionada, luego el resto.
-    const order = [...known].sort((a, c) => (c.id === selected ? 3 : c.id === here ? 2 : c.id === goalId ? 2 : c.waypoint ? 1 : 0) - (a.id === selected ? 3 : a.id === here ? 2 : a.id === goalId ? 2 : a.waypoint ? 1 : 0));
-    for (const p of order) {
-      const c = sc(posOf(p));
-      if (c.x < -40 || c.y < -40 || c.x > w + 40 || c.y > hh + 40) continue;
-      const pri = p.id === selected || p.id === here || p.id === goalId;
-      drawLabel(ctx, placed, p.name, c.x, c.y + gl * 0.52 + (p.id === here ? 12 : 0), { w, h: hh }, { size: s > 1.2 ? 12 : 11, color: p.id === here ? '#6a3a00' : '#3a2410', force: pri });
+    else if (hp) { const c = sc(posOf(hp)); drawHereArrow(ctx, c.x, c.y - sizeOf(hp) * 0.55, Math.max(9, gl * 0.2), t); }
+    // Etiquetas: siempre bajo su icono, sin solapes (prioridad: aquí > objetivo > ficha > ciudades > aldeas > resto).
+    {
+      const fs = s > 1.2 ? 12 : 11;
+      const items: LabelItem[] = [];
+      const obstacles: Rect[] = [{ x: w - 70, y: 10, w: 62, h: 76 }];
+      const maxW = Math.min(150, w * 0.42);
+      for (const p of known) {
+        const c = sc(posOf(p));
+        if (c.x < -40 || c.y < -40 || c.x > w + 40 || c.y > hh + 40) continue;
+        const sz = sizeOf(p);
+        const pri = p.id === here ? 100 : p.id === selected ? 95 : p.id === goalId ? 90 : kindPriority(p.place) + (p.waypoint ? 0.5 : 0);
+        const vars = labelVariants(p.name, (txt) => measure(ctx, txt, fs), fs + 2, LABEL_PAD.x, LABEL_PAD.y, maxW);
+        const up = p.id === here ? sz * 0.5 : 0;
+        if (p.id === here) obstacles.push({ x: c.x - 9, y: c.y - sz * 0.55 - gl * 0.4, w: 18, h: gl * 0.4 });
+        items.push({ id: p.id, ax: c.x, ay: c.y, iw: sz * 0.5, ih: sz * 0.5 + up * 0, prio: pri, variants: vars, must: pri >= 90, dirs: ['below', 'belowRight', 'belowLeft', 'right', 'left', 'above', 'aboveRight', 'aboveLeft'] });
+      }
+      if (goalCell && goalId !== here) { const c = sc(posOf(goalCell)); obstacles.push({ x: c.x - 13, y: c.y - gl * 0.5 - 13, w: 26, h: 26 }); }
+      const res = placeLabels(items, { x0: 12, y0: 12, x1: w - 12, y1: hh - 12 }, { obstacles });
+      const byItem = new Map(items.map((i) => [i.id, i]));
+      for (const pl of res.placed) { const it = byItem.get(pl.id), ld = it ? leaderOf(it, pl) : null; if (ld) drawLeader(ctx, ld); }
+      for (const pl of res.placed) {
+        const pid = pl.id;
+        drawCartouche(ctx, pl, { size: fs, color: pid === here ? '#6a3a00' : pid === goalId ? '#1f5a14' : '#3a2410', accent: pid === here ? '#b8860b' : undefined });
+      }
     }
-    drawFrame(ctx, w, hh);
-    drawCompass(ctx, w - 40, 76, 24, 0);
+    ctx.drawImage(frameLayer(w, hh, dpr, { x: w - 40, y: 52, r: 22 }), 0, 0, w, hh);
     if (travel) {
       const txt = `Viajando a ${travel.to.name} · ${Math.max(0, Math.round(travel.hours * Math.min(1, travel.t / travel.dur)))} / ${travel.hours} h`;
       ctx.font = '700 13px Georgia, serif';

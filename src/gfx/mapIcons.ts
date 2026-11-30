@@ -1,4 +1,5 @@
 /** Iconos vectoriales (canvas 2D) para los mapas: insignias de la zona y símbolos de lugares del atlas. */
+import type { PlaceIcon } from '@/game/world/mapLayout';
 export type BadgeKind = 'npc' | 'quest' | 'turnin' | 'shop' | 'chest' | 'chestOpen' | 'ore' | 'exit' | 'exitGoal' | 'danger' | 'pet' | 'goal' | 'trap';
 
 export const BADGE_COLOR: Record<BadgeKind, string> = {
@@ -112,15 +113,56 @@ export function drawPlayerMarker(ctx: Ctx, x: number, y: number, r: number, ang:
   ctx.restore();
 }
 
-export type PlaceGlyph = 'aldea' | 'pueblo' | 'ciudad' | 'cueva' | 'mazmorra' | 'ruinas' | 'campamento' | 'nucleo' | 'wild';
+/** «Estás aquí»: flecha dorada que flota con halo pulsante; `(x,y)` es la punta (apunta hacia abajo). */
+export function drawHereArrow(ctx: Ctx, x: number, y: number, r: number, t: number): void {
+  ctx.save();
+  const bob = Math.sin(t * 3.2) * r * 0.22;
+  const k = (t * 1.1) % 1;
+  ctx.translate(x, y);
+  ctx.strokeStyle = `rgba(255,226,130,${0.65 * (1 - k)})`; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, r * 0.2, r * (0.6 + k * 1.3), r * (0.22 + k * 0.5), 0, 0, Math.PI * 2); ctx.stroke();
+  const gl = ctx.createRadialGradient(0, -r, 0, 0, -r, r * 2);
+  gl.addColorStop(0, 'rgba(255,226,130,0.5)'); gl.addColorStop(1, 'rgba(255,226,130,0)');
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, -r, r * 2, 0, Math.PI * 2); ctx.fill();
+  ctx.translate(0, bob);
+  ctx.shadowColor = 'rgba(30,18,6,0.6)'; ctx.shadowBlur = r * 0.5; ctx.shadowOffsetY = r * 0.2;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 0.78, -r * 1.05); ctx.lineTo(r * 0.28, -r * 1.05); ctx.lineTo(r * 0.28, -r * 1.9); ctx.lineTo(-r * 0.28, -r * 1.9); ctx.lineTo(-r * 0.28, -r * 1.05); ctx.lineTo(-r * 0.78, -r * 1.05); ctx.closePath();
+  const g = ctx.createLinearGradient(0, -r * 1.9, 0, 0);
+  g.addColorStop(0, '#fff3b0'); g.addColorStop(1, '#e8a818');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1.3, r * 0.15); ctx.strokeStyle = '#4a3208'; ctx.stroke();
+  ctx.restore();
+}
+
+export type PlaceGlyph = PlaceIcon | 'nucleo' | 'wild';
 
 const INK = '#3a2412';
+
+/** Árbol de tinta con volumen (copa redonda o pino). */
+function glyphTree(ctx: Ctx, x: number, y: number, h: number, pine: boolean, col = '#4f9440', dark = '#2f6a32'): void {
+  ctx.fillStyle = '#6b4a2a'; ctx.fillRect(x - h * 0.05, y - h * 0.22, h * 0.1, h * 0.24); ctx.strokeRect(x - h * 0.05, y - h * 0.22, h * 0.1, h * 0.24);
+  if (pine) {
+    for (let i = 0; i < 3; i++) {
+      const yy = y - h * 0.16 - i * h * 0.26, ww = h * (0.36 - i * 0.09);
+      ctx.fillStyle = i % 2 ? col : dark;
+      ctx.beginPath(); ctx.moveTo(x - ww, yy); ctx.lineTo(x, yy - h * 0.42); ctx.lineTo(x + ww, yy); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y - h * 0.55, h * 0.36, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(210,245,150,0.55)'; ctx.beginPath(); ctx.arc(x - h * 0.12, y - h * 0.67, h * 0.12, 0, Math.PI * 2); ctx.fill();
+  }
+}
 
 /** Símbolo de lugar para el atlas (tinta sobre pergamino, con relleno de color). `s` = ancho aproximado. */
 export function drawPlaceGlyph(ctx: Ctx, kind: PlaceGlyph, x: number, y: number, s: number): void {
   if (kind === 'wild') return;
   ctx.save();
   ctx.translate(x, y);
+  // Pedestal: sombra de suelo suave bajo el símbolo.
+  const gnd = ctx.createRadialGradient(0, s * 0.3, 0, 0, s * 0.3, s * 0.62);
+  gnd.addColorStop(0, 'rgba(60,38,14,0.28)'); gnd.addColorStop(1, 'rgba(60,38,14,0)');
+  ctx.fillStyle = gnd; ctx.beginPath(); ctx.ellipse(0, s * 0.3, s * 0.62, s * 0.2, 0, 0, Math.PI * 2); ctx.fill();
   ctx.lineWidth = Math.max(1, s * 0.06);
   ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.shadowColor = 'rgba(40,24,8,0.35)'; ctx.shadowBlur = s * 0.12; ctx.shadowOffsetY = s * 0.05;
@@ -161,6 +203,58 @@ export function drawPlaceGlyph(ctx: Ctx, kind: PlaceGlyph, x: number, y: number,
       ctx.fillStyle = '#c0553a'; ctx.beginPath(); ctx.moveTo(-s * 0.4, s * 0.3); ctx.lineTo(0, -s * 0.42); ctx.lineTo(s * 0.4, s * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#2a1a0e'; ctx.beginPath(); ctx.moveTo(-s * 0.1, s * 0.3); ctx.lineTo(0, -s * 0.02); ctx.lineTo(s * 0.1, s * 0.3); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#f2a23a'; ctx.beginPath(); ctx.arc(s * 0.5, s * 0.26, s * 0.07, 0, Math.PI * 2); ctx.fill();
+      break;
+    case 'bosque':
+      glyphTree(ctx, -s * 0.3, s * 0.3, s * 0.78, true); glyphTree(ctx, s * 0.3, s * 0.32, s * 0.7, true, '#468a46', '#2c6038'); glyphTree(ctx, 0, s * 0.38, s * 0.9, true, '#4f9a4c', '#2f6e3a');
+      break;
+    case 'claro':
+      ctx.strokeStyle = 'rgba(58,110,40,0.9)'; ctx.lineWidth = Math.max(1, s * 0.05);
+      for (const gx of [-0.34, -0.22, 0.2, 0.32]) { ctx.beginPath(); ctx.moveTo(s * gx, s * 0.34); ctx.lineTo(s * (gx - 0.04), s * 0.2); ctx.moveTo(s * gx, s * 0.34); ctx.lineTo(s * (gx + 0.05), s * 0.2); ctx.stroke(); }
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, s * 0.06);
+      glyphTree(ctx, 0, s * 0.34, s * 0.95, false);
+      ctx.fillStyle = '#f2a8c0'; for (const [fx, fy] of [[-0.3, 0.3], [0.3, 0.26], [0.1, 0.36]] as const) { ctx.beginPath(); ctx.arc(s * fx, s * fy, s * 0.035, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    case 'puerto': {
+      ctx.fillStyle = '#e4d3ae'; ctx.fillRect(-s * 0.42, s * 0.12, s * 0.84, s * 0.2); ctx.strokeRect(-s * 0.42, s * 0.12, s * 0.84, s * 0.2);
+      // ancla
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.4, s * 0.07);
+      ctx.beginPath(); ctx.arc(0, -s * 0.36, s * 0.06, 0, Math.PI * 2); ctx.moveTo(0, -s * 0.3); ctx.lineTo(0, s * 0.2); ctx.moveTo(-s * 0.16, -s * 0.18); ctx.lineTo(s * 0.16, -s * 0.18);
+      ctx.moveTo(-s * 0.3, s * 0.02); ctx.quadraticCurveTo(-s * 0.26, s * 0.24, 0, s * 0.22); ctx.quadraticCurveTo(s * 0.26, s * 0.24, s * 0.3, s * 0.02); ctx.stroke();
+      // olas
+      ctx.strokeStyle = 'rgba(60,110,160,0.9)'; ctx.lineWidth = Math.max(1, s * 0.05); ctx.beginPath();
+      for (let i = -1; i <= 1; i++) { ctx.moveTo(s * (i * 0.3 - 0.12), s * 0.4); ctx.quadraticCurveTo(s * (i * 0.3), s * 0.32, s * (i * 0.3 + 0.12), s * 0.4); }
+      ctx.stroke();
+      break;
+    }
+    case 'montana':
+      for (const [px, py, k, snow] of [[-0.28, 0.3, 0.55, false], [0.3, 0.3, 0.5, false], [0, 0.34, 0.75, true]] as const) {
+        const q = s * k;
+        ctx.fillStyle = '#a79c88'; ctx.beginPath(); ctx.moveTo(s * px - q, s * py); ctx.lineTo(s * px, s * py - q * 1.45); ctx.lineTo(s * px + q, s * py); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#6f6554'; ctx.beginPath(); ctx.moveTo(s * px, s * py - q * 1.45); ctx.lineTo(s * px + q, s * py); ctx.lineTo(s * px + q * 0.1, s * py); ctx.closePath(); ctx.fill();
+        if (snow) { ctx.fillStyle = '#fbf8f0'; ctx.beginPath(); ctx.moveTo(s * px, s * py - q * 1.45); ctx.lineTo(s * px - q * 0.34, s * py - q * 0.92); ctx.lineTo(s * px - q * 0.08, s * py - q); ctx.lineTo(s * px + q * 0.12, s * py - q * 0.88); ctx.lineTo(s * px + q * 0.3, s * py - q * 0.98); ctx.closePath(); ctx.fill(); }
+      }
+      break;
+    case 'pantano':
+      ctx.fillStyle = 'rgba(90,140,110,0.85)'; ctx.beginPath(); ctx.ellipse(0, s * 0.2, s * 0.46, s * 0.17, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#3f6a3c'; ctx.lineWidth = Math.max(1.2, s * 0.05);
+      for (const rx of [-0.2, 0.02, 0.22]) { ctx.beginPath(); ctx.moveTo(s * rx, s * 0.22); ctx.lineTo(s * (rx - 0.03), -s * 0.2); ctx.stroke(); ctx.fillStyle = '#7a4e2a'; ctx.beginPath(); ctx.ellipse(s * (rx - 0.03), -s * 0.26, s * 0.045, s * 0.1, 0, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    case 'desierto':
+      ctx.fillStyle = '#e8b866'; ctx.beginPath(); ctx.moveTo(-s * 0.46, s * 0.3); ctx.quadraticCurveTo(-s * 0.2, -s * 0.05, s * 0.05, s * 0.3); ctx.quadraticCurveTo(s * 0.22, s * 0.08, s * 0.46, s * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#5f9a4a'; ctx.lineWidth = Math.max(1, s * 0.05);
+      ctx.beginPath(); ctx.roundRect(s * 0.16 - s * 0.05, -s * 0.34, s * 0.1, s * 0.46, s * 0.05); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(s * 0.02, -s * 0.18, s * 0.14, s * 0.07, s * 0.035); ctx.fill(); ctx.stroke();
+      break;
+    case 'nieve':
+      ctx.strokeStyle = '#4a7aa0'; ctx.lineWidth = Math.max(1.2, s * 0.06); ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) { ctx.save(); ctx.rotate((i * Math.PI) / 3); ctx.beginPath(); ctx.moveTo(0, -s * 0.38); ctx.lineTo(0, s * 0.38); ctx.moveTo(-s * 0.08, -s * 0.28); ctx.lineTo(0, -s * 0.38); ctx.lineTo(s * 0.08, -s * 0.28); ctx.stroke(); ctx.restore(); }
+      ctx.fillStyle = '#e9f4fb'; ctx.beginPath(); ctx.arc(0, 0, s * 0.07, 0, Math.PI * 2); ctx.fill();
+      break;
+    case 'costa':
+      ctx.fillStyle = '#ecd28c'; ctx.beginPath(); ctx.ellipse(0, s * 0.26, s * 0.46, s * 0.12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = Math.max(1.4, s * 0.06); ctx.beginPath(); ctx.moveTo(-s * 0.04, s * 0.24); ctx.quadraticCurveTo(s * 0.04, -s * 0.1, -s * 0.06, -s * 0.34); ctx.stroke();
+      ctx.fillStyle = '#4f9a4c'; ctx.lineWidth = Math.max(1, s * 0.04); ctx.strokeStyle = INK;
+      for (const a of [-2.6, -1.9, -1.2, -0.5]) { ctx.beginPath(); ctx.moveTo(-s * 0.06, -s * 0.34); ctx.quadraticCurveTo(-s * 0.06 + Math.cos(a) * s * 0.2, -s * 0.34 + Math.sin(a) * s * 0.2 - s * 0.06, -s * 0.06 + Math.cos(a) * s * 0.34, -s * 0.34 - Math.sin(a) * -s * 0.1); ctx.stroke(); }
       break;
   }
   ctx.restore();

@@ -1,0 +1,21 @@
+/* v0.31 — mapas de pergamino: botones compactos, ficha de lugar pulida, entrada suave. */
+.map-screen { animation: mapIn .32s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes mapIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.map-buttons .mini.wide { white-space: nowrap; padding-left: 8px; padding-right: 8px; font-size: 13px; }
+.map-buttons .mini.wide span { white-space: nowrap; }
+.map-title small { opacity: .85; letter-spacing: .02em; }
+.map-chips { gap: 5px; padding: 5px 8px; }
+.map-chip { height: 26px; font-size: 11.5px; padding: 0 9px 0 3px; }
+.map-chip .lg-ico { width: 20px; height: 20px; }
+.wm-card { background: linear-gradient(#f6ebcb, #e3d0a0); border-color: #8a6a34; border-radius: 14px; padding: 10px 12px 12px; }
+.wm-card::before { content: ''; position: absolute; inset: 3px; border-radius: 11px; border: 1px solid rgba(138,106,52,.45); pointer-events: none; }
+.wm-head { gap: 10px; justify-content: flex-start; }
+.wm-head b { flex: 1; font-size: 1.15em; letter-spacing: .01em; }
+.wm-head .wm-ico { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 2px 2px rgba(60,38,14,.35)); }
+.wm-tag { background: rgba(138,106,52,.16); font-family: var(--serif, Georgia, serif); }
+.wm-tag.kind { background: rgba(138,106,52,.32); font-weight: 700; }
+.map-buttons { gap: 6px; flex-wrap: nowrap; }
+.map-buttons .mini.big:not(.wide) { min-width: 44px; padding-left: 0; padding-right: 0; flex: none; }
+.map-buttons .primary { white-space: nowrap; min-width: 70px; }
+.map-buttons .mini.wide { min-width: 0; }
+@media (max-width: 400px) { .map-buttons .mini.wide svg, .map-buttons .mini.wide .ico { display: none; } }

@@ -136,7 +136,7 @@ export function buildAtlasTerrain(places: readonly AtlasPlace[], roads: Readonly
   for (const p of places) {
     if (p.discovered) continue;
     const { x, y } = cellPx(lay, p.cx, p.cy);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 9; i++) {
       const bx = x + (hash(p.cx, p.cy, 600 + i) - 0.5) * CP * 0.8, by = y + (hash(p.cx, p.cy, 700 + i) - 0.5) * CP * 0.8, br = CP * (0.22 + hash(p.cx, p.cy, 800 + i) * 0.16);
       const g = ctx.createRadialGradient(bx, by, 0, bx, by, br);
       g.addColorStop(0, 'rgba(232,216,176,0.78)'); g.addColorStop(1, 'rgba(232,216,176,0)');
@@ -144,6 +144,17 @@ export function buildAtlasTerrain(places: readonly AtlasPlace[], roads: Readonly
     }
     ctx.strokeStyle = 'rgba(90,60,25,0.4)'; ctx.lineWidth = 1.2; ctx.setLineDash([2, 4]);
     ctx.beginPath(); ctx.arc(x, y, CP * 0.2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(90,60,25,0.55)'; ctx.font = `italic 700 ${Math.round(CP * 0.26)}px Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('?', x, y + 1);
   }
+  // Bordes difuminados: el terreno se funde con el pergamino del visor (sin «caja» visible).
+  const F = CP * 0.8;
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [[0, 0, F, 0, 0, 0, F, H], [W, 0, W - F, 0, W - F, 0, F, H], [0, 0, 0, F, 0, 0, W, F], [0, H, 0, H - F, 0, H - F, W, F]] as const) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.5, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
+  }
+  ctx.globalCompositeOperation = 'source-over';
   return c;
 }

@@ -42,6 +42,16 @@ export function parchmentTexture(): HTMLCanvasElement {
   x.putImageData(img, 0, 0);
   x.strokeStyle = 'rgba(120,90,40,0.07)';
   for (let i = 0; i < 40; i++) { x.beginPath(); const a = hash(i, 1) * 256, b = hash(i, 2) * 256; x.moveTo(a, b); x.lineTo(a + (hash(i, 3) - 0.5) * 40, b + (hash(i, 4) - 0.5) * 40); x.stroke(); }
+  // Fibras largas y manchas de humedad (teselables: se dibujan también envueltas).
+  for (let i = 0; i < 26; i++) {
+    const bx = hash(i, 11) * 256, by = hash(i, 12) * 256, r = 14 + hash(i, 13) * 34;
+    const gr = x.createRadialGradient(bx, by, 0, bx, by, r);
+    gr.addColorStop(0, `rgba(150,110,50,${0.035 + hash(i, 14) * 0.04})`); gr.addColorStop(1, 'rgba(150,110,50,0)');
+    x.fillStyle = gr;
+    for (const [ox, oy] of [[0, 0], [256, 0], [-256, 0], [0, 256], [0, -256]] as const) { x.beginPath(); x.arc(bx + ox, by + oy, r, 0, Math.PI * 2); x.fill(); }
+  }
+  x.strokeStyle = 'rgba(255,248,220,0.10)'; x.lineWidth = 0.6;
+  for (let i = 0; i < 30; i++) { const a = hash(i, 21) * 256, b = hash(i, 22) * 256, l = 18 + hash(i, 23) * 40, an = hash(i, 24) * Math.PI; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + Math.cos(an) * l * 0.5, b + Math.sin(an) * l * 0.3, a + Math.cos(an) * l, b + Math.sin(an) * l * 0.6); x.stroke(); }
   parchCache = c;
   return c;
 }
