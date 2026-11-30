@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.33.2 · 2026-11-30 — Táctil y scroll fiables en todos los menús
+
+- `ui/touch.ts` (lógica pura + DOM): `isTap` (umbral 10 px), `HoldGuard` (pulsación larga cancelada al mover >8 px o al hacer scroll), `decideSheetDrag`/`sheetShouldClose`, `makeScrollable`, `tapGuard`, `sheetDrag`, `installKeyboardGuard` (teclado virtual: `--kb`, campo centrado). Tests `v0321`.
+- Hojas: arrastre para cerrar desde el asa o desde el contenido solo si la lista está arriba y el gesto va hacia abajo (no roba el scroll); cierre por velocidad; fondo/veil con `tapGuard` (no cierra al empezar un scroll); `dvh` y relleno inferior con área segura.
+- Batalla: la captura del puntero en la cabecera ya no rompe el toque de las pestañas; pestañas y celdas ≥40–48 px en pantallas táctiles; sin `scroll-behavior: smooth` ni máscaras en listas táctiles.
+- Rendimiento táctil: sin `backdrop-filter` sobre el WebGL en dispositivos `pointer: coarse` (hojas, modales, batalla).
+- CSS `v032.css`: `touch-action: pan-y` y `overscroll-behavior: contain` en listas, `manipulation` en botones.
+- `scripts/touch-audit.mjs` (Playwright, gestos CDP reales; no va al CI): scroll al final, toque tras scroll, arrastre sobre botón, pulsación larga, hoja de batalla, fugas (50 ciclos). Sin cambio de guardado.
+
 ## v0.33.1 · 2026-11-30 — Criaturas con mirada, inercia y «juice» de recompensas
 
 - CRIATURAS: ojos con brillo especular en todas las formas (`glintEye`), araña con manchas en el abdomen y colmillos, serpiente con rombos en el lomo, lobos/ratas con mechones de pelaje.

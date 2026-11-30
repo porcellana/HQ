@@ -1121,3 +1121,7 @@ Decisiones (sin preguntar): el clima es una capa 2D sobre el GL (rayas/copos/rel
 
 ## Criaturas y «juice» (v0.33.1)
 Decisiones: ojos con brillo en todas las criaturas; inercia/gestos como movimiento secundario puro (`secondaryMotion`); recompensas con estilo (`Fx.burst.style`: monedas con rebote, cofre, hojas, esquirlas, confeti de nivel, sello de misión); acabado común de iconos; CSS `ui/v033.css`. Pendiente: fondos de batalla, retratos por clase, ropa de PNJ por oficio, polvo de pasos.
+
+## Táctil (v0.33.2)
+
+Política única en `src/ui/touch.ts` (toque = <10 px sin scroll; pulsación larga se cancela al desplazar; hojas se cierran desde el asa o desde lo alto de la lista). Auditoría: `npx vite --port 5175` y `node scripts/touch-audit.mjs`. Decidido sin preguntar: quitar el desenfoque en móviles táctiles por rendimiento.

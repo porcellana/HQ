@@ -72,6 +72,8 @@ v0.32.0: **pasada de arte 3D**. `gfx/world3d/weather.ts` (puro: `pickWeather` po
 
 v0.33.1: criaturas/juice. `anim.ts: secondaryMotion` (inercia, gestos de reposo), `models.ts: glintEye`, `fx3d.ts: styledBurst/BurstStyle/bounceCurve` (estilos de `Fx.burst.style`: coin/chest/loot/leaf/rock/level/quest), `items.ts: finishIcon`, `ui/v033.css`. Tests `v033`. Pendiente de esta pasada: fondos de batalla, retratos por clase, ropa de PNJ por oficio, polvo de pasos.
 
+v0.33.2: **táctil unificado**. `ui/touch.ts` (`isTap/HoldGuard/decideSheetDrag/tapGuard/sheetDrag/makeScrollable/installKeyboardGuard`), `ui/v032.css`; usarlos en cualquier hoja/lista nueva. Auditoría: `scripts/touch-audit.mjs`. Tests `v0321`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.
