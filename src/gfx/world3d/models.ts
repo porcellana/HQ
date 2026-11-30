@@ -553,7 +553,7 @@ export function humanoidRig(l: HumanLook): Rig {
     part(leg().rotate(0, 0, 0, 0, 0, 0, -0.075, 0, 0), [-0.075, 0.36, 0], 'legL'), part(leg().rotate(0, 0, 0, 0, 0, 0, 0.075, 0, 0), [0.075, 0.36, 0], 'legR'),
     part(mkArm(-1).rotate(0, 0, 0, 0, 0, 0, -0.195, 0.62, 0), [-0.195, 0.62, 0], 'armL'), part(mkArm(1).rotate(0, 0, 0, 0, 0, 0, 0.195, 0.62, 0), [0.195, 0.62, 0], 'armR'),
   ];
-  const capeCol = ov === 'guerrero' ? c('#b83a3a') : ov === 'picaro' ? c('#3a2f4a') : ov === 'explorador' ? c('#4a7a46') : ov === 'mago' ? c('#3c4fa8') : ov === 'clerigo' ? c('#e8e0c8') : ov === 'barbaro' ? c('#7a5a3a') : null;
+  const capeCol = ov === 'guerrero' ? c('#b83a3a') : ov === 'picaro' ? c('#3a2f4a') : ov === 'explorador' ? c('#4a7a46') : ov === 'mago' ? c('#3c4fa8') : ov === 'clerigo' ? c('#e8e0c8') : ov === 'barbaro' ? c('#7a5a3a') : ov === 'druida' ? c('#5a8a3a') : ov === 'bardo' ? c('#8a3a6a') : null;
   if (capeCol && !l.bone) {
     const cm = new MeshBuilder();
     const L = ov === 'mago' || ov === 'clerigo' ? 0.5 : ov === 'picaro' ? 0.44 : 0.4;

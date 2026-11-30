@@ -52,7 +52,7 @@ describe('v0.33.1 animación', () => {
 
 describe('v0.33.1 destellos con estilo', () => {
   it('cada estilo emite sprites finitos y se apaga al final', () => {
-    const styles: BurstStyle[] = ['plain', 'coin', 'leaf', 'rock', 'level', 'chest', 'loot', 'quest'];
+    const styles: BurstStyle[] = ['plain', 'dust', 'coin', 'leaf', 'rock', 'level', 'chest', 'loot', 'quest'];
     for (const st of styles) {
       let n = 0;
       for (const k of [0.05, 0.4, 0.8]) burstSprites(0, 0, 0, 1, k, [1, 1, 1], (x, y, z, s, a) => { n++; expect(Number.isFinite(x + y + z + s + a)).toBe(true); }, st);
@@ -61,5 +61,17 @@ describe('v0.33.1 destellos con estilo', () => {
     }
     expect(burstStyleOf(1.5)).toBe('level');
     expect(burstStyleOf(1)).toBe('plain');
+  });
+});
+
+import { stepDustColor } from '@/game/game';
+describe('v0.33.1 polvo de pasos', () => {
+  it('color según suelo', () => {
+    expect(stepDustColor('snow')).toBe('#f0f6ff');
+    expect(stepDustColor('grass')).toBe('#8cc860');
+    expect(stepDustColor(undefined)).toBe('#c8c0b4');
+  });
+  it('capa de druida y bardo', () => {
+    for (const ov of ['druida', 'bardo']) expect(humanoidRig({ skin: '#d9a67a', hair: '#333', cloth: '#a33', clothDark: '#611', pants: '#222', overlay: ov } as never).parts.some((p) => p.anim === 'cape')).toBe(true);
   });
 });

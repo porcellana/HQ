@@ -201,7 +201,7 @@ export function ambientMote(i: number, t: number, kind: 'leaves' | 'snow' | 'emb
  * chispas que salen en abanico con gravedad; si es grande (radio ≥ 1,4: subida de nivel) añade un
  * anillo de luz en el suelo y una columna de motas que sube. `k` = progreso 0..1.
  */
-export type BurstStyle = 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest';
+export type BurstStyle = 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest' | 'dust';
 type AddSprite = (x: number, y: number, z: number, size: number, alpha: number, r: number, g: number, b: number) => void;
 
 /** Color de confeti (suave, cuento) para la subida de nivel. */
@@ -269,6 +269,14 @@ export function styledBurst(style: BurstStyle, cx: number, cy: number, cz: numbe
       }
       break;
     }
+    case 'dust': {
+      // Polvo/hierba/salpicadura al pisar: motas bajas que se abren y suben poco.
+      for (let i = 0; i < 4; i++) {
+        const a = rnd(i, 16) * 6.28, sp = (0.1 + rnd(i, 17) * 0.25) * radius * (0.4 + k);
+        add(cx + Math.cos(a) * sp, cy + 0.06 + k * 0.28 * (0.6 + rnd(i, 18)), cz + Math.sin(a) * sp, 0.09 + 0.07 * k, 0.5 * fade, rgb[0], rgb[1], rgb[2]); n++;
+      }
+      break;
+    }
     case 'quest': {
       // Sello dorado: anillo que se expande y estrellas que ascienden.
       const rr = 0.3 + (1 - (1 - k) * (1 - k)) * radius;
@@ -290,7 +298,7 @@ export function burstSprites(
 ): number {
   const st = burstStyleOf(radius, style);
   const extra = st === 'plain' ? 0 : styledBurst(st, cx, cy, cz, radius, k, rgb, add);
-  if (st === 'coin' || st === 'leaf' || st === 'rock' || st === 'quest') return extra;
+  if (st === 'coin' || st === 'leaf' || st === 'rock' || st === 'quest' || st === 'dust') return extra;
   const fade = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
   if (fade <= 0) return 0;
   let n = 0;

@@ -200,7 +200,7 @@ export type SfxId =
 export type Fx =
   | { kind: 'text'; x: number; y: number; text: string; color: string; t: number; life: number; size?: number }
   | { kind: 'bolt'; fx: number; fy: number; tx: number; ty: number; color: string; t: number; life: number }
-  | { kind: 'burst'; x: number; y: number; radius: number; color: string; t: number; life: number; style?: 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest' };
+  | { kind: 'burst'; x: number; y: number; radius: number; color: string; t: number; life: number; style?: 'plain' | 'coin' | 'leaf' | 'rock' | 'level' | 'chest' | 'loot' | 'quest' | 'dust' };
 
 /** Botín tirado en el suelo (no se guarda: desaparece al cambiar de zona). */
 export interface GroundLoot {
@@ -818,7 +818,9 @@ export class Game {
     const prevExit = this.zone.exitAt(v.from.x, v.from.y);
     this.state.player.pos.x = v.to.x;
     this.state.player.pos.y = v.to.y;
-    this.sfx(stepSfxFor(this.zone.tileAt(v.to.x, v.to.y)?.id));
+    const stepTile = this.zone.tileAt(v.to.x, v.to.y)?.id;
+    this.sfx(stepSfxFor(stepTile));
+    if (this.fx.length < 12) this.pushFx({ kind: 'burst', x: v.from.x, y: v.from.y, radius: 0.6, color: stepDustColor(stepTile), t: 0, life: 0.4, style: 'dust' });
     this.markExplored();
     v.stepT = -1;
     if (v.path.length === 0) v.target = null;
@@ -3312,4 +3314,15 @@ export class Game {
     const def = this.companionDef;
     return def ? (NPCS.get(def.npc) ?? null) : null;
   }
+}
+
+/** Color del polvo/salpicadura al pisar según el suelo (puro). */
+export function stepDustColor(id?: string): string {
+  const t = id ?? '';
+  if (/water|agua|river|rio|swamp/i.test(t)) return '#9ad0f0';
+  if (/snow|nieve|ice/i.test(t)) return '#f0f6ff';
+  if (/grass|hierba|prado|forest|bosque/i.test(t)) return '#8cc860';
+  if (/sand|arena|desert/i.test(t)) return '#e0c890';
+  if (/mud|barro/i.test(t)) return '#7a5a3a';
+  return '#c8c0b4';
 }
