@@ -26,7 +26,7 @@ Formato: versión · fecha · cambios. La versión también aparece en el menú 
 - CSS `v032.css`: `touch-action: pan-y` y `overscroll-behavior: contain` en listas, `manipulation` en botones.
 - `scripts/touch-audit.mjs` (Playwright, gestos CDP reales; no va al CI): scroll al final, toque tras scroll, arrastre sobre botón, pulsación larga, hoja de batalla, fugas (50 ciclos). Sin cambio de guardado.
 
-## v0.33.3 · 2026-11-30 — Polvo de pasos y capas de druida/bardo
+## v0.33.3b · 2026-11-30 — Polvo de pasos y capas de druida/bardo
 
 - Polvo/hierba/nieve/salpicadura al pisar (`BurstStyle 'dust'`, `stepDustColor`, sin luz). Druida (verde) y bardo (ciruela) con capa. Tests `v033`. Pendiente: fondos de batalla, retratos por clase, ropa de PNJ.
 
