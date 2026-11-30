@@ -15,7 +15,7 @@
 
 import { PET_NATURES } from '@/data/config/pet_natures';
 
-export const CURRENT_SAVE_VERSION = 13;
+export const CURRENT_SAVE_VERSION = 14;
 
 /** Datos de partida sin tipar (pueden venir de cualquier versión antigua). */
 export type RawSave = Record<string, unknown>;
@@ -108,6 +108,11 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     const team = Array.isArray(rest['team']) ? (rest['team'] as unknown[]) : active ? [active] : [];
     return { ...s, pets: { starterChosen: false, seen: [], caught: [], stable: [], ...rest, team } };
   },
+  /**
+   * v13 → v14 (v0.28): ranuras de hechizo, usos y descansos. `player.res` se crea al cargar (recalcPlayer lo rellena con
+   * la misma fracción del recurso que tuvieras) y el reloj de descansos empieza sin descanso largo previo.
+   */
+  13: (s) => ({ ...s, rest: s['rest'] ?? { lastLongTurn: -1e9, shortsSince: 0, boons: [] } }),
 };
 
 export class SaveMigrationError extends Error {}

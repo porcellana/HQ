@@ -12,6 +12,8 @@ import { addItem, equip, type Equipment } from './items/inventory';
 import { createItem, type ItemInstance } from './items/items';
 import { Rng } from '@/engine/rng';
 import { derive } from './rules/derived';
+import { syncRes, type ResState } from './rules/slots';
+import { newRestState, type RestState } from './rest/rest';
 import type { QuestProgress } from './quests/quests';
 import type { ShopState } from './economy/shop';
 import { buildZone } from './world/zone';
@@ -56,6 +58,8 @@ export interface PlayerState {
   /** Recurso de la clase: maná, vigor, energía o fe. */
   mp: number;
   maxMp: number;
+  /** Ranuras de hechizo, usos de habilidades marciales y dados de golpe (v0.28). */
+  res?: ResState;
   gold: number;
   pos: Position;
 }
@@ -65,6 +69,8 @@ export interface GameState {
   seed: number;
   /** Turnos transcurridos (cada paso o acción = 1 turno). */
   turn: number;
+  /** Descansos: último descanso largo, descansos cortos y bonos pendientes (v0.28). */
+  rest?: RestState;
   player: PlayerState;
   /** Zonas descubiertas (para XP de exploración y el mapa del mundo). */
   visitedZones: string[];
@@ -155,6 +161,7 @@ export function createNewGame(opts: NewGameOptions): GameState {
   const state: GameState = {
     seed: opts.seed,
     turn: 0,
+    rest: newRestState(),
     player: {
       name: opts.name,
       classId: cls.id,
@@ -218,10 +225,15 @@ export function recalcPlayer(p: PlayerState): void {
   p.talentChoices ??= 0;
   if (p.needsStarterKit) giveStarterKit(p);
   const d = derive(p);
+  const oldMax = p.maxMp;
   p.maxHp = d.maxHp;
   p.maxMp = d.maxMp;
   p.hp = Math.min(Math.max(0, p.hp), p.maxHp);
+  const mp0 = p.mp;
   p.mp = Math.min(Math.max(0, p.mp), p.maxMp);
+  // Ranuras y usos: partidas antiguas → el recurso que quedaba se vuelve la misma fracción de ranuras.
+  const frac = !p.res && oldMax > 0 ? Math.min(1, mp0 / oldMax) : 1;
+  p.res = syncRes(p.res, cls, p.level, frac);
 }
 
 /** Entrega el equipo inicial de la clase (al crear o tras migrar una partida antigua). */

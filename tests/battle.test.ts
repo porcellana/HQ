@@ -135,8 +135,13 @@ describe('habilidades', () => {
       const again = b.useSkill('rayo_escarcha', foe.id);
       expect(again.ok).toBe(false);
       expect(again.error).toMatch(/recarga/);
-      g.state.player.mp = 0;
-      expect(b.useSkill('proyectil_magico', foe.id).ok).toBe(false);
+      g.state.player.level = 6;
+      recalcPlayer(g.state.player);
+      g.state.player.res!.slots = [0, 0, 0, 0, 0];
+      const dry = b.useSkill('bola_de_fuego', foe.id);
+      expect(dry.ok).toBe(false);
+      expect(dry.error).toMatch(/Sin ranuras/);
+      expect(b.useSkill('proyectil_magico', foe.id).error ?? '').not.toMatch(/Sin ranuras/);
     }
   });
 

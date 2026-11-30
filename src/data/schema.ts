@@ -284,8 +284,20 @@ export type SkillEffect =
   | { type: 'stealth'; turns: number }
   | { type: 'cleanse' };
 
+/**
+ * Tipo de coste de una habilidad (v0.28): `basic` = truco/ataque de clase (gratis, ilimitado);
+ * `slot` = necesita una ranura de ese nivel (1..5) o superior; `uses` = habilidad marcial con usos
+ * por descanso corto o largo (`n` + uno más cada `per` niveles).
+ */
+export type SkillTier =
+  | { kind: 'basic' }
+  | { kind: 'slot'; level: 1 | 2 | 3 | 4 | 5 }
+  | { kind: 'uses'; rest: 'short' | 'long'; n: number; per?: number };
+
 export interface SkillDef {
   id: string;
+  /** Tipo de coste (ranuras/usos). Sin definir = básica. */
+  tier?: SkillTier;
   name: string;
   /** Emoji o símbolo para el botón. */
   icon: string;
@@ -708,13 +720,19 @@ export type DialogEffect =
   /** Recuperas este % de vida y de recurso. */
   | { type: 'restore'; pct: number }
   /** Sale un grupo de la zona y te ataca (cierra el diálogo). */
-  | { type: 'ambush' }
+  | { type: 'ambush'; /** Te pillan dormido: la primera ronda es suya. */ surprise?: boolean }
   /** Aparece botín (de la tabla de cofres del bioma, al nivel del evento) junto a ti. `rolls` tiradas extra. */
   | { type: 'treasure'; rolls?: number }
   /** Una criatura del lugar se une a ti (o a tu establo). `egg`: llega como huevo (objeto). `nearEvo`: ya cerca de evolucionar. */
   | { type: 'pet'; egg?: boolean; nearEvo?: boolean; shinyChance?: number }
   /** El PNJ del evento te pide escolta hasta el asentamiento más cercano (crea la misión y la acepta). */
-  | { type: 'escort' };
+  | { type: 'escort' }
+  /** Recuperas ranuras de hechizo (la de mayor nivel que falte, hasta `levels` ranuras). */
+  | { type: 'slots'; levels: number }
+  /** Un empujón (o lastre) para el próximo combate: bono de ataque/daño/CA unos turnos. */
+  | { type: 'boon'; id: string; label: string; stat: 'ataque' | 'daño' | 'ca'; amount: number; turns: number }
+  /** Sube la aprobación del compañero que va contigo (si hay). */
+  | { type: 'bond'; amount: number };
 
 export interface DialogNode {
   /** Emoción del PNJ en este nodo (si falta se deduce del texto y su personalidad). */
@@ -867,7 +885,7 @@ export interface QuestDef {
 
 /** Habilidades para pruebas en diálogos (estilo D&D). */
 export type SkillKey =
-  | 'persuasion' | 'intimidacion' | 'engano' | 'perspicacia' | 'arcanos' | 'atletismo' | 'sigilo' | 'juego_manos';
+  | 'persuasion' | 'intimidacion' | 'engano' | 'perspicacia' | 'arcanos' | 'atletismo' | 'sigilo' | 'juego_manos' | 'percepcion' | 'supervivencia';
 
 /** Trasfondo: quién eras antes de ser aventurero. */
 export interface BackgroundDef {
@@ -1201,6 +1219,8 @@ export interface TravelEventDef {
   biomes?: string[];
   /** Nivel mínimo de la zona. */
   minLevel?: number;
+  /** Si existe, es un evento de DESCANSO LARGO (no sale al viajar): dónde y cuándo puede ocurrir. */
+  rest?: { places?: Array<'campo' | 'campamento' | 'posada' | 'casa'>; companion?: boolean };
   /** El visitante (aparece junto a ti en el diálogo). */
   npc: { name: string; title?: string; look: NpcLook };
   /** Nodos del diálogo; empieza en "inicio". Las CD se suman con la mitad del nivel de la zona. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TILES } from '@/data/registry';
 import { Game } from '@/game/game';
 import { reachReport } from '@/game/ranged';
+import { recalcPlayer } from '@/game/state';
 import { testState } from './helpers';
 
 const open = { los: () => true, visible: () => true };
@@ -76,9 +77,13 @@ describe('Game: apuntar con varios enemigos', () => {
     const q = free(g, 4);
     g.spawnEnemy('goblin', q.x, q.y)!.alert = 'patrulla';
     const act = ray(g);
-    g.state.player.mp = 0;
-    expect(g.actionWhy(act)).toMatch(/Falta/);
-    g.state.player.mp = g.state.player.maxMp;
+    g.state.player.level = 6;
+    recalcPlayer(g.state.player);
+    const bola = g.mapActions().find((a) => a.id === 'bola_de_fuego')!;
+    g.state.player.res!.slots = [0, 0, 0, 0, 0];
+    expect(g.actionWhy(bola)).toMatch(/Sin ranuras de 3.er nivel/);
+    g.state.player.res!.slots[2] = 1;
+    expect(g.actionWhy(bola)).toBeNull();
     expect(g.actionWhy(act)).toBeNull();
   });
   it('si el objetivo elegido se aleja pasa al siguiente a tiro', () => {

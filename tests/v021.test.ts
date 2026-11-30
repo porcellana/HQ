@@ -8,6 +8,7 @@ import { Game } from '@/game/game';
 import { addItem, equip } from '@/game/items/inventory';
 import { createItem } from '@/game/items/items';
 import { ELEMENT_COLOR, MAP_RANGE_MAX, MELEE_REACH, actionBlocked, defaultPreview, elementOf, mapActions, reachTargets, skillOffensive, skillReach } from '@/game/ranged';
+import { recalcPlayer } from '@/game/state';
 import { testState } from './helpers';
 
 const mk = (x: number, y: number, id = 'goblin', seed = 1) => createEnemy(getEnemy(id)!, x, y, new Rng(seed));
@@ -81,11 +82,11 @@ describe('objetivos a tiro', () => {
 });
 
 describe('apertura en batalla', () => {
-  const flame = () => getClass('clerigo').skills.find((s) => s.range === 5 && skillOffensive(s))!;
+  const flame = () => getClass('clerigo').skills.find((s) => s.id === 'juicio_divino')!;
   const setup = (surprised: boolean, seed = 3) => {
     const st = testState('clerigo', seed);
-    st.player.level = 6;
-    st.player.mp = st.player.maxMp = 40;
+    st.player.level = 15;
+    recalcPlayer(st.player);
     const e = mk(5, 5, 'goblin', seed);
     e.hp = e.maxHp = 500;
     const b = new Battle({ state: st, rng: new Rng(seed), enemies: [e], ...(surprised ? { surprise: { foes: [e.uid] } } : {}), opener: { kind: 'skill', id: flame().id, targetUid: e.uid } });
@@ -93,16 +94,16 @@ describe('apertura en batalla', () => {
   };
   it('se resuelve en el primer step, una sola vez, y gasta coste y recarga una vez', () => {
     const { st, e, b } = setup(false);
-    const mp0 = st.player.mp;
+    const slots0 = st.player.res!.slots[3]!;
     expect(e.hp).toBe(500);
     b.step();
     expect(e.hp).toBeLessThan(500);
-    expect(st.player.mp).toBe(mp0 - flame().cost);
+    expect(st.player.res!.slots[3]).toBe(slots0 - 1);
     expect(b.openerError).toBeNull();
     // El turno sigue intacto: ahora te toca elegir y tienes una acción completa.
     for (let i = 0; i < 10 && !b.awaiting && !b.ended; i++) b.step();
     expect(b.awaiting?.id).toBe('player');
-    expect(st.player.mp).toBe(mp0 - flame().cost);
+    expect(st.player.res!.slots[3]).toBe(slots0 - 1);
   });
   it('contra sorprendido hace más daño (+50 %) que sin sorpresa', () => {
     const dmg = (s: boolean) => {
@@ -125,12 +126,13 @@ describe('apertura en batalla', () => {
   });
   it('sin recurso suficiente la apertura falla con aviso y no cobra nada', () => {
     const st = testState('clerigo');
-    st.player.level = 6;
-    st.player.mp = 0;
+    st.player.level = 15;
+    recalcPlayer(st.player);
+    st.player.res!.slots = [0, 0, 0, 0, 0];
     const e = mk(5, 5);
     const b = new Battle({ state: st, rng: new Rng(1), enemies: [e], opener: { kind: 'skill', id: flame().id, targetUid: e.uid } });
     b.step();
-    expect(b.openerError).toMatch(/Falta/);
+    expect(b.openerError).toMatch(/Sin ranuras/);
     expect(e.hp).toBe(e.maxHp);
   });
   it('ataque con arco y bomba como apertura', () => {
@@ -154,7 +156,7 @@ describe('apertura en batalla', () => {
   it('un hechizo de área alcanza a todo el grupo cercano', () => {
     const st = testState('mago');
     st.player.level = 10;
-    st.player.mp = st.player.maxMp = 60;
+    recalcPlayer(st.player);
     const area = getClass('mago').skills.find((s) => s.target === 'area' && st.player.level >= s.unlockLevel)!;
     const es = [mk(5, 5, 'goblin', 1), mk(6, 5, 'goblin', 2), mk(7, 5, 'goblin', 3)];
     for (const e of es) e.hp = e.maxHp = 500;
@@ -190,9 +192,7 @@ describe('Game: apuntar y lanzar', () => {
     expect(g.pendingBattle?.opener?.kind).toBe('skill');
     const b = g.beginBattle(g.pendingBattle!.enemies);
     expect(b.drain().length).toBeGreaterThanOrEqual(0);
-    const mp0 = g.state.player.mp;
     b.step();
-    expect(g.state.player.mp).toBeLessThan(mp0);
     expect(g.aim).toBeNull();
   });
   it('v0.24.1: con varios objetivos, tocar a uno lo elige y lanza al instante', () => {
@@ -213,10 +213,12 @@ describe('Game: apuntar y lanzar', () => {
   });
   it('sin maná no se puede apuntar y cancelar limpia el modo', () => {
     const g = mkGame();
-    g.state.player.mp = 0;
-    const act = g.mapActions().find((a) => a.kind === 'skill' && a.reach === 5)!;
-    expect(g.startAim(act)).toMatch(/Falta/);
-    g.state.player.mp = 40;
+    g.state.player.level = 15;
+    recalcPlayer(g.state.player);
+    g.state.player.res!.slots = [0, 0, 0, 0, 0];
+    const act = g.mapActions().find((a) => a.kind === 'skill' && a.id === 'juicio_divino')!;
+    expect(g.startAim(act)).toMatch(/Sin ranuras/);
+    g.state.player.res!.slots[3] = 1;
     const p = g.playerPos;
     const q = { x: p.x + 3, y: p.y };
     if (g.zone.isWalkable(q.x, q.y) && g.los(p, q)) {

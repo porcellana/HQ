@@ -18,6 +18,8 @@ export const SKILLS: Record<SkillKey, { name: string; stat: AbilityKey }> = {
   atletismo: { name: 'Atletismo', stat: 'FUE' },
   sigilo: { name: 'Sigilo', stat: 'DES' },
   juego_manos: { name: 'Juego de manos', stat: 'DES' },
+  percepcion: { name: 'Percepción', stat: 'SAB' },
+  supervivencia: { name: 'Supervivencia', stat: 'SAB' },
 };
 
 export interface SkillOwner extends DerivableCharacter {

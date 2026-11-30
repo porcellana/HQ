@@ -23,6 +23,7 @@ import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
 import { ELEMENT_COLOR, MAP_RANGE_MAX, MELEE_REACH, actionBlocked, bindAction, defaultPreview, mapActions, reachDist, reachReport, reachTargets, type ReachEntry, type Element, type MapAction, type Opener } from './ranged';
+import { castBoost, fullRes, pay, planPay } from './rules/slots';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
 import { alertOf, exposure, partySurprised, perceive, resolveAmbush, threatOf, type StealthCtx } from './stealth';
@@ -41,7 +42,9 @@ import { addItem, countItem, equip, removeQty, unequip } from './items/inventory
 import { displayName, itemDef, rarityOf, type ItemInstance } from './items/items';
 const rarityColor = (i: number): string => ['#d8d4cc', '#5ad05a', '#4a90f0', '#b060f0', '#ff9a20'][i] ?? '#fff';
 import { rollLoot } from './items/loot';
-import { TRAVEL_EVENT_CHANCE, instantiateEvent, pickEvent } from './world/travelEvents';
+import { TRAVEL_EVENT_CHANCE, instantiateEvent, pickEvent, pickRestEvent } from './world/travelEvents';
+import { CASTING, REST } from '@/data/config/descansos';
+import { MAX_SHORT_RESTS, eventChance, longBlocked, longRest, longRestCost, newRestState, wakeTurn, type RestReport, recoverLevels, restPreview, restoreResource, shortBlocked, shortRest, type RestEnv, type RestPlace } from './rest/rest';
 import { createItem } from './items/items';
 import * as Quests from './quests/quests';
 import * as Shop from './economy/shop';
@@ -140,6 +143,8 @@ export interface GameEvents extends Record<string, unknown> {
   playerHurt: { amount: number };
   /** El jugador habla con un PNJ (la interfaz abre el diálogo). */
   npcTalk: { npc: NpcDef };
+  /** Empieza un descanso: la interfaz reproduce la escena y luego llama a `finishRest`. */
+  restScene: { report: RestReport };
   /** Cambió algo de las misiones (para refrescar el HUD). */
   questsChanged: Record<string, never>;
   /** Se ha completado la historia principal (pantalla final). */
@@ -278,6 +283,10 @@ export class Game {
   escort: PetUnit | null = null;
   fx: Fx[] = [];
   heldDir: { dx: number; dy: number } | null = null;
+  /** La próxima batalla empieza con el grupo sorprendido (emboscada nocturna). */
+  private forceSurprise = false;
+  /** Evento de un descanso largo pendiente de mostrar tras la escena de campamento. */
+  private restEvent: NpcDef | null = null;
   stepDuration = 0.225;
   /** El paso en curso continúa a otro sin detenerse. */
   private stepChained = false;
@@ -968,12 +977,20 @@ export class Game {
   /** Motivo por el que la acción está apagada ahora mismo (null = se puede lanzar). Pensado para la UI. */
   actionWhy(act: MapAction): string | null {
     if (this.battle || this.pendingBattle || this.phase !== 'player') return 'Ahora no';
-    return actionBlocked(act, this.actionResourceOk(act), this.actionReport(act), this.cls.resource.name.toLowerCase());
+    const lack = this.actionResourceWhy(act);
+    return actionBlocked(act, !lack, this.actionReport(act), lack ?? '');
+  }
+
+  /** Motivo por el que no se puede pagar la acción (sin ranuras, sin usos…), o null. */
+  actionResourceWhy(act: MapAction): string | null {
+    if (act.kind !== 'skill') return null;
+    const sk = this.cls.skills.find((x) => x.id === act.id);
+    return sk ? planPay(this.state.player.res ?? fullRes(this.cls, this.state.player.level), sk).reason : null;
   }
 
   /** ¿Hay recurso para pagar la acción? */
   actionResourceOk(act: MapAction): boolean {
-    return act.kind !== 'skill' || this.state.player.mp >= act.cost;
+    return !this.actionResourceWhy(act);
   }
 
   /** Entra en modo apuntar: con objetivos a tiro marca el más cercano (o el único). Devuelve un aviso si no se puede. */
@@ -1195,7 +1212,8 @@ export class Game {
       a.target = tg[0]!;
       return this.castFromMap();
     }
-    if (!this.actionResourceOk(a.act)) return `Falta ${this.cls.resource.name.toLowerCase()}`;
+    const lack = this.actionResourceWhy(a.act);
+    if (lack) return lack;
     if (a.act.bind) {
       // Vincular desde el mapa: cinemática sobre el mapa con la runa elegida (sin entrar antes en batalla).
       const ch = this.bindChoices(e);
@@ -1287,7 +1305,6 @@ export class Game {
     this.phase = 'player';
     const p = this.state.player;
     if (this.state.turn % 5 === 0 && p.hp < p.maxHp) p.hp++;
-    if (this.state.turn % 3 === 0 && p.mp < p.maxMp) p.mp++;
     this.maybeSpawnEncounter();
     this.noticeWild();
     this.scanTraps();
@@ -1330,8 +1347,9 @@ export class Game {
       timer = 0.8;
       this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
     } else {
-      const ambushed = partySurprised(this.rng, { playerLevel: this.state.player.level, classId: this.state.player.classId, enemyLevel: first.def.level, enemyVisible: this.isVisible(first.x, first.y) });
+      const ambushed = this.forceSurprise || partySurprised(this.rng, { playerLevel: this.state.player.level, classId: this.state.player.classId, enemyLevel: first.def.level, enemyVisible: this.isVisible(first.x, first.y) });
       for (const e of group) e.alerted = true;
+      this.forceSurprise = false;
       if (ambushed) surprise = { party: true };
       this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
       this.msg(ambushed ? `¡${first.def.name} te sorprende!` : `¡${first.def.name} te ha visto!`, 'warn');
@@ -1376,9 +1394,10 @@ export class Game {
     const heal = sk.effects.find((e) => e.type === 'heal');
     if (!heal || heal.type !== 'heal') return `${sk.name}: sólo se usa en batalla.`;
     if (p.hp >= p.maxHp) return 'Ya tienes la vida completa.';
-    if (p.mp < sk.cost) return `No tienes suficiente ${this.cls.resource.name.toLowerCase()}.`;
-    p.mp -= sk.cost;
-    const amount = Math.max(1, roll(this.rng, heal.dice).total + (heal.stat ? abilityModifier(this.derived.stats[heal.stat]) : 0) + (heal.perLevel ?? 0) * p.level);
+    p.res ??= fullRes(this.cls, p.level);
+    const paid = pay(p.res, sk);
+    if (!paid.ok) return paid.reason;
+    const amount = Math.round(castBoost(sk, paid.extra ?? 0, p.level) * Math.max(1, roll(this.rng, heal.dice).total + (heal.stat ? abilityModifier(this.derived.stats[heal.stat]) : 0) + (heal.perLevel ?? 0) * p.level));
     const before = p.hp;
     p.hp = Math.min(p.maxHp, p.hp + amount);
     this.floatText(this.playerPos.x, this.playerPos.y, `+${p.hp - before}`, '#60e070');
@@ -1818,10 +1837,9 @@ export class Game {
       this.msg(`${def.name}: recuperas ${p.hp - before} PV.`, 'good');
     }
     if (use.restore) {
-      const before = p.mp;
-      p.mp = Math.min(p.maxMp, p.mp + roll(this.rng, use.restore).total);
-      this.floatText(pos.x, pos.y - 0.3, `+${p.mp - before}`, '#6a9af0');
-      this.msg(`${def.name}: recuperas ${p.mp - before} de ${this.cls.resource.name.toLowerCase()}.`, 'good');
+      const got = restoreResource(p.res ??= fullRes(this.cls, p.level), this.cls, p.level, roll(this.rng, use.restore).total);
+      this.floatText(pos.x, pos.y - 0.3, got > 0 ? '+◆' : '—', '#6a9af0');
+      this.msg(got > 0 ? `${def.name}: recuperas ranuras o usos.` : `${def.name}: no te faltaba nada que recuperar.`, 'good');
     }
     if (use.cleanse) this.msg('Te sientes limpio de males.', 'good');
     if (use.buff) this.msg(`${def.name}: sólo sirve en batalla.`, 'warn');
@@ -2384,22 +2402,144 @@ export class Game {
     return Shop.sell(this.state, shopId, this.state.player, this.derived.stats.CAR, uid, qty);
   }
 
-  /** Posada: cura todo, limpia estados y pasa la noche. */
-  rest(price: number): string | null {
+  // ======================================================================= descansos (v0.28)
+  /** Sitio donde se puede dormir (descanso largo): casa, posada, campamento con hoguera o campo abierto. null = no se puede aquí. */
+  restPlace(): { place: RestPlace; fire: boolean } | null {
+    const z = this.zone.def;
+    if (z.kind === 'interior') return { place: /\.h\d+$/.test(z.id) ? 'casa' : this.npcs.some((n) => JSON.stringify(n.dialog).includes('"inn"')) ? 'posada' : 'casa', fire: false };
+    if (z.kind !== 'wild' || z.dungeon || z.generated?.place === 'cueva' || z.generated?.place === 'ruinas' || z.generated?.place === 'mazmorra') return null;
+    const p = this.playerPos;
+    let fire = z.generated?.place === 'campamento';
+    for (let dy = -3; dy <= 3 && !fire; dy++) for (let dx = -3; dx <= 3; dx++) if (this.zone.tileAt(p.x + dx, p.y + dy)?.id === 'fogata') { fire = true; break; }
+    return { place: fire ? 'campamento' : 'campo', fire };
+  }
+
+  /** ¿Hay enemigos vivos cerca o en alerta? */
+  hostileNear(): boolean {
+    const p = this.playerPos;
+    return this.enemies.some((e) => e.hp > 0 && (dist(e.x, e.y, p.x, p.y) <= REST.hostileRadius || alertOf(e) === 'persecucion'));
+  }
+
+  private restEnv(place: RestPlace): RestEnv {
+    return { turn: this.state.turn, place, hostileNear: this.hostileNear(), inBattle: !!this.battle || !!this.pendingBattle, gold: this.state.player.gold, level: this.state.player.level };
+  }
+
+  /** Todo lo que la hoja «Descansar» necesita: qué se puede, qué recuperas y cuánto cuesta. */
+  restInfo(): {
+    short: { why: string | null; left: number; hd: number; hdMax: number; die: number; heal: string };
+    long: { why: string | null; place: RestPlace | null; cost: number; risk: string };
+    preview: ReturnType<typeof restPreview>;
+    recoveryName: string | null;
+    clock: number;
+  } {
     const p = this.state.player;
-    if (this.inCombat) return 'No puedes descansar con enemigos cerca.';
-    if (p.gold < price) return `No tienes suficiente oro (cuesta ${price}).`;
-    p.gold -= price;
+    const rs = (this.state.rest ??= newRestState());
+    const res = (p.res ??= fullRes(this.cls, p.level));
+    const rp = this.restPlace();
+    const here: RestPlace = rp?.place ?? 'campo';
+    const env = this.restEnv(here);
+    const shortWhy = shortBlocked(env, rs) ?? (this.zone.def.kind === 'town' && this.hostileNear() ? 'Hay enemigos cerca' : null);
+    const longWhy = !rp ? (this.zone.def.dungeon || this.zone.def.kind === 'dungeon' ? 'Demasiado peligroso para dormir aquí' : 'Busca una posada, una casa o un sitio al aire libre fuera del pueblo') : longBlocked(env, rs);
+    const risk = !rp ? '' : rp.place === 'campo' ? 'Sin hoguera: riesgo de emboscada nocturna' : rp.place === 'campamento' ? 'La hoguera ahuyenta a las fieras' : rp.place === 'posada' ? 'Cama segura' : 'Techo seguro';
+    return {
+      short: { why: shortWhy, left: MAX_SHORT_RESTS - rs.shortsSince, hd: res.hd, hdMax: p.level, die: this.cls.hitDie, heal: `1d${this.cls.hitDie}${abilityModifier(this.derived.stats.CON) >= 0 ? '+' : ''}${abilityModifier(this.derived.stats.CON)}` },
+      long: { why: longWhy, place: rp?.place ?? null, cost: rp ? longRestCost(rp.place, p.level) : 0, risk },
+      preview: restPreview(res, this.cls, p.level),
+      recoveryName: CASTING[p.classId]?.recoveryName ?? null,
+      clock: this.state.turn,
+    };
+  }
+
+  /** Descanso corto (≈ 1 h): usos de descanso corto, recuperación de clase y dados de golpe. Devuelve un aviso si no se puede. */
+  shortRestNow(dice: number): string | null {
+    const info = this.restInfo();
+    if (info.short.why) return info.short.why;
+    const p = this.state.player;
+    const rs = (this.state.rest ??= newRestState());
+    const res = (p.res ??= fullRes(this.cls, p.level));
+    const turnFrom = this.state.turn;
+    const r = shortRest(this.rng, res, rs, this.cls, p.level, p.hp, p.maxHp, this.derived.stats.CON, dice);
+    p.hp = r.hp;
+    this.state.turn += REST.shortTurns;
+    const bits = [r.healed > 0 ? `+${r.healed} PV` : '', r.usesBack.length ? `Usos: ${r.usesBack.join(', ')}` : '', ...r.notes].filter(Boolean);
+    const report: RestReport = {
+      kind: 'short', place: this.restPlace()?.place ?? 'campo', turnFrom, turnTo: this.state.turn, healed: r.healed, slots: r.slotBack > 0, usesBack: r.usesBack, notes: r.notes, cost: 0,
+      summary: bits.length ? bits.join(' · ') : 'Te sientes algo más entero',
+    };
+    this.events.emit('turn', { turn: this.state.turn });
+    this.events.emit('restScene', { report });
+    return null;
+  }
+
+  /** Descanso largo (≈ 8 h) en este sitio. Devuelve un aviso si no se puede. `price` fuerza el precio (posadero). */
+  longRestNow(price?: number): string | null {
+    const info = this.restInfo();
+    // Con precio (posadero) la cama está garantizada: el sitio cuenta como posada.
+    const rp = price !== undefined ? { place: 'posada' as RestPlace, fire: false } : this.restPlace();
+    if (!rp) return info.long.why;
+    const p = this.state.player;
+    const rs = (this.state.rest ??= newRestState());
+    const cost = price ?? info.long.cost;
+    const env = this.restEnv(rp.place);
+    const why = price !== undefined
+      ? (this.battle || this.pendingBattle ? 'En pleno combate no puedes descansar' : this.inCombat ? 'No puedes descansar con enemigos cerca.' : p.gold < cost ? `No tienes suficiente oro (cuesta ${cost}).` : longBlocked({ ...env, place: 'casa', hostileNear: false }, rs))
+      : longBlocked(env, rs);
+    if (why) return why;
+    p.gold -= cost;
+    const res = (p.res ??= fullRes(this.cls, p.level));
+    const turnFrom = this.state.turn;
+    const hp0 = p.hp;
     p.hp = p.maxHp;
     p.mp = p.maxMp;
+    longRest(res, rs, this.cls, p.level, wakeTurn(turnFrom));
+    this.state.turn = wakeTurn(turnFrom);
+    rs.lastLongTurn = this.state.turn;
     if (this.state.party?.active) {
       this.state.party.down = false;
       this.state.party.hp = this.allyStats().maxHp;
     }
     this.healPet();
-    this.state.turn += 100; // pasa la noche: las tiendas pueden renovar su stock
-    this.msg('Duermes de un tirón. Te levantas como nuevo.', 'good');
+    // ¿Evento nocturno? Según lugar, bioma, nivel y azar.
+    const rng = new Rng(hashString(`${this.state.seed}:rest:${turnFrom}:${this.zone.id}`));
+    this.restEvent = null;
+    let eventName: string | undefined;
+    if (rng.chance(eventChance(rp.place))) {
+      const lvl = Math.max(1, this.zone.def.level || p.level);
+      const def = pickRestEvent(rng, { ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}), level: lvl, place: rp.place, companion: !!this.companionDef });
+      if (def) {
+        this.restEvent = instantiateEvent(def, lvl);
+        eventName = `${def.icon} ${def.name}`;
+      }
+    }
+    const report: RestReport = {
+      kind: 'long', place: rp.place, turnFrom, turnTo: this.state.turn, healed: p.maxHp - hp0, slots: true, usesBack: [], notes: [], cost,
+      ...(eventName ? { eventName } : {}), summary: 'Ranuras y usos restaurados · PV al máximo',
+    };
+    this.events.emit('turn', { turn: this.state.turn });
+    this.events.emit('restScene', { report });
     return null;
+  }
+
+  /** Tras la escena de descanso: si hubo un evento nocturno, lo abre. */
+  finishRest(): NpcDef | null {
+    const npc = this.restEvent;
+    this.restEvent = null;
+    if (!npc) return null;
+    this.msg(`${npc.title ?? 'Algo ocurre durante la noche'}`, 'info');
+    this.events.emit('npcTalk', { npc });
+    return npc;
+  }
+
+  /** Fuerza el evento del próximo descanso largo (pruebas). */
+  setRestEvent(id: string | null): NpcDef | null {
+    const def = id ? TRAVEL_EVENTS.get(id) : null;
+    this.restEvent = def ? instantiateEvent(def, Math.max(1, this.zone.def.level || this.state.player.level)) : null;
+    return this.restEvent;
+  }
+
+  /** Posada: descanso largo con el precio del posadero (si no, un aviso). */
+  rest(price: number): string | null {
+    return this.longRestNow(price);
   }
 
   /** Templo: sanación completa por un donativo y punto de reaparición. */
@@ -2666,7 +2806,9 @@ export class Game {
     if (sk.unlockLevel > pl.level) return `Se desbloquea a nivel ${sk.unlockLevel}.`;
     const heal = sk.effects.find((e) => e.type === 'heal');
     if (!heal || heal.type !== 'heal') return `${sk.name} no cura.`;
-    if (pl.mp < sk.cost) return `No tienes suficiente ${this.cls.resource.name.toLowerCase()}.`;
+    pl.res ??= fullRes(this.cls, pl.level);
+    const plan = planPay(pl.res, sk);
+    if (!plan.ok) return plan.reason;
     const amount = Math.max(1, roll(this.rng, heal.dice).total + (heal.stat ? abilityModifier(this.derived.stats[heal.stat]) : 0) + (heal.perLevel ?? 0) * pl.level);
     let err: string | null;
     if (Pets.isKO(pi)) {
@@ -2675,7 +2817,7 @@ export class Game {
       this.msg(`✨ ${sk.name}: ${Pets.petName(pi)} se levanta.`, 'good');
       err = null;
     } else err = this.healPetBy(pi, amount, sk.name);
-    if (!err) pl.mp -= sk.cost;
+    if (!err) pay(pl.res, sk);
     return err;
   }
 
@@ -3106,7 +3248,7 @@ export class Game {
         case 'restore': {
           const hp0 = p.hp;
           p.hp = Math.min(p.maxHp, p.hp + Math.round((p.maxHp * ef.pct) / 100));
-          p.mp = Math.min(p.maxMp, p.mp + Math.round((p.maxMp * ef.pct) / 100));
+          restoreResource(p.res ??= fullRes(this.cls, p.level), this.cls, p.level, ef.pct / 4);
           if (p.hp > hp0) this.floatText(this.playerPos.x, this.playerPos.y, `+${p.hp - hp0}`, '#60e070');
           this.msg('Recuperas fuerzas.', 'good');
           break;
@@ -3114,6 +3256,7 @@ export class Game {
         case 'ambush': {
           const g = this.spawnGroup();
           for (const e of g) e.alerted = true;
+          if (ef.surprise) this.forceSurprise = true;
           if (g.length) { this.msg('⚠ ¡Emboscada!', 'warn'); close = true; }
           break;
         }
@@ -3136,6 +3279,23 @@ export class Game {
         case 'escort':
           this.startEventEscort();
           break;
+        case 'slots': {
+          const rs = (p.res ??= fullRes(this.cls, p.level));
+          const got = recoverLevels(rs, p.classId, p.level, ef.levels) || restoreResource(rs, this.cls, p.level, ef.levels * 4);
+          this.msg(got > 0 ? '✨ Recuperas energía: vuelven ranuras o usos.' : 'Te sientes con las fuerzas intactas.', 'good');
+          break;
+        }
+        case 'boon': {
+          const rs = (this.state.rest ??= newRestState());
+          rs.boons = [...rs.boons.filter((b) => b.id !== ef.id), { id: ef.id, label: ef.label, stat: ef.stat, amount: ef.amount, turns: ef.turns }].slice(-3);
+          this.msg(`${ef.amount >= 0 ? '✦' : '☾'} ${ef.label}: ${ef.amount >= 0 ? '+' : ''}${ef.amount} ${ef.stat === 'ca' ? 'CA' : ef.stat} en el próximo combate.`, ef.amount >= 0 ? 'good' : 'warn');
+          break;
+        }
+        case 'bond': {
+          const id = this.state.party?.active;
+          if (id) this.changeApproval(id, ef.amount);
+          break;
+        }
       }
     }
     // Algún PNJ puede aparecer o desaparecer (p. ej. el prisionero liberado).

@@ -29,6 +29,8 @@ import { attemptCapture, captureTip } from '../pets/capture';
 import * as Pets from '../pets/pets';
 import * as Quests from '../quests/quests';
 import { proficiencyBonus, unlockedSkills } from '../rules/character';
+import { castBoost, fullRes, ordinal, pay, planPay, resSummary, tierOf, type PayPlan } from '../rules/slots';
+import { restoreResource } from '../rest/rest';
 import { derive, type Derived } from '../rules/derived';
 import { abilityModifier, roll } from '../rules/dice';
 import { emptyRecord, type GameState } from '../state';
@@ -212,6 +214,8 @@ const MAX_FOES = 6;
 export class Battle {
   readonly state: GameState;
   readonly rng: Rng;
+  /** Multiplicador de potencia del hechizo en curso (ranura superior, trucos con el nivel). */
+  private boost = 1;
   readonly combatants: Combatant[] = [];
   readonly dungeonId: string | undefined;
   readonly biome: string | undefined;
@@ -248,6 +252,12 @@ export class Battle {
     const p = this.state.player;
     this.result = { outcome: 'victory', xp: 0, petXp: {}, petBenchXp: 0, gold: 0, items: [], kills: [], removed: [], boundTeamPet: false, rounds: 0 };
     this.add({ id: 'player', kind: 'player', side: 'party', name: p.name });
+    // Bonos de un descanso (sueño profético, banquete, estrella fugaz…): duran este combate.
+    const rs = this.state.rest;
+    if (rs?.boons.length) {
+      for (const b of rs.boons) this.player.buffs.push({ stat: b.stat, amount: b.amount, turns: b.turns + 1 });
+      rs.boons = [];
+    }
     const cd = this.companionDef;
     if (cd && !this.state.party.down && this.state.party.hp > 0) this.add({ id: 'ally', kind: 'ally', side: 'party', name: cd.name });
     const esc = this.state.escort;
@@ -336,8 +346,11 @@ export class Battle {
       default: return c.enemy!.maxHp;
     }
   }
+  /** Ranuras (o usos, en clases marciales) que quedan y su total: alimenta las barras. */
   mp(): { value: number; max: number } {
-    return { value: this.state.player.mp, max: this.state.player.maxMp };
+    const p = this.state.player;
+    const r = resSummary(p.res ?? fullRes(this.cls, p.level), this.cls, p.level);
+    return { value: r.left, max: r.max };
   }
   private setHp(c: Combatant, v: number): void {
     const hp = Math.max(0, Math.min(this.maxHp(c), v));
@@ -731,8 +744,8 @@ export class Battle {
     const me = this.player;
     for (const t of talentEffects(p, 'onKill')) {
       if (t.restore) {
-        p.mp = Math.min(p.maxMp, p.mp + t.restore);
-        this.emit({ t: 'mp', id: me.id, amount: t.restore });
+        const got = restoreResource(p.res ?? fullRes(this.cls, p.level), this.cls, p.level, t.restore);
+        if (got > 0) this.emit({ t: 'mp', id: me.id, amount: got });
       }
       if (t.heal) this.heal(me, t.heal, true);
       if (t.stealth) {
@@ -787,8 +800,17 @@ export class Battle {
     });
   }
 
+  /** Coste mostrado: nivel de ranura (0 = básico). */
   skillCost(skill: SkillDef): number {
-    return Math.max(0, skill.cost + skillMods(this.state.player, skill.id).reduce((a, m) => a + (m.costDelta ?? 0), 0));
+    const t = tierOf(skill);
+    return t.kind === 'slot' ? t.level : 0;
+  }
+
+  /** Plan de pago de una habilidad con los recursos actuales (ranura que se gastaría o motivo). */
+  skillPlan(skill: SkillDef, from?: number): PayPlan {
+    const p = this.state.player;
+    p.res ??= fullRes(this.cls, p.level);
+    return planPay(p.res, skill, from);
   }
 
   skillBlockedReason(skill: SkillDef): string | null {
@@ -796,8 +818,7 @@ export class Battle {
     if (skill.unlockLevel > p.level) return `Se desbloquea a nivel ${skill.unlockLevel}.`;
     const cd = this.player.cooldowns[skill.id] ?? 0;
     if (cd > 0) return `${skill.name} se recarga (${cd}).`;
-    if (p.mp < this.skillCost(skill)) return `Falta ${this.cls.resource.name.toLowerCase()}.`;
-    return null;
+    return this.skillPlan(skill).reason;
   }
 
   /** Qué hay que tocar para usar la habilidad. */
@@ -806,13 +827,15 @@ export class Battle {
   }
 
   /** Usa una habilidad de clase. `targetId`: enemigo o aliado según su tipo. */
-  useSkill(skillId: string, targetId?: string): { ok: boolean; error?: string } {
+  useSkill(skillId: string, targetId?: string, slotFrom?: number): { ok: boolean; error?: string } {
     const chk = this.canCommand();
     if (chk) return { ok: false, error: chk };
     const skill = this.cls.skills.find((s) => s.id === skillId);
     if (!skill) return { ok: false, error: 'No conoces esa habilidad.' };
     const why = this.skillBlockedReason(skill);
     if (why) return { ok: false, error: why };
+    const plan = this.skillPlan(skill, slotFrom);
+    if (!plan.ok) return { ok: false, error: plan.reason ?? 'Sin recursos' };
     const kind = this.skillTarget(skill);
     let target: Combatant | undefined;
     if (kind === 'enemy') {
@@ -823,10 +846,13 @@ export class Battle {
       if (!target || target.side !== 'party' || (target.dead && !this.reviveOk(skill))) return { ok: false, error: 'Elige un aliado.' };
     } else target = this.player;
     const me = this.player;
-    this.state.player.mp -= this.skillCost(skill);
+    const paid = pay(this.state.player.res!, skill, slotFrom);
+    this.boost = castBoost(skill, paid.extra ?? 0, this.state.player.level);
+    if (paid.extra) this.emit({ t: 'info', text: `Ranura de ${ordinal(paid.slot!)} nivel: más potente`, kind: 'good' });
     if (skill.cooldown > 0) me.cooldowns[skill.id] = skill.cooldown + 1;
     this.emit({ t: 'say', text: skill.name });
     for (const eff of skill.effects) this.applyEffect(me, skill, eff, target, kind);
+    this.boost = 1;
     this.endPlayerAction();
     return { ok: true };
   }
@@ -883,6 +909,7 @@ export class Battle {
           for (let i = 0; i < hits && !t.dead; i++) {
             let dmg = roll(this.rng, eff.dice).total + (hits > 1 ? 0 : Math.max(0, mod)) + power;
             for (const extra of modDice) dmg += roll(this.rng, extra).total;
+            if (this.boost !== 1) dmg = Math.max(1, Math.round(dmg * this.boost));
             if (eff.combo && hasStatus(t.statuses, eff.combo.status)) {
               dmg += roll(this.rng, eff.combo.dice).total;
               this.emit({ t: 'info', text: '¡Combo!', kind: 'good' });
@@ -907,6 +934,7 @@ export class Battle {
       case 'heal': {
         let amount = Math.max(1, roll(this.rng, eff.dice).total + (eff.stat ? abilityModifier(this.derived.stats[eff.stat]) : 0) + (eff.perLevel ?? 0) * p.level);
         for (const extra of modDice) amount += roll(this.rng, extra).total;
+        if (this.boost !== 1) amount = Math.max(1, Math.round(amount * this.boost));
         this.emit({ t: 'attack', from: me.id, to: [target.id], style: 'self', color: '#60e070' });
         this.heal(target, amount);
         for (const t of talentEffects(p, 'healSmite')) {
@@ -1088,9 +1116,8 @@ export class Battle {
     this.emit({ t: 'attack', from: actor.id, to: [target.id], style: 'self', color: '#60e070' });
     if (use.heal) this.heal(target, roll(this.rng, use.heal).total);
     if (use.restore && actor.kind === 'player') {
-      const before = p.mp;
-      p.mp = Math.min(p.maxMp, p.mp + roll(this.rng, use.restore).total);
-      this.emit({ t: 'mp', id: actor.id, amount: p.mp - before });
+      const got = restoreResource(p.res ?? fullRes(this.cls, p.level), this.cls, p.level, roll(this.rng, use.restore).total);
+      this.emit({ t: 'mp', id: actor.id, amount: got });
     }
     if (use.cleanse) {
       target.statuses = [];

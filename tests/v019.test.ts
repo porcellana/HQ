@@ -9,6 +9,7 @@ import { createItem } from '@/game/items/items';
 import { addItem } from '@/game/items/inventory';
 import { CURRENT_SAVE_VERSION, migrate } from '@/game/save/migrations';
 import { Rng } from '@/engine/rng';
+import { recalcPlayer } from '@/game/state';
 import { defeat, testState } from './helpers';
 
 const mk = (sp = 'gotin', lv = 5) => Pets.createPet(sp, lv);
@@ -98,6 +99,7 @@ describe('heridas y curación', () => {
     expect(pl.inventory.some((i) => i.id === 'pluma_fenix')).toBe(false);
     // Habilidad
     pl.level = 10;
+    recalcPlayer(pl);
     pl.mp = pl.maxMp;
     a.hp = 1;
     expect(g.petHealSkills().length).toBeGreaterThan(0);

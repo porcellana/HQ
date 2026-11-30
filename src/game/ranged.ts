@@ -10,6 +10,7 @@ import { unlockedSkills } from './rules/character';
 import type { GameState } from './state';
 import { skillMods } from './talents';
 import { runesOf } from './pets/runes';
+import { tierOf } from './rules/slots';
 
 /** Alcance máximo desde el mapa (casillas). */
 export const MAP_RANGE_MAX = 8;
@@ -52,8 +53,10 @@ export interface MapAction {
   element: Element;
   /** Afecta a varios enemigos. */
   area: boolean;
-  /** Coste de recurso (0 si no tiene). */
+  /** Nivel de ranura que gasta (0 = básico, de usos o sin coste). */
   cost: number;
+  /** Tipo de coste de la habilidad (básica ∞, ranura ◆, usos ×). */
+  tier?: 'basic' | 'slot' | 'uses';
   /** Recurso que gasta (sólo habilidades). */
   qty?: number;
   /** Runa de vínculo: sólo sirve contra criaturas vinculables (v0.22.1). */
@@ -70,8 +73,10 @@ export function skillOffensive(sk: SkillDef): boolean {
   return sk.effects.some((e) => e.type === 'attack' || e.type === 'spell');
 }
 
-export function skillCostOf(p: GameState['player'], sk: SkillDef): number {
-  return Math.max(0, sk.cost + skillMods(p, sk.id).reduce((a, m) => a + (m.costDelta ?? 0), 0));
+/** Coste en niveles de ranura (0 = básico o con usos). */
+export function skillCostOf(_p: GameState['player'], sk: SkillDef): number {
+  const t = tierOf(sk);
+  return t.kind === 'slot' ? t.level : 0;
 }
 
 /** Alcance de una habilidad ofensiva desde el mapa. */
@@ -105,7 +110,7 @@ export function mapActions(state: GameState, cls: ClassDef): MapAction[] {
   }
   for (const sk of unlockedSkills(cls, p.level)) {
     if (!skillOffensive(sk)) continue;
-    out.push({ kind: 'skill', id: sk.id, name: sk.name, icon: sk.icon, reach: skillReach(sk), element: skillElement(p, sk, w.damageType), area: skillIsArea(p, sk), cost: skillCostOf(p, sk) });
+    out.push({ kind: 'skill', id: sk.id, name: sk.name, icon: sk.icon, reach: skillReach(sk), element: skillElement(p, sk, w.damageType), area: skillIsArea(p, sk), cost: skillCostOf(p, sk), tier: tierOf(sk).kind });
   }
   const seen = new Set<string>();
   for (const it of p.inventory) {
@@ -189,8 +194,8 @@ export function reachTargets<E extends Positioned>(origin: { x: number; y: numbe
 }
 
 /** Motivo por el que una acción no se puede usar ahora (null = se puede). */
-export function actionBlocked(_a: MapAction, resourceOk: boolean, report: readonly ReachEntry<unknown>[], costName = 'recurso'): string | null {
-  if (!resourceOk) return `Falta ${costName}`;
+export function actionBlocked(_a: MapAction, resourceOk: boolean, report: readonly ReachEntry<unknown>[], costName = ''): string | null {
+  if (!resourceOk) return costName || 'Falta recurso';
   if (report.some((r) => r.ok)) return null;
   if (!report.length) return 'Nadie a tiro';
   const near = report[0]!;

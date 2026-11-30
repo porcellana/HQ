@@ -12,7 +12,19 @@ export const TRAVEL_EVENT_CHANCE = 0.17;
 
 /** Eventos que pueden ocurrir en este bioma y nivel. */
 export function eligibleEvents(biome: string | undefined, level: number): TravelEventDef[] {
-  return [...TRAVEL_EVENTS.values()].filter((e) => (!e.biomes || (!!biome && e.biomes.includes(biome))) && level >= (e.minLevel ?? 1));
+  return [...TRAVEL_EVENTS.values()].filter((e) => !e.rest && (!e.biomes || (!!biome && e.biomes.includes(biome))) && level >= (e.minLevel ?? 1));
+}
+
+/** Eventos de DESCANSO LARGO que encajan con el sitio, el bioma y el nivel (y con compañero, si lo piden). */
+export function eligibleRestEvents(opt: { biome?: string; level: number; place: 'campo' | 'campamento' | 'posada' | 'casa'; companion: boolean }): TravelEventDef[] {
+  return [...TRAVEL_EVENTS.values()].filter((e) =>
+    !!e.rest && (!e.rest.places || e.rest.places.includes(opt.place)) && (!e.biomes || (!!opt.biome && e.biomes.includes(opt.biome)))
+    && opt.level >= (e.minLevel ?? 1) && (!e.rest.companion || opt.companion));
+}
+
+export function pickRestEvent(rng: Rng, opt: Parameters<typeof eligibleRestEvents>[0]): TravelEventDef | null {
+  const list = eligibleRestEvents(opt);
+  return list.length ? rng.weighted(list, (e) => e.weight) : null;
 }
 
 /** Elige un evento ponderado (o null si no hay candidatos). */
