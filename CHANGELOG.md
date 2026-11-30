@@ -2,6 +2,13 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.33.3 · 2026-11-30 — Mundo más bonito (hito 1)
+
+- Terreno: mezcla orgánica por vértice (`groundblend.ts`: bordes irregulares con ruido, parches de tono por material, oclusión compartida), subdivisión 4 (2 en Baja), detalle del suelo por bioma (hojas, brotes, helechos, setas, tocones, hierba en 4 tonos), shader con micro-detalle, estratos y musgo en pendientes, charcos con ondas tras la lluvia, sombras de nubes, luz cálida/sombra fría.
+- Agua: dos campos de olas + onda fina, fresnel con reflejo de cielo, turquesa en orilla, espuma de encaje, destellos del sol, ondas al caminar por agua poco profunda.
+- Props nuevos (`props2.ts`): toldos, carteles de oficio, banderines, jardineras, cajas, carro, barco, columnas, almenas, raíces, rocas con musgo/nieve, dunas, arbustos floridos, árbol muerto nevado, pino nevado; flores más ligeras.
+- Pendiente: colocar los props de arquitectura, llamas reales, cielo/nubes/rayos, hierba instanciada.
+
 ## v0.33.2 · 2026-11-30 — Táctil y scroll fiables en todos los menús
 
 - `ui/touch.ts` (lógica pura + DOM): `isTap` (umbral 10 px), `HoldGuard` (pulsación larga cancelada al mover >8 px o al hacer scroll), `decideSheetDrag`/`sheetShouldClose`, `makeScrollable`, `tapGuard`, `sheetDrag`, `installKeyboardGuard` (teclado virtual: `--kb`, campo centrado). Tests `v0321`.
