@@ -17,7 +17,7 @@ export const shade = (c: RGB, k: number): RGB => [Math.min(1, c[0] * k), Math.mi
 export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export interface BallOpts { seg?: number; ring?: number; wob?: number; seed?: number; lo?: number; hi?: number; sway?: number }
-export interface RBoxOpts { r?: number; top?: RGB; lo?: number; hi?: number; sway?: number }
+export interface RBoxOpts { /** Menos polígonos: 4 muestras por eje en vez de 6 (≈108 triángulos en vez de 300). */ lite?: boolean; r?: number; top?: RGB; lo?: number; hi?: number; sway?: number }
 export interface LatheOpts { seg?: number; lo?: number; hi?: number; sway?: number; rot?: number; topCol?: RGB; y?: number }
 
 /** Ruido 3D suave y barato (0..1), determinista. */
@@ -193,7 +193,7 @@ export class MeshBuilder {
     const a = w / 2, b = h / 2, c = d / 2;
     const r = Math.min(o.r ?? 0.06, a * 0.98, b * 0.98, c * 0.98);
     const cy = y + b;
-    const samp = (hf: number): number[] => (r < 1e-4 ? [-hf, hf] : [-hf, -(hf - r) - 0.4 * r, -(hf - r), hf - r, hf - r + 0.4 * r, hf]);
+    const samp = (hf: number): number[] => (r < 1e-4 ? [-hf, hf] : o.lite ? [-hf, -(hf - r), hf - r, hf] : [-hf, -(hf - r) - 0.4 * r, -(hf - r), hf - r, hf - r + 0.4 * r, hf]);
     const sx = samp(a), sy = samp(b), sz = samp(c);
     const inner: [number, number, number] = [a - r, b - r, c - r];
     const lo = o.lo ?? 0.78, hi = o.hi ?? 1.08;

@@ -1127,3 +1127,7 @@ Decisiones: ojos con brillo en todas las criaturas; inercia/gestos como movimien
 ## Táctil (v0.33.2)
 
 Política única en `src/ui/touch.ts` (toque = <10 px sin scroll; pulsación larga se cancela al desplazar; hojas se cierran desde el asa o desde lo alto de la lista). Auditoría: `npx vite --port 5175` y `node scripts/touch-audit.mjs`. Decidido sin preguntar: quitar el desenfoque en móviles táctiles por rendimiento.
+
+## Mundo por biomas (v0.34.2)
+
+Decorado por bioma, agua con vida, interiores por oficio, ambiente de cuevas y sombras de contacto horneadas. Todo es visual y determinista (no cambia colisiones). Detalle en `CHANGELOG.md` y `CLAUDE.md`. Decisión: los muelles procedurales quedan pendientes; hoy sólo `puerto_ceniza` los tiene.

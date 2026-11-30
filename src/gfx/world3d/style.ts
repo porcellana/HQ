@@ -3,7 +3,7 @@ import type { Grid3D } from './terrain';
 import { hexRgb, mix, type RGB } from './mesh';
 import { legacyClock, lightDirection, type DayClock } from './daycycle';
 
-export type ParticleKind = 'polen' | 'nieve' | 'polvo' | 'esporas' | 'brasas' | 'motas' | 'luciernagas' | 'bruma' | 'ninguna';
+export type ParticleKind = 'polen' | 'nieve' | 'polvo' | 'esporas' | 'brasas' | 'motas' | 'luciernagas' | 'bruma' | 'polvillo' | 'ninguna';
 
 export interface ZoneStyle {
   fog: RGB;

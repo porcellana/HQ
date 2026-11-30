@@ -5,6 +5,9 @@
  */
 import { MeshBuilder, hexRgb, hash2, mix, shade, vnoise, type RGB } from './mesh';
 import { patchOf, patchTone, splatColor, groundDetail, type GroundDetail } from './groundblend';
+import { biomeDeco, waterDeco, mountainDeco, treeVariant, hasRoots, type DecoCtx } from './biomedeco';
+import { furnitureFor, floorDeco, inferRole, rugMask, wallDeco, type InteriorRole } from './interiordeco';
+import { OccGrid, contactShade, type OccKind } from './contact';
 
 export interface Grid3D {
   width: number;
@@ -72,7 +75,10 @@ export interface ChunkData {
   /** Instancias por modelo: x,y,z,giro,escala,r,g,b. */
   inst: Map<string, number[]>;
   lights: Light[];
+  /** Puntos de ambiente animados (goteo, rocío, burbujas, brillos): se dibujan sólo cerca. */
+  spots: Spot[];
 }
+export interface Spot { k: 'drip' | 'mist' | 'bubble' | 'glow' | 'puff'; x: number; y: number; z: number; s: number; r?: number; g?: number; b?: number }
 
 /** Rejilla procesada: alturas por vértice, profundidad de montañas, etc. */
 export class Geo {
@@ -176,6 +182,30 @@ export class Geo {
     return this._rough;
   }
   private _rough = -1;
+  /** Oficio de la sala (interiores) deducido de sus muebles. */
+  get role(): InteriorRole {
+    if (!this._role) {
+      const n = new Map<string, number>();
+      for (const sp of this.sp) n.set(sp, (n.get(sp) ?? 0) + 1);
+      this._role = inferRole((q) => n.get(q) ?? 0);
+    }
+    return this._role;
+  }
+  private _role: InteriorRole | null = null;
+  /** Rejilla de oclusores para las sombras de contacto horneadas. */
+  get occ(): OccGrid {
+    if (!this._occ) {
+      this._occ = new OccGrid(this.w, this.h, (x, y): OccKind => {
+        const k = this.klass(x, y);
+        if (k === 'wall' || k === 'roof') return this.isRock(x, y) ? 0 : 2;
+        if (k !== 'ground') return 0;
+        const o = t3(this.spriteAt(x, y)).obj;
+        return !o ? 0 : o === 'tree' || o === 'pine' || o === 'snowpine' || o === 'palm' || o === 'dead' ? 1 : o === 'rock' || o === 'bush' || o === 'tent' || o === 'well' ? 3 : 0;
+      });
+    }
+    return this._occ;
+  }
+  private _occ: OccGrid | null = null;
   /** Cobertura de roca 0..1 en un punto (interpolada entre centros de casilla con ondulación). */
   rockAmt(px: number, pz: number): number {
     const sd = this.g.seed;
@@ -230,6 +260,7 @@ const col = (h: string): RGB => {
   if (!c) cache.set(h, (c = C(h)));
   return c;
 };
+const STRATA_WARM: RGB = [0.62, 0.48, 0.34], STRATA_COOL: RGB = [0.34, 0.38, 0.5];
 const PLASTER = C('#d8c9ac'), WET = C('#6f6044'), BED = C('#4d6a66');
 const NEUTRAL = new Set(['pebbles', 'scrub', 'log', 'bush', 'flowers', 'rock']);
 const TREE_LIKE = new Set(['tree', 'pine', 'snowpine', 'palm', 'dead']);
@@ -271,12 +302,13 @@ function occlusion(geo: Geo, x: number, y: number): number {
   return 0;
 }
 
-export interface BuildOpts { density: number; /** Subdivisiones por casilla del suelo orgánico (2..4). */ sub?: number; /** Escenario de batalla: suelo liso, sin antorchas ni braseros. */ battle?: boolean }
+export interface BuildOpts { density: number; /** Subdivisiones por casilla del suelo orgánico (2..4). */ sub?: number; /** Hay mapa de sombras: las de contacto se atenúan. */ shadowMap?: boolean; /** Escenario de batalla: suelo liso, sin antorchas ni braseros. */ battle?: boolean }
 
 export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = { density: 1 }): ChunkData {
   const T = new MeshBuilder(), Wm = new MeshBuilder();
   const inst = new Map<string, number[]>();
   const lights: Light[] = [];
+  const spots: Spot[] = [];
   const addInst = (id: string, x: number, y: number, z: number, rot: number, sc: number, c: RGB = [1, 1, 1]): void => {
     let a = inst.get(id);
     if (!a) inst.set(id, (a = []));
@@ -305,6 +337,8 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
   };
 
   const organic = geo.amp > 0 && !opts.battle;
+  // Intensidad de la sombra de contacto horneada: más suave si hay mapa de sombras (Alta).
+  const cs = opts.shadowMap ? 0.16 : 0.3;
   // Oclusión (x) y agua cercana (y) por esquina: compartidas entre casillas, así no hay cortes.
   const vocc = (vx: number, vy: number): [number, number] => {
     let occ = 0, wat = 0;
@@ -354,6 +388,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
               const occ = bil(oc, u, v, 0), wat = bil(oc, u, v, 1);
               if (wat > 0.01 && wat < 0.99) c0 = mix(c0, WET, 0.45 * Math.min(1, wat * 1.6));
               fc = shade(c0, 1 - 0.46 * occ);
+              if (outdoor && geo.amp > 0) fc = shade(fc, 1 - cs * contactShade(geo.occ, px, pz));
             } else {
               const bl = mix(mix(cc![0], cc![1], u), mix(cc![3], cc![2], u), v);
               const patch = opts.battle ? 0.95 + 0.1 * vnoise(px * 0.32, pz * 0.32, geo.g.seed + 3) : k === 'ground' && geo.amp > 0 ? 0.93 + 0.14 * vnoise(px * 0.45, pz * 0.45, geo.g.seed + 3) : 0.97 + 0.06 * hash2(x, y, 11);
@@ -412,7 +447,11 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
               if (h2 < 0.05 * dens && y < 16) addInst('reed', x + h1, gy, y + h3, h1 * 9, 0.4 + h3 * 0.3);
             } else if (h1 < 0.1 * dens && sp !== 'woodFloor' && sp !== 'dock') addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.5 + h2 * 0.7, sp === 'snow' ? [0.9, 0.95, 1] : [1, 1, 1]);
           } else {
-            if (outdoor) groundDetails(geo, x, y, sp, gy, dens, addInst);
+            if (outdoor) {
+              groundDetails(geo, x, y, sp, gy, dens, addInst);
+              for (const it of biomeDeco(decoCtx(geo, x, y, sp, dens))) addInst(it.id, x + it.dx, geo.heightAt(x + it.dx, y + it.dz) + (it.dy ?? 0), y + it.dz, it.rot, it.sc, it.tint);
+            }
+            if (geo.g.kind === 'interior') for (const it of floorDeco(interiorCtx(geo, x, y), sp, sp === 'carpet' ? rugMask((dx, dz) => geo.spriteAt(x + dx, y + dz) === 'carpet') : 0)) addInst(it.id, x + it.dx, gy, y + it.dz, it.rot, it.sc);
             if (geo.g.kind === 'town' && (sp === 'cobble' || sp === 'dirt') && !opts.battle) townDeco(geo, x, y, gy, addInst, lights);
             else if (sp === 'caveFloor' && h1 < 0.05 * dens) addInst('pebble', x + h2, gy, y + h3, h1 * 20, 0.8);
             const rockNear = geo.g.kind === 'dungeon' && (geo.isRock(x - 1, y) || geo.isRock(x + 1, y) || geo.isRock(x, y - 1) || geo.isRock(x, y + 1));
@@ -434,17 +473,31 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
                 lights.push({ x: x + 0.5, y: gy + 0.75, z: y + 0.5, r: 1, g: 0.55, b: 0.22, rad: 7.5, k: 'fire' });
               }
             }
+            if (geo.g.kind === 'dungeon' && !opts.battle) caveDeco(geo, x, y, sp, gy, dens, rockNear, addInst, lights, spots);
             const nearWater = geo.klass(x - 1, y) === 'water' || geo.klass(x + 1, y) === 'water' || geo.klass(x, y - 1) === 'water' || geo.klass(x, y + 1) === 'water';
             if (nearWater && h1 < 0.55 * dens && outdoor) addInst('reed', x + 0.2 + h2 * 0.6, gy - 0.05, y + 0.2 + h3 * 0.6, h1 * 9, 0.8 + h3 * 0.7);
             if (sp === 'mud' && h2 < 0.06 * dens) addInst('mushroom', x + h1, gy, y + h3, h2 * 9, 0.8 + h1 * 0.5);
           }
-        } else if (k === 'water' && hv.every((h) => h < WATER_Y - 0.1) && h1 < 0.08 * dens) addInst('lily', x + 0.5, WATER_Y + 0.01, y + 0.5, h2 * 6, 0.8 + h3 * 0.5);
-        if (k === 'ground' && geo.g.kind !== 'town' && rockTouch(geo, x, y)) rockSkin(geo, x, y, T, inst, lights, opts.battle);
+        } else if (k === 'water' && outdoor && !opts.battle) {
+          const shallow = hv.some((h) => h > WATER_Y - 0.3);
+          for (const it of waterDeco(decoCtx(geo, x, y, sp, dens), shallow)) {
+            const swamp = sp === 'swampWater';
+            addInst(it.id, x + it.dx, (it.id === 'lilyf' || it.id === 'bubbles' || it.id === 'buoy' ? WATER_Y + 0.01 : swamp ? -0.4 : Math.max(geo.heightAt(x + it.dx, y + it.dz), WATER_Y - 0.35)), y + it.dz, it.rot, it.sc, it.tint);
+            if (it.id === 'bubbles') spots.push({ k: 'bubble', x: x + it.dx, y: WATER_Y + 0.02, z: y + it.dz, s: h1 });
+          }
+          waterfall(geo, x, y, T, spots);
+        } else if (k === 'mount' && outdoor && !opts.battle) {
+          const mh = (hv[0]! + hv[1]! + hv[2]! + hv[3]!) / 4;
+          for (const it of mountainDeco(decoCtx(geo, x, y, sp, dens), mh)) addInst(it.id, x + it.dx, geo.heightAt(x + it.dx, y + it.dz) - 0.04, y + it.dz, it.rot, it.sc, it.tint);
+        } else if (k === 'deck' && outdoor && !opts.battle) {
+          deckProps(geo, x, y, h1, h2, addInst, lights);
+        }
+        if (k === 'ground' && geo.g.kind !== 'town' && rockTouch(geo, x, y)) rockSkin(geo, x, y, T, inst, lights, opts.battle, spots);
         continue;
       }
 
       if (geo.isRock(x, y)) {
-        rockSkin(geo, x, y, T, inst, lights, opts.battle);
+        rockSkin(geo, x, y, T, inst, lights, opts.battle, spots);
         continue;
       }
       // --- bloques: muros y tejados
@@ -562,6 +615,7 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
             T.rbox(wx, wy - 0.22, y + 1.02, 0.64, 0.05, 0.1, col('#6a4a2c'), { r: 0.02 });
             lights.push({ x: wx, y: wy, z: y + 1.4, r: 1, g: 0.72, b: 0.35, rad: 2.6, k: 'window' });
           }
+          if (geo.g.kind === 'interior' && !opts.battle) for (const w of wallDeco(interiorCtx(geo, x, y), hash2(x, y, 8) > 0.35)) if (w) addInst(w.id, x + w.dx, gy - 0.5 + w.dy + 0.05, y + w.dz - 0.02, w.rot, w.sc);
         }
       }
       if (sp === 'stoneWall' && geo.g.kind === 'town') {
@@ -583,9 +637,89 @@ export function buildChunk(geo: Geo, cx: number, cz: number, opts: BuildOpts = {
         }
       }
     }
-  return { cx, cz, terrain: T.toArray(), water: Wm.toArray(), inst, lights };
+  return { cx, cz, terrain: T.toArray(), water: Wm.toArray(), inst, lights, spots };
 }
 
+
+
+// ------------------------------------------------------------------ decorado por bioma (v0.34)
+const ROAD_SP = new Set(['cobble', 'dirt', 'gravel', 'woodFloor', 'stoneFloor', 'dock', 'bridge', 'carpet']);
+/** Vecindad de una casilla para las reglas de decorado. */
+function decoCtx(geo: Geo, x: number, y: number, sp: string, dens: number): DecoCtx {
+  let water4 = false, water2 = false, deck2 = false, walls = 0, mount = false;
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) {
+      const k = geo.klass(x + dx, y + dy);
+      const near = Math.abs(dx) + Math.abs(dy) === 1;
+      if (k === 'water') { water2 = true; if (near) water4 = true; }
+      else if (k === 'deck') deck2 = true;
+      else if (near && (k === 'wall' || k === 'roof')) walls++;
+      else if (k === 'mount' && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) mount = true;
+    }
+  const blk = (dx: number, dz: number): boolean => geo.isBlock(x + dx, y + dz);
+  const corridor = blk(0, -1) && blk(0, 1) && !blk(-1, 0) && !blk(1, 0) ? 'x' : blk(-1, 0) && blk(1, 0) && !blk(0, -1) && !blk(0, 1) ? 'z' : null;
+  return { biome: geo.biome, kind: geo.g.kind, sp, x, y, seed: geo.g.seed, dens, water4, water2, deck2, walls, road: ROAD_SP.has(sp), mount, corridor };
+}
+
+/** Contexto de interior: oficio de la sala y casillas libres vecinas. */
+function interiorCtx(geo: Geo, x: number, y: number): { role: InteriorRole; x: number; y: number; seed: number; freeAt(dx: number, dz: number): boolean } {
+  return {
+    role: geo.role, x, y, seed: geo.g.seed,
+    freeAt: (dx, dz) => geo.klass(x + dx, y + dz) === 'ground' && !t3(geo.spriteAt(x + dx, y + dz)).obj,
+  };
+}
+
+/** Pilotes, faroles marinos y barcas de un muelle. */
+function deckProps(geo: Geo, x: number, y: number, h1: number, h2: number, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void, lights: Light[]): void {
+  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const;
+  let lamp = false;
+  for (const [dx, dz] of dirs) {
+    if (geo.klass(x + dx, y + dz) !== 'water') continue;
+    // Pilote en una esquina del borde con agua.
+    if (hash2(x, y, 1401 + dx * 3 + dz) < 0.55) add('dockpost', x + 0.5 + dx * 0.46 + (dx === 0 ? (hash2(x, y, 1402) < 0.5 ? -0.4 : 0.4) : 0), 0, y + 0.5 + dz * 0.46 + (dz === 0 ? (hash2(x, y, 1403) < 0.5 ? -0.4 : 0.4) : 0), hash2(x, y, 1404) * 6.28, 1);
+    // Barca amarrada en la casilla de agua vecina, si cabe.
+    const bx = x + dx, bz = y + dz;
+    let roomy = true;
+    for (const [ex, ez] of dirs) if (geo.klass(bx + ex, bz + ez) === 'out') roomy = false;
+    if (roomy && h1 < 0.16 && geo.klass(bx + dx, bz + dz) === 'water') add('boat', bx + 0.5 + dx * 0.1, WATER_Y - 0.02, bz + 0.5 + dz * 0.1, dz !== 0 ? 0 : Math.PI / 2, 0.95 + h2 * 0.2);
+    // Farol marino en el borde.
+    if (!lamp && h2 < 0.14) {
+      lamp = true;
+      const lx = x + 0.5 + dx * 0.4, lz = y + 0.5 + dz * 0.4;
+      add('marinelamp', lx, 0, lz, Math.atan2(-dx, -dz) + Math.PI / 2, 1);
+      lights.push({ x: lx + 0.1, y: 1.15, z: lz, r: 1, g: 0.78, b: 0.4, rad: 5.5 });
+    }
+  }
+}
+
+/** Cascada que baja por un acantilado hasta un lago o río (sólo donde el relieve la permite). */
+function waterfall(geo: Geo, x: number, y: number, T: MeshBuilder, spots: Spot[]): void {
+  for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+    if (geo.klass(x + dx, y + dz) !== 'mount' || geo.klass(x + 2 * dx, y + 2 * dz) !== 'mount') continue;
+    if (hash2(x, y, 1301 + dx * 2 + dz) > 0.4) continue;
+    const ex = x + 0.5 + dx * 0.5, ez = y + 0.5 + dz * 0.5;
+    if (geo.heightAt(ex + dx * 0.9, ez + dz * 0.9) - WATER_Y < 1.1) continue;
+    // Lateral: perpendicular al corte; la cinta sigue el relieve de dentro del macizo hasta el agua.
+    const lx = dz !== 0 ? 1 : 0, lz = dx !== 0 ? 1 : 0;
+    const N = 7, hw = 0.2;
+    const pt = (t: number, side: number): number[] => {
+      const d = 0.9 - t * 1.35; // distancia desde el borde hacia el macizo (+) o el agua (-)
+      const px = ex + dx * d + lx * hw * side, pz = ez + dz * d + lz * hw * side;
+      return [px, Math.max(WATER_Y + 0.01, geo.heightAt(px, pz) + 0.06), pz];
+    };
+    for (let i = 0; i < N; i++) {
+      const t0 = i / N, t1 = (i + 1) / N;
+      const c0: RGB = t0 < 0.2 ? [0.82, 0.93, 1] : [0.62 + 0.2 * Math.sin(i * 2.3), 0.84, 0.98];
+      const c1: RGB = [0.7 + 0.15 * Math.sin(i * 1.7 + 1), 0.9, 1];
+      const a = pt(t0, -1), b = pt(t0, 1), c = pt(t1, 1), d = pt(t1, -1);
+      for (const q of [[a, b, c, d], [d, c, b, a]] as const) T.quad(q[0], q[1], q[2], q[3], c0, [2, 2, 2, 2], [c0, c0, c1, c1]);
+    }
+    const bx = ex - dx * 0.45, bz = ez - dz * 0.45;
+    spots.push({ k: 'mist', x: bx, y: WATER_Y + 0.05, z: bz, s: hash2(x, y, 1302) });
+    spots.push({ k: 'mist', x: bx + lx * 0.15, y: WATER_Y + 0.05, z: bz + lz * 0.15, s: hash2(x, y, 1303) });
+    return;
+  }
+}
 
 /** Decoración de aldea delante de las casas: puestos con toldo, cajas, carros y jardineras (transitables). */
 function townDeco(geo: Geo, x: number, y: number, gy: number, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void, lights: Light[]): void {
@@ -631,6 +765,41 @@ function groundDetails(geo: Geo, x: number, y: number, sp: string, gy: number, d
   if (d.stub > 0 && r(66) < d.stub * dens) add('stump', rx(67), gy, rz(67), r(69) * 6.28, 0.8 + r(70) * 0.5);
 }
 
+
+/** Ambiente de cuevas y mazmorras: hongos luminosos, telarañas, huesos, charcos con goteo y cristales. */
+function caveDeco(geo: Geo, x: number, y: number, sp: string, gy: number, dens: number, rockNear: boolean, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void, lights: Light[], spots: Spot[]): void {
+  const r = (n: number): number => hash2(x, y, 1600 + n);
+  if (sp !== 'caveFloor' && sp !== 'cryptFloor' && sp !== 'stoneFloor' && sp !== 'silkFloor') return;
+  const cave = sp === 'caveFloor';
+  const wall = [[0, -1], [0, 1], [-1, 0], [1, 0]].find(([dx, dz]) => geo.isRock(x + dx!, y + dz!) || geo.klass(x + dx!, y + dz!) === 'wall');
+  // Hongos bioluminiscentes junto a la roca.
+  if (cave && rockNear && r(1) < 0.07 * dens) {
+    const hue = r(2);
+    const px = x + 0.2 + r(3) * 0.6, pz = y + 0.2 + r(4) * 0.6;
+    add('glowshroom', px, geo.heightAt(px, pz), pz, r(5) * 6.28, 0.8 + r(6) * 0.6, hue < 0.5 ? [1, 1, 1] : [0.75, 1.05, 1.1]);
+    spots.push({ k: 'glow', x: px, y: geo.heightAt(px, pz) + 0.14, z: pz, s: r(7), r: hue < 0.5 ? 0.4 : 0.5, g: 0.85, b: 1 });
+    if (r(8) < 0.3) lights.push({ x: px, y: gy + 0.3, z: pz, r: 0.2, g: 0.55, b: 0.75, rad: 2.8, k: 'crystal' });
+  }
+  // Telarañas en las esquinas junto a la pared.
+  if (wall && r(9) < 0.07 * dens + (sp === 'silkFloor' ? 0.2 : 0)) {
+    const [dx, dz] = wall as [number, number];
+    add('cobweb', x + 0.5 + dx * 0.46, gy + 1.0, y + 0.5 + dz * 0.46, Math.atan2(-dx, -dz), 0.9 + r(10) * 0.5);
+  }
+  if (r(11) < 0.012 * dens) add('bones', x + 0.3 + r(12) * 0.4, gy, y + 0.3 + r(13) * 0.4, r(14) * 6.28, 0.9 + r(15) * 0.3);
+  // Charcos en las hondonadas, con goteo.
+  if (cave && vnoise(x * 0.35, y * 0.35, geo.g.seed + 9) < 0.36 && r(16) < 0.3 * dens) {
+    const px = x + 0.5 + (r(17) - 0.5) * 0.3, pz = y + 0.5 + (r(18) - 0.5) * 0.3;
+    add('puddle', px, geo.heightAt(px, pz) + 0.002, pz, r(19) * 6.28, 0.6 + r(20) * 0.5);
+    if (r(21) < 0.5) spots.push({ k: 'drip', x: px, y: geo.heightAt(px, pz) + 0.02, z: pz, s: r(22) });
+  }
+  if (cave && rockNear && r(23) < 0.006 * dens) {
+    const px = x + 0.5, pz = y + 0.5;
+    add('crystalgrp', px, gy, pz, r(24) * 6.28, 0.9 + r(25) * 0.6, r(26) < 0.5 ? [1, 1, 1] : [1.05, 0.7, 1.1]);
+    lights.push({ x: px, y: gy + 0.5, z: pz, r: 0.35, g: 0.75, b: 1, rad: 4.2, k: 'crystal' });
+    spots.push({ k: 'glow', x: px, y: gy + 0.7, z: pz, s: r(27), r: 0.5, g: 0.8, b: 1 });
+  }
+}
+
 /** ¿Hay roca orgánica en alguna casilla vecina (3x3)? */
 function rockTouch(geo: Geo, x: number, y: number): boolean {
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (geo.klass(x + dx, y + dy) !== 'out' && geo.isRock(x + dx, y + dy)) return true;
@@ -642,7 +811,7 @@ function rockTouch(geo: Geo, x: number, y: number): boolean {
  * de ruido determinista por semilla; redondea el pie de la pared, la corona y deja la roca
  * maciza sin dibujar. Añade estalactitas, cristales y antorchas sobre ella.
  */
-function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<string, number[]>, lights: Light[], battle = false): void {
+function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<string, number[]>, lights: Light[], battle = false, spots: Spot[] = []): void {
   const self = geo.isRock(x, y);
   if (self) {
     let open = false;
@@ -672,6 +841,9 @@ function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<stri
       c = mix(c, shade(base, 1.12), Math.max(0, hh - 0.75) * 1.2);
       if (geo.rough > 0.8 && hh < 0.55 && vnoise(px * 2.3, pz * 2.3, sd + 43) > 0.66) c = mix(c, moss, 0.55 * (1 - hh));
       c = shade(c, blot * (0.62 + 0.38 * Math.min(1, hh * 2.2)));
+      // Estratos: bandas horizontales alternas cálidas y frías que ondulan con el ruido.
+      const strat = Math.sin((rh * 6.5 + vnoise(px * 1.3, pz * 1.3, sd + 50) * 2.4) * 3.1);
+      c = shade(mix(c, strat > 0.3 ? STRATA_WARM : STRATA_COOL, 0.13 * Math.abs(strat)), 1 + 0.06 * strat);
       pts.push({ p: [px, fy + Math.max(rh, 0.004), pz], n: [-gx / l, (2 * e) / l, -gz / l], c, h: rh });
     }
   const at = (i: number, j: number): typeof pts[number] => pts[j * (SUB + 1) + i]!;
@@ -700,6 +872,9 @@ function rockSkin(geo: Geo, x: number, y: number, T: MeshBuilder, inst: Map<stri
     const hv = hash2(x + dx, y + dz, 81);
     // Estalactitas colgando de la corona de la pared.
     if (hv < 0.3) add('stalac', px + dx * 0.04 + (hash2(x, y, 82) - 0.5) * 0.5 * (dz !== 0 ? 1 : 0), H(px, pz) - 0.02, pz + dz * 0.04 + (hash2(x, y, 83) - 0.5) * 0.5 * (dx !== 0 ? 1 : 0), hv * 20, 0.7 + hash2(x, y, 84) * 0.8);
+    // Raíces colgantes y goteo desde la corona de la pared.
+    if (hv >= 0.3 && hv < 0.4 && geo.rough > 0.8) add('rootsHang', px + dx * 0.04, H(px, pz) - 0.02, pz + dz * 0.04, Math.atan2(dx, dz), 0.8 + hash2(x, y, 88) * 0.6);
+    if (hv < 0.3 && hash2(x, y, 89) < 0.3) spots.push({ k: 'drip', x: px - dx * 0.35, y: geo.heightAt(px - dx * 0.35, pz - dz * 0.35) + 0.02, z: pz - dz * 0.35, s: hash2(x, y, 90) });
     // Cristales brotando de la roca.
     if (geo.rough > 0.8 && hash2(x + dx, y + dz, 85) < (battle ? 0.012 : 0.045)) {
       const hue = hash2(x, y, 86);
@@ -726,9 +901,33 @@ function topAt(tops: [number, number, number, number], tx: number, ty: number, v
 function placeObject(geo: Geo, obj: string, x: number, y: number, gy: number, h1: number, h2: number, h3: number, add: (id: string, x: number, y: number, z: number, rot: number, sc: number, c?: RGB) => void, lights: Light[]): void {
   const cx = x + 0.5, cz = y + 0.5;
   const tint: RGB = [0.92 + h2 * 0.16, 0.92 + h3 * 0.16, 0.92 + h1 * 0.12];
+  // Interiores: mueble según el oficio de la sala + complementos (platos, sillas, velas...).
+  let base: string | null = obj;
+  if (geo.g.kind === 'interior') {
+    const f = furnitureFor(obj, interiorCtx(geo, x, y));
+    base = f.base ?? obj;
+    for (const it of f.extra) add(it.id, x + it.dx, gy, y + it.dz, it.rot, it.sc);
+    if (f.light && obj !== 'hearth') lights.push({ x: cx, y: gy + f.light.dy, z: cz, r: f.light.r, g: f.light.g, b: f.light.b, rad: f.light.rad });
+  }
+  // Variantes de bioma de los obstáculos de la rejilla (árbol nevado, roca musgosa, cactus alto...).
+  const alt = geo.g.kind !== 'interior' ? treeVariant(obj, geo.biome, hash2(x, y, 1250)) : null;
+  if (alt) {
+    add(alt, cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.85 + h3 * 0.4, tint);
+    return;
+  }
   switch (obj) {
-    case 'tree': add(`tree${h1 < 0.28 ? 0 : h1 < 0.5 ? 1 : h1 < 0.74 ? 2 : h1 < 0.86 ? 3 : h1 < 0.93 ? 4 : 5}`, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h2 * 6.28, 0.8 + h3 * 0.4, tint); break;
-    case 'pine': add(`pine${Math.floor(h1 * 2)}`, cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.42, tint); break;
+    case 'tree': {
+      const px = cx + (h2 - 0.5) * 0.3, pz = cz + (h3 - 0.5) * 0.3, sc = 0.8 + h3 * 0.4;
+      add(`tree${h1 < 0.28 ? 0 : h1 < 0.5 ? 1 : h1 < 0.74 ? 2 : h1 < 0.86 ? 3 : h1 < 0.93 ? 4 : 5}`, px, gy, pz, h2 * 6.28, sc, tint);
+      if (hasRoots(obj, geo.biome, hash2(x, y, 1251))) add('treeroots', px, gy, pz, h1 * 6.28, sc * 1.1, tint);
+      break;
+    }
+    case 'pine': {
+      const px = cx + (h2 - 0.5) * 0.25, pz = cz + (h3 - 0.5) * 0.25, sc = 0.78 + h3 * 0.42;
+      add(`pine${Math.floor(h1 * 2)}`, px, gy, pz, h2 * 6.28, sc, tint);
+      if (hasRoots(obj, geo.biome, hash2(x, y, 1251))) add('treeroots', px, gy, pz, h1 * 6.28, sc * 0.9, tint);
+      break;
+    }
     case 'snowpine': add('snowpine', cx + (h2 - 0.5) * 0.25, gy, cz + (h3 - 0.5) * 0.25, h2 * 6.28, 0.78 + h3 * 0.38, tint); break;
     case 'rock': add(`rock${Math.floor(h1 * 3)}`, cx, gy, cz, h2 * 6.28, 0.9 + h3 * 0.5, tint); break;
     case 'pebbles': case 'scrub': case 'log': add(obj, cx + (h2 - 0.5) * 0.3, gy, cz + (h3 - 0.5) * 0.3, h1 * 6.28, 0.85 + h2 * 0.4, tint); break;
@@ -749,10 +948,10 @@ function placeObject(geo: Geo, obj: string, x: number, y: number, gy: number, h1
     case 'lamp': add('lamp', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 1.1, z: cz, r: 1, g: 0.75, b: 0.4, rad: 5 }); break;
     case 'streetlamp': add('streetlamp', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 1.7, z: cz, r: 1, g: 0.78, b: 0.45, rad: 6.5 }); break;
     case 'campfire': add('campfire', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 0.5, z: cz, r: 1, g: 0.55, b: 0.2, rad: 7, k: 'fire' }); break;
-    case 'hearth': add('hearth', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 0.5, z: cz + 0.2, r: 1, g: 0.5, b: 0.2, rad: 5.5, k: 'fire' }); break;
+    case 'hearth': add(base && geo.spriteAt(x - 1, y) === 'hearth' ? `${base}b` : base ?? 'hearth', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 0.5, z: cz + 0.2, r: 1, g: 0.5, b: 0.2, rad: base === 'forge' ? 6.5 : 5.5, k: 'fire' }); break;
     case 'altar': add('altar', cx, gy, cz, 0, 1); lights.push({ x: cx, y: gy + 1, z: cz, r: 1, g: 0.9, b: 0.5, rad: 4.5 }); break;
-    case 'barrel': case 'table': case 'bed': add(obj, cx, gy, cz, obj === 'barrel' ? h1 * 6 : 0, 1, tint); break;
-    default: add(obj, cx, gy, cz, 0, 1, tint);
+    case 'barrel': case 'table': case 'bed': add(base ?? obj, cx, gy, cz, obj === 'barrel' ? h1 * 6 : 0, 1, base === obj ? tint : undefined); break;
+    default: add(base ?? obj, cx, gy, cz, 0, 1, tint);
   }
 }
 

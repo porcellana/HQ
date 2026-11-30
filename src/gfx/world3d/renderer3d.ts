@@ -34,13 +34,14 @@ import { AdaptiveQuality, camDistance, QUALITY, remapDir, type AdaptStep, type Q
 import { boxVisible, frustumPlanes, instVisible, lodModelId } from './cull';
 import { clockAt, dayClock, flicker } from './daycycle';
 import { blobMatrix, lightMatrix } from './shadow';
+import { spotSprites } from './ambientspots';
 import { BLOB_FS, BLOB_VS, BLUR_FS, BRIGHT_FS, COMPOSE_FS, MAX_LIGHTS, MIST_FS, MIST_VS, PART_FS, PART_VS, POST_VS, SHADOW_FS, SKY_FS, SKY_VS, WATER_FS, WATER_VS, WORLD_FS, WORLD_VS } from './shaders';
 import { burstSprites } from './fx3d';
 import { weatherLook, weatherTint, pickWeather, setActiveWeather, WeatherFx, type Weather } from './weather';
 import { flameSprites, smokeSprites } from './flames';
 import { drawWeather } from './weatherDraw';
 import { envFor, zoneStyle, type Env, type ParticleKind, type ZoneStyle } from './style';
-import { buildChunk, buildSkirt, chunksInRadius, CHUNK, WATER_Y, Geo, type ChunkData, type Light } from './terrain';
+import { buildChunk, buildSkirt, chunksInRadius, CHUNK, WATER_Y, Geo, type ChunkData, type Light, type Spot } from './terrain';
 import { ident, invert, lookAt, mul, perspective, project, trs, unprojectRay, type Mat4 } from './mat';
 
 interface Gpu { buf: WebGLBuffer; n: number }
@@ -50,7 +51,7 @@ interface LightRec { x: number; y: number; z: number; r: number; g: number; b: n
 /** Estadísticas de rendimiento (contador de fps opcional). */
 export interface RenderStats { fps: number; calls: number; tris: number; chunks: number; total: number; scale: number; quality: Quality; shadows: boolean; bloom: boolean; heapMb: number }
 
-interface ChunkGpu { terrain: Gpu | null; water: Gpu | null; inst: WebGLBuffer | null; groups: Array<{ id: string; first: number; count: number }>; lights: Light[]; cx: number; cz: number }
+interface ChunkGpu { spots: Spot[]; terrain: Gpu | null; water: Gpu | null; inst: WebGLBuffer | null; groups: Array<{ id: string; first: number; count: number }>; lights: Light[]; cx: number; cz: number }
 interface Ent {
   gx: number; gz: number; gy: number; yaw: number; scale: number; rig: Rig | null; mesh: Gpu | null; walk: number; flash: number; alpha: number;
   hover: number; tile: Point | null; kind: string; label?: string; subCol?: string; bar?: { v: number; col: string }; icons?: string[]; hop?: number; sx?: number; sy?: number;
@@ -484,7 +485,7 @@ export class Renderer3D {
       gl.bindBuffer(gl.ARRAY_BUFFER, inst);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     }
-    return { terrain: d.terrain.length ? this.upload(d.terrain) : null, water: d.water.length ? this.upload(d.water) : null, inst, groups, lights: d.lights, cx: d.cx, cz: d.cz };
+    return { spots: d.spots, terrain: d.terrain.length ? this.upload(d.terrain) : null, water: d.water.length ? this.upload(d.water) : null, inst, groups, lights: d.lights, cx: d.cx, cz: d.cz };
   }
 
   // --------------------------------------------------------------- render
@@ -611,7 +612,7 @@ export class Renderer3D {
       if (!c) {
         if (!first && this.builds >= (inView ? 2 : 1)) continue;
         this.builds++;
-        c = this.chunkGpu(buildChunk(geo, cx, cz, { density: q.density }));
+        c = this.chunkGpu(buildChunk(geo, cx, cz, { density: q.density, shadowMap: q.shadows }));
         cur.chunks.set(key, c);
       }
       built.push(c);
@@ -781,7 +782,10 @@ export class Renderer3D {
       this.roofA = Math.max(0, this.roofA - dt * 0.85);
       this.drawCeiling(zone.width, zone.height, py, Math.min(1, this.roofA));
     }
-    if (enclosed && zone.def.kind !== 'interior') this.drawParticles(style, env, px, py, pz, this.quality === 'baja' ? 14 : 34, 'bruma');
+    if (enclosed && zone.def.kind !== 'interior') {
+      this.drawParticles(style, env, px, py, pz, this.quality === 'baja' ? 14 : 34, 'bruma');
+      this.drawParticles(style, env, px, py, pz, this.quality === 'baja' ? 12 : this.quality === 'media' ? 28 : 46, 'polvillo');
+    }
     else if (env.fireflies > 0.05) this.drawParticles(style, env, px, py, pz, Math.round(q.particles * 0.5 * env.fireflies), 'luciernagas');
     // Halos de luz (parpadean), chispas de las llamas y destellos de señalización.
     for (let i = 0; i < nl; i++) {
@@ -806,6 +810,21 @@ export class Renderer3D {
         for (let j = 0; j < 2; j++) {
           const ph = (this.time * (0.7 + j * 0.23) + j * 0.37 + l.x * 0.31) % 1;
           this.spr.add(l.x + Math.sin(this.time * 3 + j * 2.1 + l.z) * 0.07 * (1 + ph), l.y + 0.1 + ph * 0.9, l.z + Math.cos(this.time * 2.6 + j * 1.7) * 0.07 * (1 + ph), 0.06 * (1 - ph * 0.6), 0.9 * (1 - ph), 1, 0.62 + 0.3 * (1 - ph), 0.2);
+        }
+      }
+    }
+    {
+      // Ambiente animado: goteo con ondas, rocío de cascadas, burbujas de pantano y brillos de hongos.
+      const sink = (x: number, y: number, z: number, sz: number, al: number, r: number, g: number, b: number): void => this.spr.add(x, y, z, sz, al, r, g, b);
+      const near = this.quality === 'baja' ? 8 : 14, cap = this.quality === 'baja' ? 10 : this.quality === 'media' ? 26 : 50;
+      let used = 0;
+      for (const c of visible) {
+        if (!c.spots.length) continue;
+        for (const sp of c.spots) {
+          if (used >= cap) break;
+          if (Math.abs(sp.x - px) > near || Math.abs(sp.z - pz) > near) continue;
+          used++;
+          spotSprites(this.time, sp, sink, this.quality !== 'baja');
         }
       }
     }
@@ -1332,6 +1351,12 @@ export class Renderer3D {
     this.bindMesh(quad, false);
     this.noInstance();
     gl.drawArrays(gl.TRIANGLES, 0, quad.n);
+    // Vigas de madera cada dos casillas, ligeramente por debajo del cielo raso.
+    gl.uniform3f(P.u.uTint!, 0.1, 0.055, 0.03);
+    for (let x = 1; x < w - 1; x += 2) {
+      gl.uniformMatrix4fv(P.u.uModel!, false, new Float32Array([0.22, 0, 0, 0, 0, 1, 0, 0, 0, 0, h, 0, x + 0.39, floorY + 2.27, 0, 1]));
+      gl.drawArrays(gl.TRIANGLES, 0, quad.n);
+    }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
@@ -1723,7 +1748,7 @@ export class Renderer3D {
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     const k = kind;
-    const additive = k === 'polen' || k === 'motas' || k === 'esporas' || k === 'brasas' || k === 'luciernagas';
+    const additive = k === 'polvillo' || k === 'polen' || k === 'motas' || k === 'esporas' || k === 'brasas' || k === 'luciernagas';
     gl.blendFunc(gl.SRC_ALPHA, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
     const night = env.night;
     const cfg = {
@@ -1735,6 +1760,7 @@ export class Renderer3D {
       brasas: { c: [1, 0.55, 0.2, 0.8], v: [0.1, 0.6, 0.1], s: 7 },
       luciernagas: { c: [0.85, 1, 0.35, 1.2 * env.fireflies], v: [0.04, 0.02, 0.05], s: 24 },
       bruma: { c: [0.55, 0.6, 0.72, 0.1], v: [0.1, 0.0, 0.06], s: 70 },
+      polvillo: { c: [1, 0.88, 0.68, 0.5], v: [0.03, -0.015, 0.02], s: 6 },
       ninguna: { c: [0, 0, 0, 0], v: [0, 0, 0], s: 0 },
     }[k];
     gl.uniformMatrix4fv(P.u.uVP!, false, this.vp);

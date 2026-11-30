@@ -24,9 +24,9 @@ export function boxVisible(p: Float32Array, x0: number, y0: number, z0: number, 
 }
 
 /** Decorado diminuto: sólo se dibuja cerca. */
-const TINY = /^(tuft|pebble|reed|lily|mushroom|flowers|stalacmini|leaf|sprout|fern|cattail|bubbles)/;
+const TINY = /^(tuft|pebble|reed|lily|mushroom|flowers|stalacmini|leaf|sprout|fern|cattail|bubbles|fl_|shell|tallgrass|fernbig|lilyf|mushring|toadstool|puddle|glowshroom|driftwood|buoy|cobweb|bones|agave|rootsHang|mossrock2|fallenlog|rug|vase|basket|candelabra|painting|curtain|mugs|shopgoods|tableset|chair|stool)/;
 /** Elementos altos que se ven de lejos y no se recortan por distancia. */
-const TALL = /^(tree|pine|snowpine|palm|dead|cactus|chimney|streetlamp|lamp|tent|well|crystal|brazier|stalag|torch|campfire|rock)/;
+const TALL = /^(tree|pine|snowpine|pinesnow|palm|dead|cactus|boulder|marinelamp|ruinarch|column|crystalgrp|forge|fireplace|bookshelf|potionshelf|bedcozy|chimney|streetlamp|lamp|tent|well|crystal|brazier|stalag|torch|campfire|rock)/;
 
 export interface LodCfg { decorDist: number; instDist: number }
 
@@ -43,7 +43,7 @@ export function chunkLod(dist: number, radius: number): 0 | 1 | 2 {
   return f < 0.4 ? 0 : f < 0.75 ? 1 : 2;
 }
 
-const LOD_TREES = /^(tree\d|pine\d|snowpine)$/;
+const LOD_TREES = /^(tree\d|pine\d|snowpine|pinesnow)$/;
 /** Variante de menos polígonos para árboles lejanos (id + «@lo»). */
 export function lodModelId(id: string, dist: number, near: number): string {
   return dist > near && LOD_TREES.test(id) ? `${id}@lo` : id;

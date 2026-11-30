@@ -2,6 +2,17 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.34.2 · 2026-11-30 — Mundo por biomas, interiores y cuevas
+
+- Decorado por bioma (`biomedeco.ts`, determinista, sólo visual: no toca colisiones ni caminos): nieve (pinos y árboles muertos nevados, peñascos), desierto (ondulaciones de arena, cactus alto/redondo, agave, rocas erosionadas, palmeras bajas en oasis), pantano (hierba alta, espadañas, burbujas, troncos, corros de setas), bosque (raíces visibles, helechos, setas, troncos caídos con musgo, flores), prado/costa (flores en 5 colores, arbustos floridos, conchas, madera varada), ruinas (arcos, columnas, escombros), montaña (peñascos y pinos).
+- Agua: nenúfares con flor, espadañas en orillas, boyas, barcas amarradas, pilotes y faroles marinos en muelles (sólo existe `puerto_ceniza`; el mundo procedural aún no genera muelles), cascadas con rocío donde hay acantilado junto al agua.
+- Interiores por oficio (`interiordeco.ts`): camas con manta y almohadas, mesas con platos y velas, sillas, alfombras con orla, estanterías de libros/pociones, cuadros, cortinas, vidrieras, fragua con brasas, chimeneas con troncos, jarras en la barra, mercancías en el mostrador, bancos de capilla, candelabros, vigas en el techo.
+- Cuevas y mazmorras: estratos de roca, hongos luminosos, telarañas, huesos, charcos con goteo y ondas, cristales agrupados, raíces colgantes, polvo flotando.
+- Sombras de contacto horneadas y alargadas contra el sol (`contact.ts`) bajo árboles, rocas y muros; más suaves con shadow map (Alta).
+- `RBoxOpts.lite` (cajas redondeadas de ~108 en vez de 300 triángulos) para mobiliario.
+- Rendimiento (Media, kilotris/llamadas, antes → después): aldea 226/133 → 241/143; bosque 222/132 → 265/149; desierto 134/80 → 142/86; costa 164/163 → 167/169; ciudad 146/156 → 146/156; cueva 44/78 → 51/97; interior 54/37 → 64/52. Baja ≤ 207k; Alta bosque 925k → 1138k (con shadow map).
+- Tests `v034w`. Sin cambio de guardado.
+
 ## v0.34.1 · 2026-11-30 — Personajes, criaturas y batalla (pasada de arte)
 
 - PNJ por oficio (`gfx/npcstyle.ts`: `tradeOf`, `npcHumanLook`): herrero (delantal, martillo), posadera (jarra), guardia (yelmo, lanza, escudo), mercader (mochila), niño, anciano (bastón, barba), sacerdotisa, pescador (caña, sombrero); variación determinista por id (altura, tono de ropa, pelo, piel). Usado en el mapa y en el diálogo.
