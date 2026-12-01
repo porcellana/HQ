@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.35.1 · 2026-12-01 — Batalla que siempre arranca (memoria gráfica)
+
+- Causa: la batalla crea su propio contexto WebGL2 mientras el del mapa conserva sombras PCF 1536², bloom con FBO MSAA, niebla y chunks (más el contexto de retratos); en móviles con poca memoria el 3.er contexto fallaba y `openBattle` dejaba `game.battle` activo sin escena (bloqueo).
+- El mapa libera sombras, bloom/MSAA, niebla, chunks y el búfer del canvas al abrir la batalla (`Renderer3D.suspend/resume`, perezoso) en todas las rutas (encuentro normal, emboscada, lanzar desde el mapa).
+- Escalera automática (`gfx/world3d/gpumem.ts`): calidad pedida con tope de memoria (AA off con <=4 GB, píxel máx. 2/1,5) → Baja sin AA a 0,7× → modo simple 2D (degradado + siluetas, misma cámara, menú y lógica). Sin diálogo bloqueante; aviso informativo.
+- Liberación completa (`trackGl`/`releaseGl`: contadores, borrado de todo lo vivo y `loseContext`), contexto perdido en batalla → modo simple; en el mapa → autoguardado y recarga al restaurarse.
+- Autoguardado justo antes de cada batalla; «Continuar»/«Recargar» devuelve al mapa con esa partida.
+- Menos partículas con muchos combatientes. Dev: `__dev.gpu()`; regresión `scripts/battle-leak.mjs` (20 batallas, `--oom`). Tests `v0351`. Sin cambio de guardado (v14).
+
 ## v0.35.0 · 2026-12-01 — Objetivos de misión que no faltan
 
 - Auditoría (tests `v035`): todas las misiones fijas y las generadas (8 semillas × 3 niveles) tienen su objetivo en la zona objetivo con peso >= 10 %. Arreglado: Paso Gris (esqueleto y cultista pesaban 1/13 → 3), Bosque Sombrío (araña gigante 1 → 3) y el generador de misiones (`commonGroups`: sólo elige enemigos con >= 15 % del peso; antes salían osos pardos de peso 1/13).

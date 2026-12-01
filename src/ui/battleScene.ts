@@ -38,6 +38,7 @@ import { Battle3D, STAGE_CENTER, type BattleTheme, type Projectile, type UnitDra
 import { getActiveWeather, WeatherFx } from '@/gfx/world3d/weather';
 import { drawWeather } from '@/gfx/world3d/weatherDraw';
 import { QUALITY, type Quality } from '@/gfx/world3d/quality';
+import { buildStage, stagePlans, type StagePlan } from '@/gfx/world3d/gpumem';
 import { nightAmount } from '@/gfx/viewconst';
 import { clockAt, dayClock } from '@/gfx/world3d/daycycle';
 import { Fx3D, buffBurst, critBurst, dissolveDust, explosion, healBurst, impact, shockRing, statusPuff, trailPuff } from '@/gfx/world3d/fx3d';
@@ -242,6 +243,9 @@ export class BattleScene {
   private targeting: { kind: TargetKind; valid: Set<string>; run(id: string): { ok: boolean; error?: string } } | null = null;
   private drawer: Sheet | null = null;
   private finished = false;
+  private plan: StagePlan;
+  /** Intentos que hicieron falta para crear la escena (1 = a la primera). */
+  attempts = 1;
   private wfx = new WeatherFx();
   private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement; turn: HTMLElement }>();
 
@@ -256,11 +260,26 @@ export class BattleScene {
     this.ctx = this.canvas.getContext('2d')!;
     this.msgEl = h('div', { class: 'b-msg' });
     this.orderEl = h('div', { class: 'b-order' });
-    const gc = h('canvas', { class: 'b-gl' });
     const z = d.game.zone;
     const outdoor = z.def.kind === 'town' || z.def.kind === 'wild' || z.def.kind === 'world';
-    this.b3 = new Battle3D(gc, this.biome, (z.id.length * 7 + d.game.state.turn) & 255, outdoor ? nightAmount(d.game.state.turn) : 0, QUALITY[d.quality], outdoor ? dayClock(d.game.state.turn) : clockAt(0.3, 0), themeOf(z.def.generated?.biome));
-    this.glCanvas = gc;
+    const seed = (z.id.length * 7 + d.game.state.turn) & 255;
+    const night = outdoor ? nightAmount(d.game.state.turn) : 0;
+    const clock = outdoor ? dayClock(d.game.state.turn) : clockAt(0.3, 0);
+    const memGb = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+    const plans = stagePlans(d.quality, { dpr: window.devicePixelRatio || 1, ...(memGb !== undefined ? { memoryGb: memGb } : {}) }, d.battle.combatants.length);
+    // Escalera de reintentos: calidad pedida → Baja sin AA → modo simple 2D (siempre jugable).
+    const built = buildStage(plans, (plan) => {
+      const gc = h('canvas', { class: 'b-gl' });
+      const b3 = new Battle3D(gc, this.biome, seed, night, QUALITY[plan.quality], clock, themeOf(z.def.generated?.biome), plan);
+      return { b3, gc };
+    });
+    this.b3 = built.stage.b3;
+    this.glCanvas = built.stage.gc;
+    this.plan = built.plan;
+    this.density *= built.plan.fxMul;
+    this.fx3 = new Fx3D(this.density);
+    this.attempts = built.attempts;
+    this.b3.onLost = () => this.degrade();
     this.infoBtn = h('button', { class: 'b-info-btn', text: 'ⓘ', onClick: () => this.toggleInfo(), attrs: { 'aria-label': 'Información de combatientes' } });
     this.infoEl = h('div', { class: 'b-info' });
     this.stage = h('div', { class: 'b-stage' }, [this.glCanvas, this.canvas, this.orderEl, this.msgEl, this.infoBtn, this.infoEl]);
@@ -342,7 +361,7 @@ export class BattleScene {
     this.canvas.style.width = `${this.W}px`;
     this.canvas.style.height = `${this.H}px`;
     this.uiH = (this.el.querySelector('.b-ui') as HTMLElement | null)?.getBoundingClientRect().height ?? this.H * 0.3;
-    this.b3.resize(this.W, this.H, this.dpr * QUALITY[this.d.quality].scale, this.usableH());
+    this.b3.resize(this.W, this.H, this.plan.mode === 'flat' ? 1 : this.plan.pixelRatio, this.usableH());
     this.vignette = makeVignette(this.W, this.H, this.amb.tint);
   }
 
@@ -2019,6 +2038,22 @@ export class BattleScene {
       r.el.classList.toggle('auto', u.c.kind === 'pet' && !u.dead && !b.petManual(u.c));
       r.el.classList.toggle('pick', this.targeting?.valid.has(id) ?? false);
     }
+  }
+
+  /** Contexto GL perdido en plena batalla: pasa al modo simple sin perder la partida. */
+  private degrade(): void {
+    if (this.destroyed || this.b3.flatMode) return;
+    const old = this.b3, oldCanvas = this.glCanvas;
+    const gc = h('canvas', { class: 'b-gl' });
+    const z = this.d.game.zone;
+    this.plan = { mode: 'flat', quality: 'baja', antialias: false, pixelRatio: 1, fxMul: 0.3 };
+    this.b3 = new Battle3D(gc, this.biome, 0, 0, QUALITY.baja, clockAt(0.3, 0), themeOf(z.def.generated?.biome), this.plan);
+    this.glCanvas = gc;
+    oldCanvas.replaceWith(gc);
+    old.destroy();
+    this.measure();
+    this.layout(true);
+    this.say('Gráficos simplificados', 2);
   }
 
   destroy(): void {

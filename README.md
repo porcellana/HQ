@@ -1135,3 +1135,6 @@ Decorado por bioma, agua con vida, interiores por oficio, ambiente de cuevas y s
 ## Objetivos de misión garantizados (v0.35.0)
 
 Auditoría de datos + garantía en motor + reaparición ágil (ver `CHANGELOG.md`). Decisiones sin preguntar: garantía de 4 objetivos vivos al entrar, reposición hasta 3, tick de 6 turnos, 25 turnos de ausencia = 1 grupo, base de área 1600 y tope de 24 enemigos; los jefes y criaturas vinculables no se inyectan; en objetivos `collect` se reservan ×1,5 bajas por la probabilidad de drop. Sin cambio de guardado (`world.left` es opcional).
+
+## Batalla robusta frente a falta de memoria gráfica (v0.35.1)
+Decisión: en vez de compartir un único contexto (reescritura grande), el mapa se **suspende** al abrir la batalla (libera FBOs de sombra/bloom/MSAA, niebla, chunks y reduce el canvas a 2×2) y se restaura de forma perezosa al cerrar; así nunca hay dos contextos pesados a la vez. La escena de batalla prueba una escalera de planes (`stagePlans`: pedida con topes → Baja sin AA → modo simple 2D sin WebGL) y nunca bloquea. Todo recurso GL se cuenta y se libera (`trackGl`, `gpuReport`, `__dev.gpu()`); `scripts/battle-leak.mjs` comprueba que 20 batallas no hacen crecer contextos ni recursos. Se autoguarda al empezar cada batalla.

@@ -25,6 +25,7 @@ import { defaultStores } from '@/game/save/storage';
 import { loadSettings, saveSettings, type Settings } from '@/game/settings';
 import { createNewGame, type GameState } from '@/game/state';
 import { Renderer3D } from '@/gfx/world3d/renderer3d';
+import { gpuReport } from '@/gfx/world3d/gpumem';
 import type { DiceEvent } from '@/game/game';
 import { BattleScene } from '@/ui/battleScene';
 import { heroColors, DEFAULT_HERO_COLORS, type HumanoidColors } from '@/gfx/look';
@@ -148,6 +149,7 @@ export class App {
     if (import.meta.env.DEV) {
       // Ayuda de desarrollo para pruebas visuales (no existe en producción).
       (window as unknown as Record<string, unknown>).__dev = {
+        gpu: () => ({ ...gpuReport(), map: this.r3d?.gpuResources ?? 0, suspended: this.r3d?.isSuspended ?? false, scene: !!this.scene, attempts: this.scene?.attempts ?? 0 }),
         heroes: () => {
           const box = document.createElement('div');
           box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:6px';
@@ -372,7 +374,9 @@ export class App {
       try {
         const r = new Renderer3D(this.glCanvas, this.canvas, this.settings.quality);
         r.heroColors = this.colors;
+        r.onContextRestored = () => { void this.autosave('contexto').then(() => location.reload()); };
         r.onContextLost = () => {
+          void this.autosave('contexto');
           showDialog(this.ui, 'Gráficos detenidos', 'El sistema ha liberado la memoria gráfica del juego. Pulsa «Recargar» para continuar (tu partida está guardada).', [{ label: 'Recargar', kind: 'primary', action: () => { location.reload(); return false; } }]);
         };
         r.onAutoQuality = (q, dir) => {
@@ -536,6 +540,7 @@ export class App {
     this.pendingLevelUps = [];
     this.scene?.destroy();
     this.scene = null;
+    this.r3d?.resume();
     this.applyLook();
     this.applySettings();
 
@@ -550,6 +555,7 @@ export class App {
       buzz(this.settings.vibration, 25);
     });
     game.events.on('battleStart', ({ battle }) => {
+      void this.autosave('pre-batalla');
       this.audio.startBattle(game, battle);
       this.openBattle(game, battle);
     });
@@ -869,6 +875,13 @@ export class App {
     if (this.scene || !this.hud) return;
     game.heldDir = null;
     this.hud.dismissDrawer();
+    // Un solo contexto pesado a la vez: el mapa libera sombras, bloom, niebla y chunks mientras dura la batalla.
+    this.r3d?.suspend();
+    const closeScene = (): void => {
+      this.scene?.destroy();
+      this.scene = null;
+      this.r3d?.resume();
+    };
     try {
       this.scene = new BattleScene({
       root: this.ui,
@@ -887,18 +900,19 @@ export class App {
       },
       vibrate: (ms) => buzz(this.settings.vibration, ms),
       onFinish: () => {
-        this.scene?.destroy();
-        this.scene = null;
+        closeScene();
         game.finishBattle();
         this.audio.zone(game);
         if (!game.isDead) void this.autosave('batalla');
       },
     });
     } catch (e) {
-      console.error('[batalla 3D]', e);
-      this.scene = null;
-      showDialog(this.ui, 'Gráficos de batalla', 'No se pudo iniciar la escena 3D de la batalla (memoria gráfica insuficiente). Cierra otras apps y vuelve a intentarlo.', [{ label: 'Recargar', kind: 'primary', action: () => { location.reload(); return false; } }]);
+      // Último recurso (el modo simple 2D no debería fallar): nunca dejar la batalla bloqueada.
+      console.error('[batalla]', e);
+      closeScene();
+      showDialog(this.ui, 'Gráficos de batalla', 'No se pudo mostrar la batalla. Tu partida se guardó justo antes del combate; pulsa «Continuar» para volver al mapa.', [{ label: 'Continuar', kind: 'primary', action: () => { location.reload(); return false; } }]);
     }
+    if (this.scene && this.scene.attempts > 1) this.hud.pushMessage('Gráficos de batalla simplificados por falta de memoria.', 'info');
   }
 
   /** Subidas de nivel: tras la batalla, y sin otro diálogo abierto. */

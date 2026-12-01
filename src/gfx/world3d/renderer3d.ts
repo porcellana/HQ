@@ -31,6 +31,7 @@ import { crystalMotion, gemModel, npcHasShop, npcSignal, runeRingModel, SIGNAL_C
 import { initWorldSamplers, makeProg, SpriteBatch, type Prog } from './glutil';
 import { applyTwoFinger, decayVelocity, Momentum, PITCH_MAX, PITCH_MIN, ZOOM_STEP_MAX, ZOOM_STEP_MIN, type TwoFingerDelta } from '@/engine/gestures';
 import { AdaptiveQuality, camDistance, QUALITY, remapDir, type AdaptStep, type Quality } from './quality';
+import { gpuRegistry, trackGl, type GlTracker } from './gpumem';
 import { boxVisible, frustumPlanes, instVisible, lodModelId } from './cull';
 import { clockAt, dayClock, flicker } from './daycycle';
 import { blobMatrix, lightMatrix } from './shadow';
@@ -145,6 +146,10 @@ export class Renderer3D {
   onAutoQuality: ((q: Quality, dir: 'baja' | 'sube') => void) | null = null;
   autoQuality = true;
   private lastCss = { w: 0, h: 0 };
+  private suspended = false;
+  private tracker!: GlTracker;
+  /** Se llama si el contexto se restaura tras perderse. */
+  onContextRestored: (() => void) | null = null;
   /** Textura de visibilidad de la niebla (1 texel por casilla: R explorado, G visible, B visible antes). */
   private fog: { tex: WebGLTexture; w: number; h: number; data: Uint8Array; ver: number; zone: string; mix: number } | null = null;
 
@@ -152,6 +157,8 @@ export class Renderer3D {
     const gl = glCanvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     if (!gl) throw new Error('WebGL2 no disponible');
     this.gl = gl;
+    this.tracker = trackGl(gl);
+    gpuRegistry.contexts++;
     this.quality = quality;
     this.userQ = quality;
     this.adapt = new AdaptiveQuality(quality);
@@ -160,6 +167,7 @@ export class Renderer3D {
       this.lost = true;
       this.onContextLost?.();
     });
+    glCanvas.addEventListener('webglcontextrestored', () => this.onContextRestored?.());
     this.initGl();
     this.resize();
   }
@@ -335,6 +343,36 @@ export class Renderer3D {
     if (c.inst) gl.deleteBuffer(c.inst);
   }
 
+  /**
+   * Libera la memoria gráfica pesada del mapa mientras hay una escena de batalla (v0.35.1):
+   * mapa de sombras, bloom/MSAA, textura de niebla, chunks y el búfer de dibujo del canvas.
+   * Todo se recrea de forma perezosa en `resume()` (render() reconstruye chunks y FBOs al vuelo).
+   */
+  suspend(): void {
+    if (this.suspended || this.lost) return;
+    this.suspended = true;
+    const gl = this.gl;
+    if (this.sh) { gl.deleteTexture(this.sh.tex); gl.deleteFramebuffer(this.sh.fbo); this.sh = null; }
+    this.freePost();
+    if (this.fog) { gl.deleteTexture(this.fog.tex); this.fog = null; }
+    this.dropChunks();
+    this.glCanvas.width = 2;
+    this.glCanvas.height = 2;
+  }
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    this.lastCss = { w: 0, h: 0 };
+    if (!this.lost) this.resize();
+  }
+  get isSuspended(): boolean {
+    return this.suspended;
+  }
+  /** Recursos GL vivos del mapa (dev y tests de fugas). */
+  get gpuResources(): number {
+    return this.tracker.total();
+  }
+
   resize(): void {
     const cssW = this.overlay.clientWidth || window.innerWidth;
     const cssH = this.overlay.clientHeight || window.innerHeight;
@@ -497,7 +535,7 @@ export class Renderer3D {
     this.showVision = !!opts.showVision;
     this.showRange = opts.showRange !== false;
     this.showBindable = opts.showBindable !== false;
-    if (this.lost) return;
+    if (this.lost || this.suspended) return;
     const gl = this.gl;
     this.time += dt;
     this.dtLast = dt;

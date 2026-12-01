@@ -19,6 +19,7 @@ import { flicker, type DayClock } from './daycycle';
 import { blobMatrix } from './shadow';
 import { TIER_AURA, tierMote } from '../battleFx';
 import { backdropMesh, floorDetailMesh } from './backdrop';
+import { glFailed, gpuRegistry, releaseGl, trackGl, type GlTracker, type StagePlan } from './gpumem';
 
 export const BATTLE_W = 36;
 export const BATTLE_H = 22;
@@ -177,7 +178,11 @@ function arrowMesh(): Float32Array {
 
 export class Battle3D {
   readonly canvas: HTMLCanvasElement;
-  private gl: WebGL2RenderingContext;
+  private gl!: WebGL2RenderingContext;
+  private tracker: GlTracker | null = null;
+  /** Modo simple (v0.35.1): sin WebGL; fondo degradado y siluetas en 2D con la misma cámara y la misma API. */
+  readonly flatMode: boolean;
+  private flatCtx: CanvasRenderingContext2D | null = null;
   private world!: Prog;
   private blob!: Prog;
   private sky!: Prog;
@@ -185,14 +190,14 @@ export class Battle3D {
   private meshes: Array<{ buf: WebGLBuffer; n: number }> = [];
   private insts: Array<{ model: { buf: WebGLBuffer; n: number }; inst: WebGLBuffer; count: number }> = [];
   private lights: Light[] = [];
-  private env: Env;
+  private env!: Env;
   private t = 0;
   private statics = new Map<string, { buf: WebGLBuffer; n: number }>();
   private bufs = new WeakMap<Float32Array, WebGLBuffer>();
   private blobBuf!: { buf: WebGLBuffer; n: number };
   private windy = 1;
   private blobM = new Float32Array(16);
-  private flat: boolean;
+  private flat = false;
   /** Medidas actuales (px CSS) y cámara. */
   w = 1;
   h = 1;
@@ -206,16 +211,37 @@ export class Battle3D {
   private lost = false;
   onLost: (() => void) | null = null;
 
-  constructor(canvas: HTMLCanvasElement, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme) {
+  constructor(canvas: HTMLCanvasElement, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme, plan?: StagePlan) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.flatMode = plan?.mode === 'flat';
+    if (this.flatMode) {
+      this.flatCtx = canvas.getContext('2d');
+      const grid0 = battleGrid(biome, seed, theme);
+      const style0 = { ...zoneStyle(grid0), cozy: biome === 'interior' };
+      const cave0 = biome === 'cueva' || biome === 'cripta' || biome === 'galerias';
+      this.env = battleEnv(envFor(style0, night, cave0 ? 0.3 : biome === 'interior' ? 0.1 : 0, 0.35, clock), cave0, biome === 'interior');
+      return;
+    }
+    const gl = canvas.getContext('webgl2', { antialias: plan?.antialias ?? true, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 no disponible');
     this.gl = gl;
+    this.tracker = trackGl(gl);
+    gpuRegistry.contexts++;
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
       this.onLost?.();
     });
+    try {
+      this.build(gl, biome, seed, night, q, clock, theme);
+      if (glFailed(gl)) throw new Error('memoria gráfica insuficiente (OUT_OF_MEMORY)');
+    } catch (e) {
+      this.destroy();
+      throw e;
+    }
+  }
+
+  private build(gl: WebGL2RenderingContext, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme): void {
     this.world = makeProg(gl, WORLD_VS, WORLD_FS, ['uVP', 'uModel', 'uTime', 'uWind', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uAmbTop', 'uAmbBot', 'uFlash', 'uDis', 'uDisY', 'uDisCol', 'uWin', 'uSh', 'uShVP', 'uShP', 'uVis', 'uVisP', 'uL', 'uLC', 'uNL']);
     initWorldSamplers(gl, this.world);
     this.blob = makeProg(gl, BLOB_VS, BLOB_FS, ['uVP', 'uModel', 'uAlpha']);
@@ -393,7 +419,8 @@ export class Battle3D {
   }
 
   draw(dt: number, f: Frame): void {
-    if (this.lost) return;
+    if (this.flatMode) { this.drawFlat(dt, f); return; }
+    if (this.lost || this.freed) return;
     const gl = this.gl;
     this.t += dt;
     const { env } = this;
@@ -580,9 +607,58 @@ export class Battle3D {
     this.spr.flush(vp, (this.canvas.height / (2 * Math.tan(FOV / 2))));
   }
 
+  private freed = false;
+  /** Libera todos los recursos GL y el contexto (idempotente). */
   destroy(): void {
-    const ext = this.gl.getExtension('WEBGL_lose_context');
-    ext?.loseContext();
+    if (this.freed || this.flatMode) { this.freed = true; return; }
+    this.freed = true;
+    gpuRegistry.contexts = Math.max(0, gpuRegistry.contexts - 1);
+    this.meshes.length = 0;
+    this.insts.length = 0;
+    this.statics.clear();
+    releaseGl(this.gl, this.tracker);
+  }
+
+  /** Dibujo del modo simple: degradado del cielo/suelo y una silueta por combatiente (sin 3D). */
+  private drawFlat(dt: number, f: Frame): void {
+    const c = this.flatCtx;
+    if (!c) return;
+    this.t += dt;
+    const W = this.canvas.width, H = this.canvas.height, k = W / this.w;
+    const rgb = (v: number[], m = 1) => `rgb(${Math.round(Math.min(1, v[0]! * m) * 255)},${Math.round(Math.min(1, v[1]! * m) * 255)},${Math.round(Math.min(1, v[2]! * m) * 255)})`;
+    const e = this.env;
+    const gy = this.project(STAGE_CENTER[0], 0, STAGE_CENTER[2] - 3).y * k;
+    const g1 = c.createLinearGradient(0, 0, 0, gy);
+    g1.addColorStop(0, rgb(e.skyTop)); g1.addColorStop(1, rgb(e.skyHorizon));
+    c.fillStyle = g1; c.fillRect(0, 0, W, H);
+    const g2 = c.createLinearGradient(0, gy, 0, H);
+    g2.addColorStop(0, rgb(e.fog, 0.9)); g2.addColorStop(1, rgb(e.ambBottom, 1.4));
+    c.fillStyle = g2; c.fillRect(0, gy, W, H - gy);
+    const dim = 1 - 0.5 * Math.min(1, f.sceneDim ?? 0);
+    c.globalAlpha = dim;
+    const order = [...f.units].sort((a, b) => a.z - b.z);
+    for (const u of order) {
+      const a = (1 - Math.min(1, u.dissolve)) * Math.max(0.15, u.shadow);
+      if (a <= 0.02) continue;
+      const foot = this.project(u.x, u.y, u.z), top = this.project(u.x, u.y + u.rig.height * u.scale, u.z);
+      const fx = foot.x * k, fy = foot.y * k, hh = Math.max(6, (foot.y - top.y) * k), ww = hh * 0.42;
+      const party = Math.sin(u.yaw) < 0;
+      c.globalAlpha = dim * a;
+      c.fillStyle = 'rgba(0,0,0,0.35)';
+      c.beginPath(); c.ellipse(fx, fy, ww * 1.1, ww * 0.35, 0, 0, 6.283); c.fill();
+      c.fillStyle = u.flash > 0.3 ? '#ffffff' : party ? '#4f86c6' : '#b5483f';
+      c.strokeStyle = u.ring ?? 'rgba(255,255,255,0.35)'; c.lineWidth = u.ring ? 3 * k : 1.5 * k;
+      c.beginPath(); c.roundRect(fx - ww, fy - hh * 0.78, ww * 2, hh * 0.78, ww * 0.6); c.fill(); c.stroke();
+      c.fillStyle = party ? '#f0d3a8' : '#e0b08a';
+      c.beginPath(); c.arc(fx, fy - hh * 0.9, ww * 0.62, 0, 6.283); c.fill();
+    }
+    c.globalAlpha = 1;
+    for (const s of f.sprites) {
+      const p = this.project(s[0], s[1], s[2]);
+      const r = Math.max(2, s[3] * this.ppu * 0.35 * k);
+      c.fillStyle = `rgba(${Math.round(Math.min(1, s[5]) * 255)},${Math.round(Math.min(1, s[6]) * 255)},${Math.round(Math.min(1, s[7]) * 255)},${Math.min(0.8, s[4])})`;
+      c.beginPath(); c.arc(p.x * k, p.y * k, r, 0, 6.283); c.fill();
+    }
   }
 }
 
