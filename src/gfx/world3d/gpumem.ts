@@ -11,6 +11,8 @@ export type GlKind = typeof KINDS[number];
 export interface GlTracker {
   /** Recursos vivos por tipo. */
   live(): Record<GlKind, number>;
+  /** Bytes aproximados vivos de búferes y texturas (suma de lo subido menos lo borrado). */
+  bytes(): number;
   created(): number;
   deleted(): number;
   total(): number;
@@ -20,10 +22,10 @@ export interface GlTracker {
 
 /** Registro global de contextos vivos y recursos (dev: `window.__gpu`). */
 export const gpuRegistry = { contexts: 0, trackers: new Set<GlTracker>() };
-export function gpuReport(): { contexts: number; resources: number } {
-  let resources = 0;
-  for (const t of gpuRegistry.trackers) resources += t.total();
-  return { contexts: gpuRegistry.contexts, resources };
+export function gpuReport(): { contexts: number; resources: number; bytes: number } {
+  let resources = 0, bytes = 0;
+  for (const t of gpuRegistry.trackers) { resources += t.total(); bytes += t.bytes(); }
+  return { contexts: gpuRegistry.contexts, resources, bytes };
 }
 
 /** Envuelve los métodos create y delete de un contexto para contar y poder liberar todo. */
@@ -50,6 +52,7 @@ export function trackGl(gl: unknown): GlTracker {
     live: () => Object.fromEntries(KINDS.map((k) => [k, set[k].size])) as Record<GlKind, number>,
     created: () => created,
     deleted: () => deleted,
+    bytes: () => 0,
     total: () => KINDS.reduce((n, k) => n + set[k].size, 0),
     disposeAll: () => {
       for (const k of KINDS) {
@@ -59,6 +62,38 @@ export function trackGl(gl: unknown): GlTracker {
       }
     },
   };
+  // Contabilidad aproximada de bytes (búferes y texturas 2D).
+  const sizes = new Map<unknown, number>();
+  let bound: Record<number, unknown> = {};
+  let tex: unknown = null;
+  const wrap = (name: string, f: (orig: (...a: unknown[]) => unknown, a: unknown[]) => unknown): void => {
+    const o = g[name];
+    if (typeof o !== 'function') return;
+    g[name] = function (this: unknown, ...a: unknown[]) {
+      const r = o.apply(gl, a);
+      try { f(o, a); } catch { /* sólo estadística */ }
+      return r;
+    };
+  };
+  wrap('bindBuffer', (_o, a) => { bound[a[0] as number] = a[1]; });
+  wrap('bufferData', (_o, a) => {
+    const d = a[1] as { byteLength?: number } | number;
+    const n = typeof d === 'number' ? d : d?.byteLength ?? 0;
+    const b = bound[a[0] as number];
+    if (b) sizes.set(b, n);
+  });
+  wrap('bindTexture', (_o, a) => { tex = a[1]; });
+  wrap('texImage2D', (_o, a) => { if (a[1] === 0 && tex && typeof a[3] === 'number' && typeof a[4] === 'number') sizes.set(tex, (a[3] as number) * (a[4] as number) * 4); });
+  wrap('texStorage2D', (_o, a) => { if (tex) sizes.set(tex, (a[3] as number) * (a[4] as number) * 5); });
+  wrap('renderbufferStorage', (_o, a) => { sizes.set('rb' + String(a[2]) + a[3], (a[1] as number)); });
+  const del = (n: string): void => {
+    const o = g[n];
+    if (typeof o !== 'function') return;
+    g[n] = function (this: unknown, ...a: unknown[]) { if (a[0]) sizes.delete(a[0]); if (a[0] === tex) tex = null; return o.apply(gl, a); };
+  };
+  del('deleteBuffer'); del('deleteTexture');
+  bound = {};
+  tr.bytes = () => { let n = 0; for (const v of sizes.values()) n += v; return n; };
   gpuRegistry.trackers.add(tr);
   return tr;
 }

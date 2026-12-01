@@ -147,6 +147,8 @@ export class Renderer3D {
   autoQuality = true;
   private lastCss = { w: 0, h: 0 };
   private suspended = false;
+  /** Límites por dispositivo (v0.35.2): resolución, MSAA del bloom y sombras. */
+  caps = { mapDpr: 2, msaa: true, shadowRes: 1536 };
   private tracker!: GlTracker;
   /** Se llama si el contexto se restaura tras perderse. */
   onContextRestored: (() => void) | null = null;
@@ -384,7 +386,7 @@ export class Renderer3D {
       this.overlay.height = oh;
     }
     const q = QUALITY[this.quality];
-    const s = Math.min(dpr, 2) * q.scale * this.scaleMul;
+    const s = Math.min(dpr, this.caps.mapDpr) * q.scale * this.scaleMul;
     const gw = Math.max(2, Math.round(cssW * s)), gh = Math.max(2, Math.round(cssH * s));
     if (this.glCanvas.width !== gw || this.glCanvas.height !== gh) {
       this.glCanvas.width = gw;
@@ -640,6 +642,7 @@ export class Renderer3D {
     }
     this.builds = 0;
     const first = cur.chunks.size === 0;
+    const buildT0 = performance.now();
     const visible: ChunkGpu[] = [];
     const built: ChunkGpu[] = [];
     const nx = Math.ceil(geo.w / CHUNK);
@@ -649,6 +652,8 @@ export class Renderer3D {
       let c = cur.chunks.get(key);
       if (!c) {
         if (!first && this.builds >= (inView ? 2 : 1)) continue;
+        // v0.35.2: con el mapa vacío (zona nueva o vuelta de la batalla) se construyen los más cercanos y el resto se reparte entre fotogramas.
+        if (first && this.builds >= 6 && performance.now() - buildT0 > 14) continue;
         this.builds++;
         c = this.chunkGpu(buildChunk(geo, cx, cz, { density: q.density, shadowMap: q.shadows }));
         cur.chunks.set(key, c);
@@ -718,9 +723,9 @@ export class Renderer3D {
     }
 
     // ---- sombras (mapa de sombras con PCF en calidad alta)
-    const shadowOn = q.shadows && !enclosed && env.shadowStrength > 0.05 && this.ensureShadow(q.shadowRes);
+    const shadowOn = q.shadows && this.caps.shadowRes > 0 && !enclosed && env.shadowStrength > 0.05 && this.ensureShadow(Math.min(q.shadowRes, this.caps.shadowRes));
     const shHalf = Math.min(22, Math.max(13, dist * 0.8));
-    if (shadowOn) this.shadowPass(built, ents, env, px, py, pz, shHalf, q);
+    if (shadowOn) this.shadowPass(built, ents, env, px, py, pz, shHalf, { shadowRes: Math.min(q.shadowRes, this.caps.shadowRes) });
 
     // ---- fotograma GL (a un objetivo multimuestreado si hay bloom)
     const wantBloom = q.bloom && this.bloom;
@@ -971,7 +976,7 @@ export class Renderer3D {
     if (this.post && this.post.w === w && this.post.h === h) return this.post;
     this.freePost();
     try {
-      const samples = Math.min(4, (gl.getParameter(gl.MAX_SAMPLES) as number) || 0);
+      const samples = this.caps.msaa ? Math.min(4, (gl.getParameter(gl.MAX_SAMPLES) as number) || 0) : 0;
       const msColor = gl.createRenderbuffer()!;
       gl.bindRenderbuffer(gl.RENDERBUFFER, msColor);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);

@@ -21,6 +21,39 @@ export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, uni
   return { p, u };
 }
 
+const pending = new WeakMap<Prog, { vs: WebGLShader; fs: WebGLShader; uniforms: string[] }>();
+/** Compila y enlaza SIN esperar el resultado (con KHR_parallel_shader_compile no bloquea). Termina con `progReady` + `finishProg`. */
+export function startProg(gl: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Prog {
+  const sh = (t: number, src: string): WebGLShader => {
+    const s = gl.createShader(t)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
+  const p = gl.createProgram()!;
+  gl.attachShader(p, v);
+  gl.attachShader(p, f);
+  gl.linkProgram(p);
+  const prog: Prog = { p, u: {} };
+  pending.set(prog, { vs: v, fs: f, uniforms });
+  return prog;
+}
+/** ¿Terminó la compilación en paralelo? Sin la extensión, siempre true (el estado se pedirá en finishProg). */
+export function progReady(gl: WebGL2RenderingContext, prog: Prog): boolean {
+  if (!gl.getExtension('KHR_parallel_shader_compile')) return true;
+  return !!gl.getProgramParameter(prog.p, 0x91b1);
+}
+export function finishProg(gl: WebGL2RenderingContext, prog: Prog): void {
+  const pd = pending.get(prog);
+  if (!pd) return;
+  pending.delete(prog);
+  if (!gl.getProgramParameter(prog.p, gl.LINK_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(pd.vs) || gl.getShaderInfoLog(pd.fs) || gl.getProgramInfoLog(prog.p) || 'link');
+  }
+  for (const n of pd.uniforms) prog.u[n] = gl.getUniformLocation(prog.p, n);
+}
+
 /**
  * Lote de sprites suaves (puntos redondos con brillo, aditivos): halos de luz, destellos,
  * chispas, estelas, cristales de señalización y partículas de batalla. Se rellena cada fotograma.

@@ -14,7 +14,22 @@ import { ident, lookAt, mul, perspective, trs } from './mat';
 import { beastRig, humanoidRig, type HumanLook, type Rig } from './models';
 import { WORLD_FS, WORLD_VS } from './shaders';
 
-const SIZE = 256;
+let SIZE = 256;
+/** Tamaño de los retratos (px). Sólo antes del primer retrato (v0.35.2: gama baja y modo seguro usan menos). */
+export function configureStudio(px: number): void {
+  if (studio === undefined && cache.size === 0) SIZE = Math.max(64, Math.min(256, Math.round(px)));
+}
+/** Libera el contexto WebGL del estudio (se recrea al pedir otro retrato). `dropCache` vacía también los retratos ya hechos. */
+export function releaseStudio(dropCache = false): void {
+  if (studio) {
+    try { studio.canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* nada */ }
+  }
+  studio = undefined;
+  if (dropCache) cache.clear();
+}
+export function studioBytes(): number {
+  return cache.size * SIZE * SIZE * 4 + (studio ? SIZE * SIZE * 8 : 0);
+}
 
 class Studio {
   private gl: WebGL2RenderingContext;

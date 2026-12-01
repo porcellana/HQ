@@ -13,7 +13,8 @@ import { envFor, zoneStyle, type Env } from './style';
 import { getActiveWeather, weatherLook, weatherTint } from './weather';
 import { ident, invert, lookAt, mul, perspective, project, scaleXYZ, trs, unprojectRay, type Mat4 } from './mat';
 import { BLOB_FS, BLOB_VS, MAX_LIGHTS, SKY_FS, SKY_VS, WORLD_FS, WORLD_VS } from './shaders';
-import { initWorldSamplers, makeProg, SpriteBatch, type Prog } from './glutil';
+import { finishProg, initWorldSamplers, progReady, SpriteBatch, startProg, type Prog } from './glutil';
+import { StageTimer, WorkQueue } from '@/game/diag/budget';
 import type { QualityCfg } from './quality';
 import { flicker, type DayClock } from './daycycle';
 import { blobMatrix } from './shadow';
@@ -176,6 +177,9 @@ function arrowMesh(): Float32Array {
   return m.toArray();
 }
 
+const WORLD_UNIFORMS = ['uVP', 'uModel', 'uTime', 'uWind', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uAmbTop', 'uAmbBot', 'uFlash', 'uDis', 'uDisY', 'uDisCol', 'uWin', 'uSh', 'uShVP', 'uShP', 'uVis', 'uVisP', 'uL', 'uLC', 'uNL'];
+const SKY_UNIFORMS = ['uInv', 'uEye', 'uTop', 'uHor', 'uFog', 'uSunDir', 'uSunCol', 'uTime', 'uStars', 'uFlat', 'uMoon', 'uWarm', 'uBias'];
+
 export class Battle3D {
   readonly canvas: HTMLCanvasElement;
   private gl!: WebGL2RenderingContext;
@@ -233,20 +237,74 @@ export class Battle3D {
       this.onLost?.();
     });
     try {
-      this.build(gl, biome, seed, night, q, clock, theme);
-      if (glFailed(gl)) throw new Error('memoria gráfica insuficiente (OUT_OF_MEMORY)');
+      this.queueBuild(gl, biome, seed, night, q, clock, theme);
     } catch (e) {
       this.destroy();
       throw e;
     }
   }
 
-  private build(gl: WebGL2RenderingContext, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme): void {
-    this.world = makeProg(gl, WORLD_VS, WORLD_FS, ['uVP', 'uModel', 'uTime', 'uWind', 'uCam', 'uFogCol', 'uFogDen', 'uFogOff', 'uSunDir', 'uSunCol', 'uAmbTop', 'uAmbBot', 'uFlash', 'uDis', 'uDisY', 'uDisCol', 'uWin', 'uSh', 'uShVP', 'uShP', 'uVis', 'uVisP', 'uL', 'uLC', 'uNL']);
-    initWorldSamplers(gl, this.world);
-    this.blob = makeProg(gl, BLOB_VS, BLOB_FS, ['uVP', 'uModel', 'uAlpha']);
-    this.sky = makeProg(gl, SKY_VS, SKY_FS, ['uInv', 'uEye', 'uTop', 'uHor', 'uFog', 'uSunDir', 'uSunCol', 'uTime', 'uStars', 'uFlat', 'uMoon', 'uWarm', 'uBias']);
-    this.spr = new SpriteBatch(gl, 900);
+  /** Escalonado (v0.35.2): la escena se construye en tareas cortas repartidas en fotogramas. */
+  private work = new WorkQueue(() => performance.now());
+  readonly timer = new StageTimer(() => performance.now());
+  /** Etiqueta de la tarea en curso (para el registro previo a ejecutarla). */
+  onStep: ((label: string) => void) | null = null;
+  /** Error ocurrido al construir (lo recoge la escena para degradar). */
+  buildError: unknown = null;
+  private warming = false;
+  get ready(): boolean { return (this.work.done || this.warming) && !this.buildError; }
+  get worstStepMs(): number { return this.work.worst; }
+  /** Avanza la construcción con presupuesto de ms por fotograma. true cuando está lista. */
+  pump(budgetMs: number): boolean {
+    if (this.work.done || this.freed || this.lost) return this.ready;
+    try {
+      this.work.pump(budgetMs);
+      if (this.work.done) {
+        if (glFailed(this.gl)) throw new Error('memoria gráfica insuficiente (OUT_OF_MEMORY)');
+        this.timer.mark('listo');
+      }
+    } catch (e) {
+      this.buildError = e;
+      this.work.clear();
+    }
+    return this.ready;
+  }
+  /** Sube a la GPU las mallas de los modelos en tareas cortas (una por modelo), antes del primer fotograma. */
+  queueRigs(rigs: Array<{ parts: Array<{ mesh: Float32Array }> }>): void {
+    if (this.flatMode || this.freed) return;
+    for (const rig of rigs) {
+      this.work.add('modelo', () => { this.onStep?.('modelo'); for (const p of rig.parts) this.bufFor(p.mesh); this.timer.mark('modelo'); });
+    }
+  }
+  /** Construye todo de una vez (pruebas y reintentos que necesitan la escena ya). */
+  buildNow(): void {
+    while (!this.work.done && !this.buildError) this.pump(1e9);
+    if (this.buildError) throw this.buildError;
+  }
+
+  private queueBuild(gl: WebGL2RenderingContext, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme): void {
+    const T = (label: string, fn: () => void | boolean): void => {
+      this.work.add(label, () => { this.onStep?.(label); const r = fn(); if (r !== false) this.timer.mark(label); return r; });
+    };
+    // 1. Shaders: se lanzan juntos y se esperan sin bloquear.
+    T('shaders-inicio', () => {
+      this.world = startProg(gl, WORLD_VS, WORLD_FS, WORLD_UNIFORMS);
+      this.blob = startProg(gl, BLOB_VS, BLOB_FS, ['uVP', 'uModel', 'uAlpha']);
+      this.sky = startProg(gl, SKY_VS, SKY_FS, SKY_UNIFORMS);
+    });
+    T('shaders-espera', () => progReady(gl, this.world) && progReady(gl, this.blob) && progReady(gl, this.sky));
+    T('shaders-enlace', () => {
+      finishProg(gl, this.world); finishProg(gl, this.blob); finishProg(gl, this.sky);
+      initWorldSamplers(gl, this.world);
+      this.spr = new SpriteBatch(gl, 900);
+    });
+    T('escena', () => this.buildScene(gl, biome, seed, night, q, clock, theme));
+  }
+
+  private buildScene(gl: WebGL2RenderingContext, biome: Biome, seed: number, night: number, q: QualityCfg, clock?: DayClock, theme?: BattleTheme): void {
+    const T = (label: string, fn: () => void): void => {
+      this.work.add(label, () => { this.onStep?.(label); fn(); this.timer.mark(label); });
+    };
     gl.enable(gl.DEPTH_TEST);
     gl.vertexAttribDivisor(4, 1);
     gl.vertexAttribDivisor(5, 1);
@@ -266,20 +324,33 @@ export class Battle3D {
     this.windy = style.wind;
     this.flat = style.enclosed;
     const nc = Math.ceil(BATTLE_W / CHUNK), nz = Math.ceil(BATTLE_H / CHUNK);
-    for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nc; cx++) this.addChunk(buildChunk(geo, cx, cz, { density: q.density, battle: true }));
-    this.addStageLights(cave, biome, night);
+    for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nc; cx++) T(`malla ${cx},${cz}`, () => this.addChunk(buildChunk(geo, cx, cz, { density: q.density, battle: true })));
+    T('luces', () => this.addStageLights(cave, biome, night));
     // Fondo lejano (montañas, colinas, bosques, velas) y detalles pequeños del suelo.
-    const bd = backdropMesh({ biome, theme, seed, night, fog: [this.env.fog[0], this.env.fog[1], this.env.fog[2]], density: q.density });
-    if (bd.length) this.meshes.push(this.up(bd));
-    if (biome !== 'interior' && biome !== 'aldea' && biome !== 'puerto') this.meshes.push(this.up(floorDetailMesh(biome, theme, seed, q.density, BATTLE_W, BATTLE_H)));
-    // Disco de sombra.
-    const d: number[] = [];
-    const N = 18;
-    for (let i = 0; i < N; i++) {
-      const a0 = (i / N) * 6.283, a1 = ((i + 1) / N) * 6.283;
-      for (const [x, z, a] of [[0, 0, 0.62], [Math.cos(a1), Math.sin(a1), 0], [Math.cos(a0), Math.sin(a0), 0]] as const) d.push(x, 0.03, z, 0, 1, 0, 0, 0, 0, a);
-    }
-    this.blobBuf = this.up(new Float32Array(d));
+    T('fondo', () => {
+      const bd = backdropMesh({ biome, theme, seed, night, fog: [this.env.fog[0], this.env.fog[1], this.env.fog[2]], density: q.density });
+      if (bd.length) this.meshes.push(this.up(bd));
+    });
+    T('suelo-detalle', () => {
+      if (biome !== 'interior' && biome !== 'aldea' && biome !== 'puerto') this.meshes.push(this.up(floorDetailMesh(biome, theme, seed, q.density, BATTLE_W, BATTLE_H)));
+    });
+    T('sombra-disco', () => {
+      const d: number[] = [];
+      const N = 18;
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * 6.283, a1 = ((i + 1) / N) * 6.283;
+        for (const [x, z, a] of [[0, 0, 0.62], [Math.cos(a1), Math.sin(a1), 0], [Math.cos(a0), Math.sin(a0), 0]] as const) d.push(x, 0.03, z, 0, 1, 0, 0, 0, 0, a);
+      }
+      this.blobBuf = this.up(new Float32Array(d));
+    });
+    // Primer dibujo en vacío dentro de una tarea propia: obliga al controlador a terminar la compilación perezosa aquí y no en el primer fotograma.
+    T('calentar', () => {
+      this.warming = true;
+      try {
+        this.draw(0, { units: [], shakeX: 0, shakeY: 0, focusX: 0, sprites: [[STAGE_CENTER[0], 1, STAGE_CENTER[2], 0.5, 0.2, 1, 1, 1]], projectiles: [] });
+        this.gl.finish();
+      } finally { this.warming = false; }
+    });
   }
 
   private up(data: Float32Array): { buf: WebGLBuffer; n: number } {
@@ -422,6 +493,13 @@ export class Battle3D {
     if (this.flatMode) { this.drawFlat(dt, f); return; }
     if (this.lost || this.freed) return;
     const gl = this.gl;
+    if (!this.ready) {
+      // Aún construyéndose: fondo liso (la escena muestra su fundido encima).
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.clearColor(0.05, 0.05, 0.08, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return;
+    }
     this.t += dt;
     const { env } = this;
     const dk = 1 - 0.5 * Math.min(1, f.sceneDim ?? 0);

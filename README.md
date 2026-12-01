@@ -1138,3 +1138,16 @@ Auditoría de datos + garantía en motor + reaparición ágil (ver `CHANGELOG.md
 
 ## Batalla robusta frente a falta de memoria gráfica (v0.35.1)
 Decisión: en vez de compartir un único contexto (reescritura grande), el mapa se **suspende** al abrir la batalla (libera FBOs de sombra/bloom/MSAA, niebla, chunks y reduce el canvas a 2×2) y se restaura de forma perezosa al cerrar; así nunca hay dos contextos pesados a la vez. La escena de batalla prueba una escalera de planes (`stagePlans`: pedida con topes → Baja sin AA → modo simple 2D sin WebGL) y nunca bloquea. Todo recurso GL se cuenta y se libera (`trackGl`, `gpuReport`, `__dev.gpu()`); `scripts/battle-leak.mjs` comprueba que 20 batallas no hacen crecer contextos ni recursos. Se autoguarda al empezar cada batalla.
+
+
+## Cierres observables y modo seguro (v0.35.2)
+
+Decisiones:
+- Sin saber aún si el fallo del usuario es OOM, cierre del WebView, negro/congelado o bucle, se hizo todo observable: `game/diag/*` (puro: `phases` máquina de fases, `profile` decisión/caps, `log` anillo de 40 + informe, `budget` reparto por presupuesto/cronómetro/watchdog; `runtime.ts` conecta localStorage/Preferences/errores globales).
+- La marca de fase se escribe antes de cada etapa (`diag.stage`), así el informe tras el cierre dice la última alcanzada. Cierre limpio = `pagehide/visibilitychange hidden/beforeunload/appStateChange/pause`; al volver al primer plano se vuelve a ensuciar (`resumed`).
+- El modo seguro es una marca persistente (`ecos.diag.safe`) + ajustes efectivos (`effectiveSettings`), no cambia lo guardado por el jugador. «No» la borra.
+- Durante la batalla `autosave` ignora todo salvo `pre-batalla`: el guardado principal es el punto de recuperación (no hace falta un segundo slot ni migración).
+- `Battle3D` se construye con `WorkQueue` (5 ms/fotograma); `ready` + fundido negro; la batalla simple (2D) es un `StagePlan` más.
+- Medición (Pixel 5, CPU x6, SwiftShader): antes, 5 tareas largas de 0,8–1,1 s al abrir batalla; ahora pasos de 40–170 ms (el más lento 70 ms). Queda una tarea nativa larga en el primer fotograma real (software GL, no atribuible a JS). Memoria en batalla ≈ 9 MB GL + retratos 0,3 MB (`__dev.gpu().mb`).
+- Compartir usa `navigator.share` (sin plugin nativo nuevo para no tocar el proyecto Android); si no existe, sólo Copiar.
+- No se limitó el nº de unidades dibujadas (alteraría la jugabilidad visible): el modo seguro usa 2D y menos partículas.

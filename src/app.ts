@@ -53,6 +53,12 @@ import { MapCaptureUi } from '@/ui/mapCapture';
 import { Hud } from '@/ui/hud';
 import { SENS_FACTOR } from '@/engine/gestures';
 import { mainMenu, settingsScreen } from '@/ui/menus';
+import { diag } from '@/game/diag/runtime';
+import { gpuCode } from '@/game/diag/log';
+import { StageTimer } from '@/game/diag/budget';
+import { effectiveSettings, wantFlat } from '@/game/diag/profile';
+import { releaseStudio, studioBytes } from '@/gfx/world3d/studio';
+import { diagnosticsScreen } from '@/ui/diagnostics';
 import { helpScreen } from '@/ui/help';
 import { victoryScreen } from '@/ui/victory';
 import { sheetDrag, tapGuard } from '@/ui/touch';
@@ -83,8 +89,17 @@ export class App {
   private pendingVictory = false;
   /** Escena de batalla abierta (el mapa queda en pausa debajo). */
   private scene: BattleScene | null = null;
+  /** Abriendo la batalla (guardado, suspensión del mapa, creación de la escena). */
+  private opening = false;
+  /** Fotogramas de mapa que faltan por dibujarse bien tras una batalla para dar la fase por buena. */
+  private returning = 0;
   /** Subidas de nivel que esperan a que acabe el combate y su banner de victoria. */
   private pendingLevelUps: LevelUpEvent[] = [];
+
+  /** Ajustes efectivos: en modo seguro se fuerzan los gráficos mínimos sin tocar lo que eligió el jugador. */
+  get eff(): Settings {
+    return effectiveSettings(this.settings, diag.safe.safe);
+  }
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -94,8 +109,8 @@ export class App {
     this.glCanvas = glCanvas;
     this.loop = new GameLoop((dt) => this.tick(dt));
     configureEvolution(() => ({
-      mode: this.settings.quality === 'baja' && this.settings.evoAnim === 'completa' ? 'corta' : this.settings.evoAnim,
-      low: this.settings.quality === 'baja',
+      mode: this.eff.quality === 'baja' && this.eff.evoAnim === 'completa' ? 'corta' : this.eff.evoAnim,
+      low: this.eff.quality === 'baja',
       sfx: (id) => this.sfx.play(id, 0, 1),
       vibrate: (ms) => buzz(this.settings.vibration, ms),
     }));
@@ -149,7 +164,7 @@ export class App {
     if (import.meta.env.DEV) {
       // Ayuda de desarrollo para pruebas visuales (no existe en producción).
       (window as unknown as Record<string, unknown>).__dev = {
-        gpu: () => ({ ...gpuReport(), map: this.r3d?.gpuResources ?? 0, suspended: this.r3d?.isSuspended ?? false, scene: !!this.scene, attempts: this.scene?.attempts ?? 0 }),
+        gpu: () => ({ ...gpuReport(), studioBytes: studioBytes(), mapCanvasBytes: this.glCanvas.width * this.glCanvas.height * 4, mb: Math.round((gpuReport().bytes + studioBytes() + this.glCanvas.width * this.glCanvas.height * 4) / 104857.6) / 10, map: this.r3d?.gpuResources ?? 0, suspended: this.r3d?.isSuspended ?? false, scene: !!this.scene, attempts: this.scene?.attempts ?? 0 }),
         heroes: () => {
           const box = document.createElement('div');
           box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a2433;display:flex;flex-wrap:wrap;align-content:flex-start;overflow:auto;padding:6px';
@@ -279,7 +294,9 @@ export class App {
 
   private async showMainMenu(): Promise<void> {
     const summary = await this.saves.summary();
+    diag.phase('menu');
     this.audio.title();
+    this.offerRecovery(summary !== null);
     this.setScreen(
       mainMenu(summary, {
         onContinue: () => void this.continueGame(),
@@ -325,6 +342,7 @@ export class App {
               },
             }
           : undefined,
+        { onDiag: () => this.setScreen(diagnosticsScreen(() => this.showSettings(back), this.game ? [`Zona: ${this.game.zone.id} · turno ${this.game.state.turn}`] : [])) },
       ),
     );
   }
@@ -372,10 +390,11 @@ export class App {
     if (this.r3d) return true;
     if (Renderer3D.supported()) {
       try {
-        const r = new Renderer3D(this.glCanvas, this.canvas, this.settings.quality);
+        const r = new Renderer3D(this.glCanvas, this.canvas, this.eff.quality);
         r.heroColors = this.colors;
         r.onContextRestored = () => { void this.autosave('contexto').then(() => location.reload()); };
         r.onContextLost = () => {
+          diag.note('gl', 'Contexto del mapa perdido', gpuCode('CTX', 1));
           void this.autosave('contexto');
           showDialog(this.ui, 'Gráficos detenidos', 'El sistema ha liberado la memoria gráfica del juego. Pulsa «Recargar» para continuar (tu partida está guardada).', [{ label: 'Recargar', kind: 'primary', action: () => { location.reload(); return false; } }]);
         };
@@ -401,16 +420,19 @@ export class App {
     document.documentElement.classList.toggle('ui-grande', this.settings.uiScale === 'grande');
     this.hud?.applySettings(this.settings);
     if (this.game) {
-      this.game.setPetsOnMap(this.settings.petsOnMap ?? 'una');
+      this.game.setPetsOnMap(this.eff.petsOnMap ?? 'una');
       this.game.petControl = this.settings.petControl ?? 'manual';
-      this.game.captureMode = this.settings.captureAnim ?? 'completa';
+      this.game.captureMode = this.eff.captureAnim ?? 'completa';
       this.game.stepDuration = STEP_SECONDS[this.settings.moveSpeed] ?? STEP_SECONDS.normal;
       setWalkSpeed(1.15 / this.game.stepDuration);
     }
     this.audio.applySettings(this.settings);
-    this.renderer.setQuality(this.settings.quality);
-    this.renderer.bloom = this.settings.bloom;
-    this.renderer.weatherOn = this.settings.weather;
+    diag.setMode(this.settings.safeMode ?? 'auto');
+    const eff = this.eff;
+    this.renderer.caps = { mapDpr: diag.caps.mapDpr, msaa: diag.caps.msaa, shadowRes: diag.caps.shadowRes };
+    this.renderer.setQuality(eff.quality);
+    this.renderer.bloom = eff.bloom;
+    this.renderer.weatherOn = eff.weather;
     this.renderer.setStats(this.settings.showFps);
     if (!this.settings.showFps) this.fpsEl?.remove();
     this.renderer.setZoomStep(this.settings.zoomStep);
@@ -475,6 +497,20 @@ export class App {
         () => void this.showMainMenu(),
       ),
     );
+  }
+
+  /** Tras un cierre inesperado en batalla: aviso y opción de continuar desde el punto previo al combate. */
+  private offerRecovery(hasSave: boolean): void {
+    const n = diag.notice;
+    const inBattle = /batalla|hechizo/.test(diag.boot.phase ?? '');
+    if (!n || this.game || !inBattle || !hasSave) return;
+    diag.notice = null;
+    window.setTimeout(() => {
+      showDialog(this.ui, 'La app se cerró', `${n.text}${inBattle && hasSave ? '\n\nTu partida está guardada justo antes del combate: el enemigo sigue vivo y no has gastado el hechizo.' : ''}`, [
+        ...(hasSave ? [{ label: inBattle ? 'Continuar antes del combate' : 'Continuar', kind: 'primary' as const, action: () => void this.continueGame() }] : []),
+        { label: 'Ahora no' },
+      ]);
+    }, 250);
   }
 
   private async continueGame(): Promise<void> {
@@ -555,9 +591,9 @@ export class App {
       buzz(this.settings.vibration, 25);
     });
     game.events.on('battleStart', ({ battle }) => {
-      void this.autosave('pre-batalla');
+      diag.phase('iniciando-batalla', `${game.zone.id} x${battle.combatants.length}${battle.hasOpener ? ' apertura' : ''}`);
       this.audio.startBattle(game, battle);
-      this.openBattle(game, battle);
+      void this.openBattle(game, battle);
     });
     game.events.on('playerHurt', ({ amount }) => buzz(this.settings.vibration, Math.min(80, 15 + amount * 4)));
     // La subida de nivel espera a que acabe la batalla.
@@ -589,6 +625,11 @@ export class App {
       if (turn - this.lastSavedTurn >= AUTOSAVE_EVERY_TURNS) void this.autosave('periódico');
     });
 
+    diag.phase('mapa');
+    if (diag.notice) {
+      hud.pushMessage(diag.notice.text, 'warn');
+      diag.notice = null;
+    }
     this.audio.zone(game);
     const def = getZoneDef(state.player.pos.zone);
     hud.showBanner(def?.name ?? '', undefined, def ? zoneIcons(def, game.npcs, state) : []);
@@ -780,9 +821,10 @@ export class App {
       members.push({ rig: beastRig(sp.look.shape, Pets.lookOf(sp, pet.shiny)), fit: Math.min(1.5, 0.9 / Math.max(0.5, Math.pow(extent(beastRig(sp.look.shape, Pets.lookOf(sp, pet.shiny))), 0.5))) });
     }
     void p;
-    const mode = this.settings.quality === 'baja' && this.settings.restAnim === 'completa' ? 'corta' : this.settings.restAnim;
+    const mode = this.eff.quality === 'baja' && this.eff.restAnim === 'completa' ? 'corta' : this.eff.restAnim;
+    diag.phase('descanso');
     try {
-      await playRest(this.ui, report, { mode, low: this.settings.quality === 'baja', hero, members, sfx: (id) => this.sfx.play(id, 0, 1) });
+      await playRest(this.ui, report, { mode, low: this.eff.quality === 'baja', hero, members, sfx: (id) => this.sfx.play(id, 0, 1) });
     } catch (err) {
       console.warn('[descanso] escena no disponible', err);
     }
@@ -863,7 +905,8 @@ export class App {
     this.audio.update(dt);
     // Con la escena de batalla abierta, el mapa no se dibuja (ahorra batería).
     if (this.scene) return;
-    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.settings.showVision, showRange: this.settings.showRange, showBindable: this.settings.showBindable });
+    this.renderer.render(game, dt, { grid: this.settings.grid, dayNight: this.settings.dayNight, questGuide: this.settings.questGuide, showVision: this.eff.showVision, showRange: this.settings.showRange, showBindable: this.settings.showBindable });
+    if (this.returning > 0 && --this.returning === 0) diag.phase('mapa');
     if (this.settings.showFps) this.showFps();
     this.hud?.setCamYaw(this.r3d?.cameraYaw ?? 0);
     this.hud?.update(game, dt);
@@ -871,48 +914,81 @@ export class App {
   }
 
   // ------------------------------------------------------------------- batalla
-  private openBattle(game: Game, battle: Battle): void {
-    if (this.scene || !this.hud) return;
+  private async openBattle(game: Game, battle: Battle): Promise<void> {
+    if (this.scene || this.opening || !this.hud) return;
+    this.opening = true;
+    const T = new StageTimer(() => performance.now());
     game.heldDir = null;
     this.hud.dismissDrawer();
-    // Un solo contexto pesado a la vez: el mapa libera sombras, bloom, niebla y chunks mientras dura la batalla.
+    const eff = this.eff;
+    const opener = battle.hasOpener;
+    // 1. Guardado previo (punto de recuperación) antes de tocar la memoria gráfica.
+    diag.stage('guardado previo');
+    await Promise.race([this.autosave('pre-batalla'), new Promise<void>((r) => window.setTimeout(r, 1500))]);
+    T.mark('guardado');
+    // 2. El mapa libera sombras, bloom, niebla y chunks; se espera para que el sistema recupere la memoria antes de crear la batalla.
+    diag.stage('suspender mapa');
     this.r3d?.suspend();
+    releaseStudio(diag.safe.safe);
+    T.mark('suspender mapa');
+    diag.stage('espera de fotogramas');
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    T.mark('espera');
+    if (this.scene || !this.game || this.game !== game) { this.opening = false; return; }
     const closeScene = (): void => {
       this.scene?.destroy();
       this.scene = null;
+      diag.phase('volviendo-al-mapa');
       this.r3d?.resume();
+      this.returning = 24;
     };
+    const flat = wantFlat(this.settings.battleMode ?? 'auto', diag.safe.safe, diag.env, opener);
+    diag.stage('crear escena de batalla');
     try {
       this.scene = new BattleScene({
-      root: this.ui,
-      game,
-      battle,
-      heroColors: this.colors,
-      speed: this.settings.battleSpeed,
-      fx: this.settings.combatFx,
-      quality: this.settings.quality,
-      captureMode: this.settings.captureAnim,
-      showBindable: this.settings.showBindable,
-      sfx: (id, rate) => {
-        if (id === 'fanfarria') this.audio.endBattle('victoria');
-        else if (id === 'derrota') this.audio.endBattle('derrota');
-        else this.sfx.play(id, 0, rate ?? 1);
-      },
-      vibrate: (ms) => buzz(this.settings.vibration, ms),
-      onFinish: () => {
-        closeScene();
-        game.finishBattle();
-        this.audio.zone(game);
-        if (!game.isDead) void this.autosave('batalla');
-      },
-    });
+        root: this.ui,
+        game,
+        battle,
+        heroColors: this.colors,
+        speed: this.settings.battleSpeed,
+        fx: eff.combatFx,
+        quality: eff.quality,
+        captureMode: eff.captureAnim,
+        showBindable: this.settings.showBindable,
+        preferFlat: flat,
+        maxDpr: diag.caps.battleDpr,
+        fxScale: diag.caps.fx,
+        sfx: (id, rate) => {
+          if (id === 'fanfarria') this.audio.endBattle('victoria');
+          else if (id === 'derrota') this.audio.endBattle('derrota');
+          else this.sfx.play(id, 0, rate ?? 1);
+        },
+        vibrate: (ms) => buzz(this.settings.vibration, ms),
+        onFinish: () => {
+          diag.note('batalla', 'Batalla terminada');
+          closeScene();
+          game.finishBattle();
+          this.audio.zone(game);
+          diag.guard.stable();
+          if (!game.isDead) void this.autosave('batalla');
+        },
+      });
+      T.mark('escena');
+      diag.phase('batalla', flat ? 'simple' : '3d');
+      diag.note('batalla', `Inicio: ${battle.combatants.length} combatientes${opener ? ' con apertura' : ''}; ${T.summary()}; modo ${flat ? 'simple' : '3D'}; intentos ${this.scene.attempts}`);
     } catch (e) {
       // Último recurso (el modo simple 2D no debería fallar): nunca dejar la batalla bloqueada.
       console.error('[batalla]', e);
+      diag.note('error', `No se pudo crear la batalla: ${e instanceof Error ? e.message : String(e)}`, gpuCode('GLE', 9));
       closeScene();
-      showDialog(this.ui, 'Gráficos de batalla', 'No se pudo mostrar la batalla. Tu partida se guardó justo antes del combate; pulsa «Continuar» para volver al mapa.', [{ label: 'Continuar', kind: 'primary', action: () => { location.reload(); return false; } }]);
+      showDialog(this.ui, 'Gráficos de batalla', 'No se pudo mostrar la batalla. Tu partida se guardó justo antes del combate; pulsa «Continuar» para volver al mapa. (GPU-GLE-9)', [{ label: 'Continuar', kind: 'primary', action: () => { location.reload(); return false; } }]);
     }
-    if (this.scene && this.scene.attempts > 1) this.hud.pushMessage('Gráficos de batalla simplificados por falta de memoria.', 'info');
+    this.opening = false;
+    if (this.scene && this.scene.attempts > 1) {
+      const code = gpuCode('OOM', this.scene.attempts);
+      diag.note('aviso', 'Gráficos de batalla simplificados por falta de memoria', code);
+      this.hud.pushMessage(`Gráficos de batalla simplificados por falta de memoria (${code}).`, 'info');
+    }
   }
 
   /** Subidas de nivel: tras la batalla, y sin otro diálogo abierto. */
@@ -950,6 +1026,8 @@ export class App {
   private autosave(reason: string): Promise<void> {
     const game = this.game;
     if (!game || game.isDead) return this.saving;
+    // Durante la batalla el guardado principal se queda en el punto «pre-batalla» (recuperable si la app se cierra).
+    if ((this.scene || game.battle || this.opening) && reason !== 'pre-batalla') return this.saving;
     this.lastSavedTurn = game.state.turn;
     this.saving = this.saving
       .then(() => { game.syncExplored(); return this.saves.save(game.state); })
@@ -1007,6 +1085,8 @@ export class App {
 
   private async quitToMenu(): Promise<void> {
     await this.autosave('salir al menú');
+    diag.phase('menu');
+    diag.cleanExit();
     this.loop.stop();
     this.game = null;
     this.hud?.root.remove();
@@ -1018,18 +1098,23 @@ export class App {
   private setupLifecycle(): void {
     // Navegador/PWA: guardar al ocultar o cerrar la pestaña.
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') diag.cleanExit();
+      else diag.resumed();
       if (document.visibilityState === 'hidden') this.audio.engine.suspend();
       else this.audio.engine.resume();
       if (document.visibilityState === 'hidden') void this.autosave('app oculta');
     });
-    window.addEventListener('pagehide', () => void this.autosave('cierre'));
+    window.addEventListener('pagehide', () => { void this.autosave('cierre'); diag.cleanExit(); });
+    window.addEventListener('beforeunload', () => diag.cleanExit());
 
     if (!Capacitor.isNativePlatform()) return;
+    void CapApp.addListener('appStateChange', (st) => { if (st.isActive) diag.resumed(); else diag.cleanExit(); });
     void CapApp.addListener('pause', () => {
+      diag.cleanExit();
       this.audio.engine.suspend();
       void this.autosave('app en pausa');
     });
-    void CapApp.addListener('resume', () => this.audio.engine.resume());
+    void CapApp.addListener('resume', () => { diag.resumed(); this.audio.engine.resume(); });
     void CapApp.addListener('backButton', () => {
       const modal = this.ui.querySelector('.modal-back, .dialog-back');
       if (this.pauseClose) {

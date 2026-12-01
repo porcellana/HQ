@@ -71,6 +71,10 @@ export interface Settings {
   showBindable: boolean;
   /** Botón de acceso rápido a las mascotas en el mapa (v0.27.1). */
   petDock: boolean;
+  /** Modo seguro (v0.35.2): Auto lo activa tras un cierre inesperado o en dispositivos muy justos. */
+  safeMode: 'auto' | 'si' | 'no';
+  /** Batalla: Auto (según dispositivo y modo seguro), 3D o Simple (2D). */
+  battleMode: 'auto' | '3d' | 'simple';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -106,6 +110,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showRange: true,
   showBindable: true,
   petDock: true,
+  safeMode: 'auto',
+  battleMode: 'auto',
 };
 
 const KEY = 'ecos.settings';

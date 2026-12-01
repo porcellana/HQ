@@ -39,6 +39,9 @@ import { getActiveWeather, WeatherFx } from '@/gfx/world3d/weather';
 import { drawWeather } from '@/gfx/world3d/weatherDraw';
 import { QUALITY, type Quality } from '@/gfx/world3d/quality';
 import { buildStage, stagePlans, type StagePlan } from '@/gfx/world3d/gpumem';
+import { diag } from '@/game/diag/runtime';
+import { gpuCode } from '@/game/diag/log';
+import { StageTimer, Watchdog } from '@/game/diag/budget';
 import { nightAmount } from '@/gfx/viewconst';
 import { clockAt, dayClock } from '@/gfx/world3d/daycycle';
 import { Fx3D, buffBurst, critBurst, dissolveDust, explosion, healBurst, impact, shockRing, statusPuff, trailPuff } from '@/gfx/world3d/fx3d';
@@ -71,6 +74,12 @@ export interface BattleSceneDeps {
   captureMode?: CaptureMode;
   /** Señalar criaturas vinculables (v0.22.1). */
   showBindable?: boolean;
+  /** Modo simple directo (modo seguro, ajuste o apertura con poca memoria) y tope de resolución/partículas (v0.35.2). */
+  preferFlat?: boolean;
+  maxDpr?: number;
+  fxScale?: number;
+  /** Segundos máximos de arranque antes de caer al modo simple. */
+  watchdogS?: number;
   sfx(id: SfxId, rate?: number): void;
   vibrate(ms: number): void;
   /** Se pulsó «Continuar» tras la victoria/derrota (la partida aplica el resultado). */
@@ -249,7 +258,17 @@ export class BattleScene {
   private wfx = new WeatherFx();
   private rows = new Map<string, { el: HTMLElement; hp: HTMLElement; hpTx: HTMLElement; mp?: HTMLElement; mpTx?: HTMLElement; st: HTMLElement; turn: HTMLElement }>();
 
+  /** Tiempos por etapa del arranque (diagnóstico). */
+  readonly timer = new StageTimer(() => performance.now());
+  private dog: Watchdog;
+  private readyWaiters: Array<() => void> = [];
+  everReady = false;
+  private slowFrames = 0;
+  private retries: StagePlan[] = [];
+
   constructor(private readonly d: BattleSceneDeps) {
+    diag.stage('batalla: escena');
+    this.dog = new Watchdog(() => performance.now(), (d.watchdogS ?? 14) * 1000);
     const zone = d.game.zone.def;
     this.biome = biomeOf({ id: zone.id, kind: zone.kind, ...(zone.darkness !== undefined ? { darkness: zone.darkness } : {}), dungeon: zone.dungeon, generated: zone.generated });
     this.amb = ambientSpec(this.biome);
@@ -266,17 +285,24 @@ export class BattleScene {
     const night = outdoor ? nightAmount(d.game.state.turn) : 0;
     const clock = outdoor ? dayClock(d.game.state.turn) : clockAt(0.3, 0);
     const memGb = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
-    const plans = stagePlans(d.quality, { dpr: window.devicePixelRatio || 1, ...(memGb !== undefined ? { memoryGb: memGb } : {}) }, d.battle.combatants.length);
+    let plans = stagePlans(d.quality, { dpr: Math.min(d.maxDpr ?? 2, window.devicePixelRatio || 1), ...(memGb !== undefined ? { memoryGb: memGb } : {}) }, d.battle.combatants.length);
+    if (d.preferFlat) plans = plans.filter((p) => p.mode === 'flat');
+    this.timer.mark('interfaz');
     // Escalera de reintentos: calidad pedida → Baja sin AA → modo simple 2D (siempre jugable).
     const built = buildStage(plans, (plan) => {
+      diag.stage(`batalla: contexto ${plan.mode}/${plan.quality}`);
       const gc = h('canvas', { class: 'b-gl' });
       const b3 = new Battle3D(gc, this.biome, seed, night, QUALITY[plan.quality], clock, themeOf(z.def.generated?.biome), plan);
+      b3.onStep = (l) => diag.stage(`batalla: ${l}`);
       return { b3, gc };
     });
+    this.retries = plans.slice(built.attempts);
+    this.timer.mark('contexto');
+    for (const e of built.errors) diag.note('fallback', `Plan descartado: ${e}`, gpuCode(/memoria|OUT_OF/i.test(e) ? 'OOM' : 'GLE', built.attempts));
     this.b3 = built.stage.b3;
     this.glCanvas = built.stage.gc;
     this.plan = built.plan;
-    this.density *= built.plan.fxMul;
+    this.density *= built.plan.fxMul * (d.fxScale ?? 1);
     this.fx3 = new Fx3D(this.density);
     this.attempts = built.attempts;
     this.b3.onLost = () => this.degrade();
@@ -339,9 +365,66 @@ export class BattleScene {
       this.layout(true);
     });
     this.ro.observe(this.stage);
+    this.b3.queueRigs([...this.units.values()].map((u) => u.rig));
+    this.timer.mark('unidades');
+    diag.stage('batalla: primer fotograma');
     this.last = performance.now();
+    this.dog.start();
     this.raf = requestAnimationFrame((t) => this.frame(t));
     void this.director();
+  }
+
+  /** Construcción escalonada de la escena 3D: se avanza con ~5 ms por fotograma; el perro guardián vigila el total. */
+  private pumpBuild(): void {
+    if (this.everReady) return;
+    const b3 = this.b3;
+    if (b3.pump(5) || b3.flatMode) { this.markReady(); return; }
+    if (b3.buildError) {
+      const msg = b3.buildError instanceof Error ? b3.buildError.message : String(b3.buildError);
+      const oom = /memoria|OUT_OF/i.test(msg);
+      diag.note('fallback', `Construcción falló: ${msg}`, gpuCode(oom ? 'OOM' : 'GLE', this.retries.length + 1));
+      this.fallbackNext();
+      return;
+    }
+    if (this.dog.expired()) {
+      diag.note('fallback', `Arranque lento (${Math.round(this.timer.elapsed())} ms): modo simple`, gpuCode('WDG', 1));
+      this.degrade(true);
+    }
+  }
+  /** Siguiente plan de la escalera tras un fallo asíncrono. */
+  private fallbackNext(): void {
+    const old = this.b3, oldCanvas = this.glCanvas;
+    const next = this.retries.shift();
+    if (!next || next.mode === 'flat') { this.degrade(true); return; }
+    try {
+      const z = this.d.game.zone;
+      const gc = h('canvas', { class: 'b-gl' });
+      const outdoor = z.def.kind === 'town' || z.def.kind === 'wild' || z.def.kind === 'world';
+      const b3 = new Battle3D(gc, this.biome, (z.id.length * 7 + this.d.game.state.turn) & 255, outdoor ? nightAmount(this.d.game.state.turn) : 0, QUALITY[next.quality], outdoor ? dayClock(this.d.game.state.turn) : clockAt(0.3, 0), themeOf(z.def.generated?.biome), next);
+      b3.onLost = () => this.degrade();
+      b3.onStep = (l) => diag.stage(`batalla: ${l}`);
+      this.plan = next;
+      this.attempts++;
+      this.b3 = b3;
+      this.glCanvas = gc;
+      oldCanvas.replaceWith(gc);
+      old.destroy();
+      this.measure();
+      this.layout(true);
+    } catch {
+      this.degrade(true);
+    }
+  }
+  private markReady(): void {
+    if (this.everReady) return;
+    this.everReady = true;
+    this.dog.stop();
+    this.timer.mark('mallas+shaders');
+    diag.note('batalla', `Escena lista: ${this.timer.summary()}${this.b3.flatMode ? ' (simple)' : ''}; paso más lento ${Math.round(this.b3.worstStepMs)} ms`);
+    for (const f of this.readyWaiters.splice(0)) f();
+  }
+  private whenReady(): Promise<void> {
+    return this.everReady ? Promise.resolve() : new Promise((r) => this.readyWaiters.push(r));
   }
 
   private uiH = 0;
@@ -471,9 +554,20 @@ export class BattleScene {
   // ===================================================================== bucle
   private frame(now: number): void {
     if (this.destroyed) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const raw = now - this.last;
+    const dt = Math.min(0.05, raw / 1000);
     this.last = now;
+    // Perro guardián de fotogramas: cuatro seguidos de más de 1 s (GPU saturada) → modo simple.
+    if (this.everReady && !this.b3.flatMode) {
+      this.slowFrames = raw > 1000 ? this.slowFrames + 1 : 0;
+      if (this.slowFrames >= 4) {
+        diag.note('fallback', `Fotogramas lentos (${Math.round(raw)} ms): modo simple`, gpuCode('SLO', 1));
+        this.slowFrames = 0;
+        this.degrade(true);
+      }
+    }
     this.lastDt = dt;
+    this.pumpBuild();
     this.update(dt);
     this.drawGl(dt);
     this.render();
@@ -899,6 +993,9 @@ export class BattleScene {
   // ===================================================================== guion
   private async director(): Promise<void> {
     const b = this.d.battle;
+    await this.whenReady();
+    if (this.destroyed) return;
+    diag.stage('batalla: entrada');
     // Entrada: transición breve y unidades que se deslizan
     const ox0 = new Map<string, number>();
     for (const u of this.units.values()) {
@@ -2041,8 +2138,9 @@ export class BattleScene {
   }
 
   /** Contexto GL perdido en plena batalla: pasa al modo simple sin perder la partida. */
-  private degrade(): void {
-    if (this.destroyed || this.b3.flatMode) return;
+  private degrade(quiet = false): void {
+    if (this.destroyed || this.b3.flatMode) { if (!this.b3.flatMode) return; this.markReady(); return; }
+    if (!quiet) diag.note('gl', 'Contexto GL perdido: modo simple', gpuCode('CTX', 1));
     const old = this.b3, oldCanvas = this.glCanvas;
     const gc = h('canvas', { class: 'b-gl' });
     const z = this.d.game.zone;
@@ -2054,6 +2152,7 @@ export class BattleScene {
     this.measure();
     this.layout(true);
     this.say('Gráficos simplificados', 2);
+    this.markReady();
   }
 
   destroy(): void {

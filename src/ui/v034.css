@@ -46,3 +46,7 @@ button.primary:not(:disabled):active::after { animation: v34-sweep .5s ease-out;
   button.primary::after { animation: none !important; }
   .bar > .v34-trail { display: none; }
 }
+
+/* v0.35.2 diagnóstico */
+.diag-pre { white-space: pre-wrap; word-break: break-word; font: 11px/1.35 ui-monospace, monospace; max-height: 52vh; overflow: auto; padding: 8px; border-radius: 8px; background: rgba(0,0,0,.35); user-select: text; -webkit-user-select: text; }
+.diag-msg { min-height: 1.2em; font-size: 12px; opacity: .85; }

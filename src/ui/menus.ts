@@ -68,6 +68,7 @@ export function settingsScreen(
   onDeleteSave: (() => void) | null,
   transfer?: { onExport: () => void; onImport: () => void },
   inGame?: { onRecenter?: () => void; onSave: () => void; onHelp: () => void; onQuit: () => void },
+  tech?: { onDiag: () => void },
 ): HTMLElement {
   const s = { ...current };
   const row = <K extends keyof Settings>(label: string, key: K, options: Option<Settings[K]>[]) => {
@@ -93,6 +94,16 @@ export function settingsScreen(
         { value: 'baja', label: 'Baja' },
         { value: 'media', label: 'Media' },
         { value: 'alta', label: 'Alta' },
+      ]),
+      row('Modo seguro', 'safeMode', [
+        { value: 'auto', label: 'Auto' },
+        { value: 'si', label: 'Sí' },
+        { value: 'no', label: 'No' },
+      ]),
+      row('Batalla: 3D / Simple', 'battleMode', [
+        { value: 'auto', label: 'Auto' },
+        { value: '3d', label: '3D' },
+        { value: 'simple', label: 'Simple' },
       ]),
       row('Velocidad de batalla', 'battleSpeed', [
         { value: 'normal', label: 'Normal' },
@@ -164,6 +175,7 @@ export function settingsScreen(
       ]),
       inGame?.onRecenter ? h('button', { text: '🧭 Recentrar cámara', onClick: inGame.onRecenter }) : null,
       row('Día y noche', 'dayNight', onOff),
+      tech ? h('button', { text: '🔧 Ayuda técnica: Diagnóstico', onClick: tech.onDiag }) : null,
       inGame ? h('button', { text: '💾 Guardar partida', onClick: inGame.onSave }) : null,
       inGame ? h('button', { text: '❓ Cómo se juega', onClick: inGame.onHelp }) : null,
       transfer ? h('button', { text: '📤 Exportar partida', onClick: transfer.onExport }) : null,

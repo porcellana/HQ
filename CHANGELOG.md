@@ -2,6 +2,17 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.35.2 · 2026-12-01 — Cierres observables y modo seguro
+
+- Detector de cierre inesperado (`game/diag/phases.ts`, `CrashGuard`): la fase (mapa, iniciando-batalla, batalla, volviendo-al-mapa, descanso…) y la etapa se anotan en localStorage ANTES de ejecutarse (+ espejo en Preferences en Android). Si el arranque siguiente encuentra una fase peligrosa sin cierre limpio (`pagehide`, `visibilitychange`, `beforeunload`, `appStateChange`/`pause`, «Guardar y salir»), se activa el modo seguro persistente y se avisa con código (`GPU-CRS-n`). Cubre pantalla en negro/congelada y reinicio del WebView (la fase «volviendo-al-mapa» sólo se da por buena tras 24 fotogramas de mapa).
+- Modo seguro (Ajustes → Modo seguro Auto/Sí/No; «Batalla: Auto/3D/Simple»): calidad Baja, sin bloom/sombras/MSAA, dpr 1, clima/efectos mínimos, batalla simple 2D, retratos 96 px. Los ajustes del jugador no se tocan (ajustes efectivos). Auto también entra solo en dispositivos con ≤2 GB o textura máx. <4096.
+- Límites por dispositivo (`diag/profile.ts`): gama baja (≤4 GB, GPU/WebView débil) → sin MSAA, sombras 1024², dpr batalla 1,5, retratos 128.
+- Batalla escalonada: `Battle3D` ya no se construye de golpe; shaders en paralelo (`KHR_parallel_shader_compile`), un chunk/fondo/modelo por tarea con 5 ms de presupuesto por fotograma, primer dibujo de calentamiento y fundido negro hasta estar lista. Watchdog: arranque >14 s, error de construcción o 3 fotogramas >0,7 s → modo simple automático (`GPU-WDG/OOM/SLO`).
+- `openBattle` (también lanzar desde el mapa con apertura): guarda, suspende el mapa, libera el estudio de retratos, espera 2 fotogramas y sólo entonces crea la batalla; con modo simple preferido en dispositivos justos. Al volver, el mapa reparte la reconstrucción de chunks entre fotogramas.
+- Recuperación: durante la batalla el guardado principal se queda en el punto «pre-batalla»; tras un cierre en batalla el menú ofrece «Continuar antes del combate» (enemigo vivo, hechizo sin gastar).
+- Diagnóstico (Ajustes → Ayuda técnica): versión, WebView, memoria, núcleos, GPU, textura máx., perfil y últimos 40 eventos (fases, etapas, tiempos de arranque de batalla, errores `onerror`/`unhandledrejection`, fallbacks) con Copiar y Compartir.
+- Dev: `__dev.gpu()` informa bytes aproximados (búferes+texturas+retratos+canvas). `scripts/diag-e2e.mjs`. Tests `v0352`. Sin cambio de guardado (v14).
+
 ## v0.35.1 · 2026-12-01 — Batalla que siempre arranca (memoria gráfica)
 
 - Causa: la batalla crea su propio contexto WebGL2 mientras el del mapa conserva sombras PCF 1536², bloom con FBO MSAA, niebla y chunks (más el contexto de retratos); en móviles con poca memoria el 3.er contexto fallaba y `openBattle` dejaba `game.battle` activo sin escena (bloqueo).

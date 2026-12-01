@@ -276,6 +276,8 @@ export class Battle {
   }
   /** Apertura por resolver (se juega en el primer `step`, para que la escena la anime tras la entrada). */
   private pendingOpener: BattleOptions['opener'] | null = null;
+  /** ¿La batalla empieza con una acción lanzada desde el mapa? */
+  get hasOpener(): boolean { return !!this.pendingOpener; }
   /** Error de la apertura (si no se pudo resolver), para avisar en el mapa. */
   openerError: string | null = null;
   private openerMode = false;
