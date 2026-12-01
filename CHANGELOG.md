@@ -2,6 +2,11 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.35.3 · 2026-12-01 — Arreglo del cuelgue al abrir batalla
+
+- **Causa real** (gracias al informe de Diagnóstico: «Maximum call stack size exceeded»): la pasiva «furia» de las mascotas (p. ej. Brasalón) hacía que `maxHp` y `petStatsNow` se llamaran entre sí sin fin al crear cualquier batalla con esa mascota en el equipo. No era memoria gráfica.
+- Corregido, con tests de estrés (3 mascotas + 6 enemigos + apertura, y todas las especies con pasiva).
+
 ## v0.35.2 · 2026-12-01 — Cierres observables y modo seguro
 
 - Detector de cierre inesperado (`game/diag/phases.ts`, `CrashGuard`): la fase (mapa, iniciando-batalla, batalla, volviendo-al-mapa, descanso…) y la etapa se anotan en localStorage ANTES de ejecutarse (+ espejo en Preferences en Android). Si el arranque siguiente encuentra una fase peligrosa sin cierre limpio (`pagehide`, `visibilitychange`, `beforeunload`, `appStateChange`/`pause`, «Guardar y salir»), se activa el modo seguro persistente y se avisa con código (`GPU-CRS-n`). Cubre pantalla en negro/congelada y reinicio del WebView (la fase «volviendo-al-mapa» sólo se da por buena tras 24 fotogramas de mapa).

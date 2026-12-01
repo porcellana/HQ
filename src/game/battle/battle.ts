@@ -405,7 +405,8 @@ export class Battle {
     const st = pi ? Pets.petStats(pi) : { hp: 1, atk: 0, def: 0, spd: 0, mag: 0 };
     for (const b of c.petBuffs) st[b.stat] += b.amount;
     const ps = this.petPassive(c);
-    if (ps?.id === 'furia' && this.hp(c) < this.maxHp(c) / 2) {
+    // OJO: no llamar a this.maxHp(c) aquí (maxHp → petStatsNow → maxHp = recursión infinita con la pasiva «furia»).
+    if (ps?.id === 'furia' && this.hp(c) < st.hp / 2) {
       st.atk += ps.power;
       st.mag += ps.power;
     }
