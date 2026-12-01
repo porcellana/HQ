@@ -1151,3 +1151,8 @@ Decisiones:
 - Medición (Pixel 5, CPU x6, SwiftShader): antes, 5 tareas largas de 0,8–1,1 s al abrir batalla; ahora pasos de 40–170 ms (el más lento 70 ms). Queda una tarea nativa larga en el primer fotograma real (software GL, no atribuible a JS). Memoria en batalla ≈ 9 MB GL + retratos 0,3 MB (`__dev.gpu().mb`).
 - Compartir usa `navigator.share` (sin plugin nativo nuevo para no tocar el proyecto Android); si no existe, sólo Copiar.
 - No se limitó el nº de unidades dibujadas (alteraría la jugabilidad visible): el modo seguro usa 2D y menos partículas.
+
+## Elegir objetivo y daño inmediato (v0.36.0)
+- `game/mapcast.ts` (puro): `castEstimate` (daño min–máx con defensas), `areaMembers/areaTiles/actionRadius` (área geométrica), `cycleTarget`, `summarizeCast`. `Game.cycleAim/aimPreview/aimTargets`, `aim.picked`; barra `.aim-sel` en `ui/hud.ts` + `ui/v036.css`.
+- Decisiones: el lanzamiento se resuelve con `Battle.castNow` (se crea la `Battle` real en el mapa, se resuelve la acción y esa misma `Battle` se reutiliza al empezar la escena: vida, estados, cooldowns y recursos ya aplicados). `BattleOptions.opener` sigue existiendo para tests pero `Game` ya no lo usa. Área en el mapa: radio 1 = enemigos a ≤2 casillas del elegido, radio ≥2 = todo el grupo (≤3). Victoria directa: `finishBattle` con la batalla ya terminada, evento `strikeWon` (ficha de botín) y +25 % XP si fue emboscada. `Enemy.hurtT` muestra la barra de PV unos segundos; regeneración lenta fuera de combate en `startPlayerTurn`.
+- Dev: tocar durante la animación la salta.

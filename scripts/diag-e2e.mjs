@@ -26,7 +26,7 @@ for (let i = 0; i < Number(process.env.N ?? 10); i++) {
     const g = window.__game;
     let e = null;
     for (const [dx, dy] of [[2, -2], [3, -2], [2, 2], [-2, -2], [3, 0], [0, 3]]) { e = g.spawnEnemy('goblin', g.playerPos.x + dx, g.playerPos.y + dy); if (e) break; }
-    g.startEncounter(e, 'player', { kind: 'attack', id: 'ataque', targetUid: e.uid }, 'neutro');
+    g.startEncounter(e, 'player');
   });
   await page.waitForFunction(() => window.__app.scene && window.__app.scene.everReady, null, { timeout: 90000 }).catch(() => fail('batalla ' + i + ' no arrancó'));
   slow = Math.max(slow, Date.now() - t0); console.log('batalla', i, Date.now() - t0, 'ms');

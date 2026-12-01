@@ -37,6 +37,8 @@ export interface Enemy {
   bumpDx: number;
   bumpDy: number;
   flashT: number;
+  /** Segundos que queda visible la barra de vida sobre el enemigo herido (v0.36). */
+  hurtT?: number;
   /** Para enemigos lentos/ralentizados: alterna turnos. */
   skipNext: boolean;
   /** Vida mostrada en la barra mientras la tarjeta de duelo aún no ha revelado el golpe. */

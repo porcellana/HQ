@@ -189,13 +189,12 @@ describe('Game: apuntar y lanzar', () => {
     expect(g.aim?.target).toBe(e);
     expect(g.rangeView()?.targets).toContain(e);
     expect(g.castFromMap()).toBeNull();
-    expect(g.pendingBattle?.opener?.kind).toBe('skill');
-    const b = g.beginBattle(g.pendingBattle!.enemies);
-    expect(b.drain().length).toBeGreaterThanOrEqual(0);
-    b.step();
+    const hp0 = e.hp;
+    expect(g.pendingBattle?.battle).toBeTruthy();
+    expect(e.hp).toBeLessThan(hp0 + 1);
     expect(g.aim).toBeNull();
   });
-  it('v0.24.1: con varios objetivos, tocar a uno lo elige y lanza al instante', () => {
+  it('v0.36: con varios objetivos, tocar a uno lo selecciona y un segundo toque lanza', () => {
     const g = mkGame();
     const act = g.mapActions().find((a) => a.kind === 'skill' && a.reach === 5)!;
     const p = g.playerPos;
@@ -208,7 +207,10 @@ describe('Game: apuntar y lanzar', () => {
     expect(g.startAim(act)).toBeNull();
     expect(g.aim?.target).toBe([...es].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]);
     g.tapTile(es[1]!.x, es[1]!.y);
-    expect(g.pendingBattle?.opener?.targetUid).toBe(es[1]!.uid);
+    expect(g.pendingBattle).toBeNull();
+    expect(g.aim?.target).toBe(es[1]);
+    g.tapTile(es[1]!.x, es[1]!.y);
+    expect(g.pendingBattle?.battle).toBeTruthy();
     expect(g.aim).toBeNull();
   });
   it('sin maná no se puede apuntar y cancelar limpia el modo', () => {

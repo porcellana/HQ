@@ -85,6 +85,8 @@ v0.35.1: **batalla robusta**. `gfx/world3d/gpumem.ts` (puro: `trackGl/releaseGl/
 
 v0.35.2: **cierres observables y modo seguro**. `game/diag/` (puro: `phases` CrashGuard/Phase, `profile` decideSafe/gfxCaps/effectiveSettings/wantFlat, `log` DiagLog/formatReport/gpuCode, `budget` WorkQueue/StageTimer/Watchdog; `runtime.ts` el singleton `diag`), `ui/diagnostics.ts`, ajustes `safeMode`/`battleMode`, `Battle3D` escalonado (`pump/queueRigs/ready`, `startProg/finishProg` con KHR_parallel_shader_compile), `BattleScene` (`preferFlat/maxDpr/fxScale`, watchdogs), `App.openBattle` async (guarda→suspende→2 fotogramas→crea), `Renderer3D.caps`, `studio.releaseStudio/configureStudio`. El autosave sólo admite `pre-batalla` durante la batalla. Dev: `scripts/diag-e2e.mjs`. Tests `v0352`.
 
+v0.36.0: **elegir objetivo y daño inmediato**. `game/mapcast.ts` (puro: `castEstimate/areaMembers/cycleTarget/summarizeCast`), `Battle.castNow` + `areaIds`, `Game.castStrike/playCastFx/finishStrikeWin/cycleAim/aimPreview`, `pendingBattle.battle` (la batalla ya resuelta se reutiliza), evento `strikeWon`, `Enemy.hurtT`, `ui/v036.css`. Ya NO hay apertura dentro de la batalla desde el mapa. Tests `v036`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

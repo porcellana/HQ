@@ -141,6 +141,8 @@ export interface BattleOptions {
   opener?: { kind: 'skill' | 'attack' | 'item'; id: string; targetUid: number };
   /** Control de las mascotas del equipo (v0.22): 'manual' = esperan tu orden; 'auto' = actúan solas (por defecto en el motor). */
   petControl?: 'manual' | 'auto';
+  /** Lanzamiento desde el mapa (v0.36): los ids de enemigos que cae dentro del área (por geometría del mapa). */
+  areaIds?: string[];
 }
 
 /** Acción de una mascota en su turno (v0.22). */
@@ -273,6 +275,20 @@ export class Battle {
     if (this.opening === 'foes') this.emit({ t: 'info', text: '¡Emboscada!', kind: 'good' });
     else if (this.opening === 'party') this.emit({ t: 'info', text: '¡Te sorprenden!', kind: 'warn' });
     this.pendingOpener = opt.opener ?? null;
+    this.areaIds = opt.areaIds ?? null;
+  }
+  /** Área fijada por el mapa (ids de enemigos) para el primer hechizo de área. */
+  private areaIds: string[] | null = null;
+  /**
+   * v0.36: resuelve ya, en el mapa, la acción lanzada (mismas reglas que en tu turno, sin gastar turno) y devuelve
+   * los eventos para animarlos sobre el mapa. La batalla (si sigue) arranca con la vida y los estados resultantes.
+   */
+  castNow(o: NonNullable<BattleOptions['opener']>): { events: BattleEvent[]; error: string | null } {
+    this.pendingOpener = null;
+    this.drain();
+    this.runOpener(o);
+    this.areaIds = null;
+    return { events: this.drain(), error: this.openerError };
   }
   /** Apertura por resolver (se juega en el primer `step`, para que la escena la anime tras la entrada). */
   private pendingOpener: BattleOptions['opener'] | null = null;
@@ -966,6 +982,7 @@ export class Battle {
   /** Enemigos alcanzados por un área: radio ≥ 2 = todos; radio 1 = el objetivo y sus vecinos. */
   private areaTargets(center: Combatant | undefined, radius: number): Combatant[] {
     const foes = this.foes();
+    if (center && this.areaIds) return foes.filter((f) => f === center || this.areaIds!.includes(f.id));
     if (!center || radius >= 2) return foes;
     const i = foes.indexOf(center);
     return foes.filter((_, j) => Math.abs(j - i) <= radius);

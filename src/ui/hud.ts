@@ -2,6 +2,8 @@
  * HUD en DOM superpuesto al canvas: vida, maná, XP, nivel, oro, minimapa,
  * registro de mensajes y barra de acciones con botones grandes.
  */
+import './v036.css';
+import { DAMAGE_LABEL } from '@/game/battle/info';
 import { bondBlock } from './bondCard';
 import { TONE_COLOR, captureInfo } from '@/game/pets/captureInfo';
 import type { Game } from '@/game/game';
@@ -264,13 +266,16 @@ export class Hud {
     const ok = rep.filter((r) => r.ok);
     const n = ok.length;
     const bad = rep.filter((r) => !r.ok && r.dist <= aim.act.reach + 2.5).slice(0, 3);
-    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${bad.map((b) => b.e.uid + (b.reason ?? '')).join(',')}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}|${aim.runeUid ?? ''}|${aim.auto !== undefined}` : ''}`;
+    const pv = aim.act.bind ? null : game.aimPreview();
+    const sig = `${aim.act.id}|${aim.target?.uid ?? ''}|${n}|${pv ? `${pv.index}|${pv.target.hp}|${pv.area.length}|${aim.picked ? 1 : 0}` : ''}|${bad.map((b) => b.e.uid + (b.reason ?? '')).join(',')}|${aim.act.bind ? `${aim.target?.hp ?? ''}|${aim.target?.statuses.length ?? 0}|${aim.runeUid ?? ''}|${aim.auto !== undefined}` : ''}`;
     if (sig === this.aimSig) return;
     this.aimSig = sig;
     const t = aim.target;
     const info = t ? `${t.def.name} · Nv ${t.def.level}${n > 1 ? ` · +${n - 1} a tiro` : ''}` : n > 1 ? 'Toca un enemigo o lanza al más cercano' : (rep[0]?.reason ?? 'Nadie a tiro');
     const verb = aim.act.bind ? 'Lanzar runa' : 'Lanzar';
-    const go = h('button', { class: `aim-go${aim.act.bind ? ' big' : ''}`, text: aim.auto !== undefined ? '🐾 Lanzando…' : `${aim.act.icon} ${verb}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
+    // v0.36: ficha del objetivo marcado (selector ◀ ▶, vida, debilidades, daño estimado y área).
+    const sel = pv ? this.aimSelector(game, pv, n) : null;
+    const go = h('button', { class: 'aim-go big', text: aim.auto !== undefined ? '🐾 Lanzando…' : `${aim.act.icon} ${verb}`, onClick: () => { const err = game.castFromMap(); if (err) this.pushMessage(err, 'warn'); } });
     if (!n) go.disabled = true;
     const whyList = bad.length ? [h('div', { class: 'aim-why' }, bad.map((b) => h('span', { text: `${b.e.def.name} Nv ${b.e.def.level}: ${b.reason ?? ''}` })))] : [];
     let picker: HTMLElement | null = null;
@@ -303,6 +308,7 @@ export class Hud {
       h('div', { class: 'aim-info' }, [h('b', { text: `${aim.act.icon} ${aim.act.bind ? (game.aim?.runeUid ? game.runeAt(game.aim.runeUid)?.name ?? aim.act.name : aim.act.name) : aim.act.name}` }), h('span', { text: `alcance ${Math.round(aim.act.bind && aim.runeUid ? game.runeAt(aim.runeUid)?.reach ?? aim.act.reach : aim.act.reach)} · ${info}` })]),
       h('button', { class: 'aim-cancel', text: 'Cancelar', onClick: () => game.cancelAim() }),
       go,
+      ...(sel ? [sel] : []),
       ...(picker ? [picker] : []),
       ...(bond ? [bond] : []),
       ...whyList,
@@ -311,6 +317,34 @@ export class Hud {
     this.aimBar.style.display = '';
     const selEl = this.aimBar.querySelector<HTMLElement>('.rune-opt.sel');
     if (selEl && selEl.parentElement) selEl.parentElement.scrollLeft = Math.max(0, selEl.offsetLeft - 40);
+  }
+
+  /** Selector de objetivo de la barra de apuntar (v0.36). */
+  private aimSelector(game: Game, pv: NonNullable<ReturnType<Game['aimPreview']>>, n: number): HTMLElement {
+    const t = pv.target, est = pv.est;
+    const ratio = Math.max(0, Math.min(1, t.hp / Math.max(1, t.maxHp)));
+    const typ = (x: string): string => DAMAGE_LABEL[x as keyof typeof DAMAGE_LABEL] ?? x;
+    const chips: HTMLElement[] = [];
+    if (est.type && est.vulnerable.includes(est.type)) chips.push(h('span', { class: 'weak', text: `¡Débil a ${typ(est.type).toLowerCase()}!` }));
+    else if (est.type && est.resist.includes(est.type)) chips.push(h('span', { class: 'res', text: `Resiste ${typ(est.type).toLowerCase()}` }));
+    else {
+      if (est.vulnerable.length) chips.push(h('span', { class: 'weak', text: `Débil: ${est.vulnerable.map((x) => typ(x).toLowerCase()).join(', ')}` }));
+      if (est.resist.length) chips.push(h('span', { class: 'res', text: `Resiste: ${est.resist.map((x) => typ(x).toLowerCase()).join(', ')}` }));
+    }
+    if (est.save) chips.push(h('span', { text: `Salvación ${est.save}` }));
+    if (pv.radius > 0) chips.push(h('span', { class: 'area', text: `Área: alcanza a ${pv.area.length}` }));
+    const dmg = est.range ? `${est.range.min === est.range.max ? est.range.min : `${est.range.min}–${est.range.max}`} daño` : '';
+    const nav = (d: 1 | -1): HTMLElement => { const b = h('button', { class: 'aim-nav', text: d < 0 ? '◀' : '▶', attrs: { 'aria-label': d < 0 ? 'Objetivo anterior' : 'Objetivo siguiente' }, onClick: () => game.cycleAim(d) }); b.disabled = n < 2; return b; };
+    return h('div', { class: 'aim-sel' }, [
+      nav(-1),
+      h('div', { class: 'aim-sel-body' }, [
+        h('div', { class: 'aim-sel-name' }, [h('b', { text: `${t.def.name} · Nv ${t.def.level}` }), h('span', { text: n > 1 ? ` ${pv.index + 1}/${n}` : '' }), h('em', { text: dmg })]),
+        h('div', { class: 'aim-sel-hp' }, [h('i', { attrs: { style: `width:${Math.round(ratio * 100)}%;background:${ratio > 0.5 ? '#d8b040' : '#e05040'}` } }), h('small', { text: `${t.hp}/${t.maxHp}` })]),
+        ...(chips.length ? [h('div', { class: 'aim-sel-chips' }, chips)] : []),
+        ...(n > 1 ? [h('div', { class: 'aim-sel-hint', text: 'Toca otro enemigo para cambiar' })] : []),
+      ]),
+      nav(1),
+    ]);
   }
 
   /** Giro de la cámara para orientar el minimapa. */

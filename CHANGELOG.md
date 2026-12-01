@@ -2,6 +2,13 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.36.0 · 2026-12-01 — Elegir objetivo y daño inmediato desde el mapa
+
+- **Selección clara**: al apuntar, tocar a un enemigo a tiro lo SELECCIONA (anillo destacado; los demás, tenue). Barra con ◀ ▶, nombre, nivel, PV (barra), debilidades/resistencias, daño estimado (min–máx con tus dados y sus defensas), salvación y, en hechizos de área, cuántos caen dentro. «Lanzar» grande o segundo toque sobre el elegido. Runa de vínculo igual (1.er toque elige).
+- **Daño inmediato**: el hechizo/ataque se resuelve EN EL MAPA al pulsar Lanzar (`Battle.castNow`, mismas reglas: tirada, crítico, salvación, área, estados, coste una vez, sorpresa ×1,5), con proyectil, impacto y números flotantes (tocar salta la animación). Después la batalla empieza con los enemigos YA heridos y con sus estados; el golpe no se repite. Si mueren todos: victoria directa (XP, botín en fichas, misiones, +25 % XP por emboscada) sin escena de batalla.
+- Barra fina de PV sobre el enemigo herido en el mapa; el daño se conserva si huyes y se regenera despacio (+4 % cada 3 turnos si no te persigue).
+- Sin cambio de guardado. Tests `v036`.
+
 ## v0.35.3 · 2026-12-01 — Arreglo del cuelgue al abrir batalla
 
 - **Causa real** (gracias al informe de Diagnóstico: «Maximum call stack size exceeded»): la pasiva «furia» de las mascotas (p. ej. Brasalón) hacía que `maxHp` y `petStatsNow` se llamaran entre sí sin fin al crear cualquier batalla con esa mascota en el equipo. No era memoria gráfica.

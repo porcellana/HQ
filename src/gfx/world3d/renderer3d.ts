@@ -1270,6 +1270,7 @@ export class Renderer3D {
       if (near) e.label = `${en.def.name} Nv ${en.def.level}`;
       this.setState(e, en.bumpT, en.flashT);
       if (en.statuses.length) e.icons = en.statuses.slice(0, 3).map((s) => STATUS_INFO[s.id].icon);
+      if (en.hp < en.maxHp && ((en.hurtT ?? 0) > 0 || game.aim?.target === en)) e.bar = { v: en.hp / Math.max(1, en.maxHp), col: en.hp / en.maxHp > 0.5 ? '#d8b040' : '#e05040' };
       (e as Ent & { anim?: Anim }).anim = an;
       if (cap && cap.mc.enemy === en) {
         // Mientras la runa actúa: sin marcas, la bestia tiembla, entra en la runa (se encoge) o reaparece enfadada.

@@ -49,6 +49,7 @@ import { evolutionScreen, moveChoice, petOrders, petScreen, stableScreen, type P
 import type { NpcDef } from '@/data/schema';
 import { confirmDialog, showDialog } from '@/ui/dialogs';
 import { buzz, h } from '@/ui/dom';
+import { lootSummary } from '@/ui/lootSummary';
 import { MapCaptureUi } from '@/ui/mapCapture';
 import { Hud } from '@/ui/hud';
 import { SENS_FACTOR } from '@/engine/gestures';
@@ -594,6 +595,12 @@ export class App {
       diag.phase('iniciando-batalla', `${game.zone.id} x${battle.combatants.length}${battle.hasOpener ? ' apertura' : ''}`);
       this.audio.startBattle(game, battle);
       void this.openBattle(game, battle);
+    });
+    game.events.on('strikeWon', ({ result, xp }) => {
+      const el = h('div', { class: 'strike-loot' }, [h('p', { text: '¡Victoria con un solo golpe!' }), ...lootSummary(result, xp)]);
+      this.ui.append(el);
+      window.setTimeout(() => el.remove(), 4600);
+      buzz(this.settings.vibration, 40);
     });
     game.events.on('playerHurt', ({ amount }) => buzz(this.settings.vibration, Math.min(80, 15 + amount * 4)));
     // La subida de nivel espera a que acabe la batalla.

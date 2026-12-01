@@ -1,0 +1,20 @@
+/* v0.36: selección de objetivo al apuntar, victoria directa */
+.aim-bar .aim-sel { flex: 1 1 100%; order: 4; display: flex; align-items: stretch; gap: 6px; }
+.aim-bar .aim-sel .aim-nav { min-height: 44px; min-width: 44px; padding: 0; border-radius: 12px; font-size: 16px; }
+.aim-bar .aim-sel .aim-nav:disabled { opacity: .3; }
+.aim-sel-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: .72em; }
+.aim-sel-name { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.aim-sel-name b { overflow: hidden; text-overflow: ellipsis; font-size: 1.12em; }
+.aim-sel-name span { color: var(--muted); }
+.aim-sel-name em { margin-left: auto; font-style: normal; font-weight: 700; color: #ffb4a0; }
+.aim-sel-hp { position: relative; height: 10px; border-radius: 5px; background: rgba(255,255,255,.14); overflow: hidden; }
+.aim-sel-hp i { display: block; height: 100%; border-radius: 5px; }
+.aim-sel-hp small { position: absolute; inset: 0; text-align: center; font-size: 8px; line-height: 10px; color: #fff; text-shadow: 0 0 2px #000; }
+.aim-sel-chips { display: flex; flex-wrap: wrap; gap: 2px 5px; }
+.aim-sel-chips span { padding: 0 6px; border-radius: 8px; background: rgba(255,255,255,.08); }
+.aim-sel-chips .weak { color: #ffb070; } .aim-sel-chips .res { color: #a8b8c8; } .aim-sel-chips .area { color: #e8d070; }
+.aim-sel-hint { color: var(--muted); font-size: .9em; }
+.aim-bar .aim-go.big { flex: 1 1 120px; min-height: 48px; font-size: 15px; font-weight: 800; }
+.strike-loot { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 30; max-width: 92vw; padding: 8px 12px; border-radius: 14px; background: rgba(20,16,30,.88); border: 1px solid rgba(255,226,154,.5); text-align: center; font-size: .8em; pointer-events: none; animation: strikeLoot 4.5s ease forwards; }
+.strike-loot p { margin: 2px 0; }
+@keyframes strikeLoot { 0% { opacity: 0; transform: translate(-50%, 10px); } 8% { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }

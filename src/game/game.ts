@@ -17,12 +17,13 @@ import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, OR
 import type { CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
 import { Emitter } from '@/engine/events';
 import { Battle, allyStatsFor, type BattleResult } from './battle/battle';
+import { actionRadius, areaMembers, castEstimate, cycleTarget, summarizeCast, type CastEstimate } from './mapcast';
 import { findPath, pathNodeBudget, type Point } from '@/engine/pathfinding';
 import { Rng, hashString } from '@/engine/rng';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
-import { ELEMENT_COLOR, MAP_RANGE_MAX, MELEE_REACH, actionBlocked, bindAction, defaultPreview, mapActions, reachDist, reachReport, reachTargets, type ReachEntry, type Element, type MapAction, type Opener } from './ranged';
+import { ELEMENT_COLOR, MAP_RANGE_MAX, MELEE_REACH, actionBlocked, bindAction, defaultPreview, mapActions, reachDist, reachReport, reachTargets, type ReachEntry, type Element, type MapAction } from './ranged';
 import { castBoost, fullRes, pay, planPay } from './rules/slots';
 import { attributePointsAtLevel, proficiencyBonus, unlockedSkills } from './rules/character';
 import { derive, type Derived } from './rules/derived';
@@ -169,6 +170,8 @@ export interface GameEvents extends Record<string, unknown> {
   battleStart: { battle: Battle };
   /** Terminó la batalla y ya se aplicó el resultado. */
   battleEnd: { result: BattleResult };
+  /** Victoria directa con un hechizo/disparo desde el mapa (sin escena de batalla). */
+  strikeWon: { result: BattleResult; xp: number };
 }
 
 export interface QuestGoal {
@@ -300,9 +303,10 @@ export class Game {
   /** Batalla en curso (la escena la reproduce; mientras exista, el mapa está en pausa). */
   battle: Battle | null = null;
   /** Grupo de enemigos que ha iniciado una batalla y espera a la transición. */
-  pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean }; opener?: Opener & { targetUid: number } } | null = null;
+  /** `battle`: lanzamiento ya resuelto en el mapa (v0.36): la batalla arranca con la vida y los estados resultantes. */
+  pendingBattle: { enemies: Enemy[]; timer: number; surprise?: { foes?: number[]; party?: boolean }; battle?: Battle } | null = null;
   /** Modo apuntar (v0.21): acción elegida y enemigo marcado. */
-  aim: { act: MapAction; target: Enemy | null; /** Runa elegida (uid) al vincular. */ runeUid?: string; /** La eligió el jugador (no se recalcula al cambiar de objetivo). */ manual?: boolean; /** Lanzamiento automático en N s (un solo objetivo). */ auto?: number } | null = null;
+  aim: { act: MapAction; target: Enemy | null; /** Runa elegida (uid) al vincular. */ runeUid?: string; /** La eligió el jugador (no se recalcula al cambiar de objetivo). */ manual?: boolean; /** Lanzamiento automático en N s (un solo objetivo). */ auto?: number; /** El jugador ya ha elegido el objetivo (toque o flechas): un toque más sobre él lanza. */ picked?: boolean } | null = null;
   /** Cinemática de captura sobre el mapa (v0.27): la tirada ya está hecha; esto sólo la reproduce. */
   mapCap: MapCap | null = null;
   /** Fin del anillo de pista (s) tras «Usar» una runa sin objetivo a tiro. */
@@ -453,17 +457,20 @@ export class Game {
   /** Toque en una casilla: moverse, atacar, apuntar habilidad o informar. */
   tapTile(x: number, y: number): void {
     if (!this.zone.inBounds(x, y) || this.phase === 'dead' || this.mapCap) return;
+    if (this.pendingBattle?.battle) { this.pendingBattle.timer = Math.min(this.pendingBattle.timer, 0.05); return; } // saltar la animación
     const from = this.isMoving ? this.view.to : this.playerPos;
     this.pendingTalk = null;
     if (this.aim) {
       const en = this.enemyAt(x, y);
       if (en && this.actionTargets(this.aim.act).includes(en)) {
-        // Hechizos y ataques: tocar a un enemigo a tiro lo elige y lanza al instante. La runa de vínculo
-        // pide confirmar (se ve antes la probabilidad): 1.er toque elige, 2.º toque o «Vincular» lanza.
-        const confirm = this.aim.act.bind && this.aim.target !== en;
+        // v0.36: tocar a un enemigo a tiro lo SELECCIONA (no lanza); un segundo toque sobre el mismo (o «Lanzar») lanza.
+        // Con un único objetivo ya está preseleccionado, así que basta un toque sobre él.
+        const only = this.actionTargets(this.aim.act).length === 1;
+        const confirm = this.aim.target === en && (this.aim.picked || only);
         this.aim.target = en;
+        this.aim.picked = true;
         if (this.aim.act.bind) { this.aim.auto = undefined; this.reselectRune(); }
-        if (!confirm) {
+        if (confirm) {
           const err = this.castFromMap();
           if (err) this.msg(err, 'warn');
         }
@@ -607,7 +614,11 @@ export class Game {
     // Transición de entrada en batalla: tras el «!» de quien te ha visto.
     if (this.pendingBattle) {
       this.pendingBattle.timer -= dt;
-      if (this.pendingBattle.timer <= 0) this.beginBattle(this.pendingBattle.enemies);
+      if (this.pendingBattle.timer <= 0) {
+        const pb = this.pendingBattle;
+        if (pb.battle?.ended) this.finishStrikeWin(pb.battle);
+        else this.beginBattle(pb.enemies);
+      }
       return;
     }
     if (this.battle || this.phase !== 'player') return;
@@ -662,6 +673,7 @@ export class Game {
       advanceWalker(e, dt);
       e.bumpT = Math.max(0, e.bumpT - dt * bumpRate);
       e.flashT = Math.max(0, e.flashT - dt * 4);
+      if (e.hurtT) e.hurtT = Math.max(0, e.hurtT - dt);
     }
     for (const f of this.fx) f.t += dt;
     this.fx = this.fx.filter((f) => f.t < f.life);
@@ -959,8 +971,10 @@ export class Game {
     if (!this.canAct || this.inCombat || e.hp <= 0) return;
     // Con arma a distancia y el enemigo lejos, abres fuego: el disparo es la apertura.
     if (this.derived.weapon.range > 1 && dist(this.playerPos.x, this.playerPos.y, e.x, e.y) > 1.5) {
-      this.startEncounter(e, 'player', { kind: 'attack', id: 'arma', targetUid: e.uid });
-    } else this.startEncounter(e, 'player');
+      const act = this.mapActions().find((a) => a.kind === 'attack');
+      if (act) { const err = this.castStrike(e, act); if (err) this.msg(err, 'warn'); return; }
+    }
+    this.startEncounter(e, 'player');
   }
 
   // ============================================================ lanzar desde el mapa (v0.21)
@@ -1026,6 +1040,32 @@ export class Game {
     const tg = this.actionTargets(a.act);
     if (!a.target || !tg.includes(a.target)) a.target = tg[0] ?? null;
     if (a.act.bind && a.target) this.reselectRune();
+  }
+
+  /** Objetivos a tiro en orden de cercanía (la lista que recorren las flechas ◀ ▶). */
+  aimTargets(): Enemy[] {
+    return this.aim ? this.actionTargets(this.aim.act) : [];
+  }
+
+  /** ◀ ▶ de la barra de apuntar: marca el objetivo anterior/siguiente. */
+  cycleAim(dir: 1 | -1): void {
+    const a = this.aim;
+    if (!a) return;
+    const next = cycleTarget(this.aimTargets(), a.target, dir);
+    if (!next) return;
+    a.target = next;
+    a.picked = true;
+    if (a.act.bind) { a.auto = undefined; this.reselectRune(); }
+  }
+
+  /** Datos de la ficha de apuntar: el seleccionado, su vida, daño estimado y quién cae en el área. */
+  aimPreview(): { target: Enemy; est: CastEstimate; radius: number; area: Enemy[]; index: number; total: number } | null {
+    const a = this.aim;
+    if (!a?.target) return null;
+    const list = this.aimTargets();
+    const radius = actionRadius(this.state, this.cls, a.act);
+    const group = this.enemies.filter((e) => e.hp > 0 && (e === a.target || dist(e.x, e.y, a.target!.x, a.target!.y) <= 3));
+    return { target: a.target, est: castEstimate(this.state, this.cls, a.act, a.target), radius, area: radius > 0 ? areaMembers(a.target, group, radius) : [a.target], index: list.indexOf(a.target), total: list.length };
   }
 
   /** El desplegable de habilidades pide (o deja de pedir) el anillo de alcance por defecto. */
@@ -1231,8 +1271,99 @@ export class Game {
       return null;
     }
     this.aim = null;
-    this.startEncounter(e, 'player', { kind: a.act.kind, id: a.act.id, targetUid: e.uid }, a.act.element);
+    return this.castStrike(e, a.act);
+  }
+
+  /** Grupo que entra en combate con `first` (los vivos a ≤3 casillas, máx. 4). */
+  private encounterGroup(first: Enemy): Enemy[] {
+    return this.enemies
+      .filter((e) => e === first || (e.hp > 0 && dist(e.x, e.y, first.x, first.y) <= 3))
+      .sort((a, b) => dist(a.x, a.y, first.x, first.y) - dist(b.x, b.y, first.x, first.y))
+      .slice(0, 4);
+  }
+
+  /**
+   * v0.36: el hechizo/ataque a distancia SE RESUELVE YA en el mapa con las reglas reales (`Battle.castNow`):
+   * daño, crítico, salvación, área, estados y coste una sola vez. Se anima (proyectil, números, destello) y,
+   * si queda alguien vivo, la batalla empieza con esa vida ya reducida; si no, es una victoria directa.
+   */
+  private castStrike(first: Enemy, act: MapAction): string | null {
+    if (this.battle || this.pendingBattle || this.isDead) return 'Ahora no.';
+    const group = this.encounterGroup(first);
+    this.cancelPath();
+    this.heldDir = null;
+    this.inspected = null;
+    const amb = resolveAmbush(this.rng, group, this.stealthCtx(), first);
+    const surprise = amb.surprised.length ? { foes: amb.surprised.map((e) => e.uid) } : undefined;
+    const radius = actionRadius(this.state, this.cls, act);
+    const boons = this.state.rest?.boons.slice();
+    const b = new Battle({
+      state: this.state, rng: this.rng, enemies: group, petControl: this.petControl, ...(surprise ? { surprise } : {}),
+      ...(radius > 0 ? { areaIds: areaMembers(first, group, radius).map((e) => `e${e.uid}`) } : {}),
+      ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}),
+    });
+    const cast = b.castNow({ kind: act.kind, id: act.id, targetUid: first.uid });
+    if (cast.error) {
+      if (this.state.rest && boons) this.state.rest.boons = boons;
+      return cast.error;
+    }
+    for (const e of group) e.alerted = true;
+    if (amb.surprised.length) this.msg(`🗡 ¡Emboscada! ${amb.surprised.length === group.length ? '' : `Sorprendes a ${amb.surprised.length} de ${group.length}. `}Golpeas primero.`, 'good');
+    else this.msg(`${first.def.name} te ha notado: no hay ventaja.`, 'warn');
+    this.playCastFx(first, act, cast.events);
+    const alive = group.filter((e) => e.hp > 0);
+    this.pendingBattle = { enemies: alive, timer: b.ended ? 1.0 : 0.95, ...(surprise ? { surprise } : {}), battle: b };
+    if (!b.ended) this.events.emit('battleSoon', {});
     return null;
+  }
+
+  /** Proyectil, impacto, números de daño y destello de lo que acaba de ocurrir sobre el mapa. */
+  private playCastFx(first: Enemy, act: MapAction, events: Parameters<typeof summarizeCast>[0]): void {
+    const sum = summarizeCast(events);
+    const color = sum.color ?? ELEMENT_COLOR[act.element];
+    const p0 = this.playerPos;
+    const byUid = new Map(this.enemies.map((e) => [e.uid, e] as const));
+    this.sfx('whoosh');
+    const targets = [...new Set([...sum.hits.map((h) => h.uid), ...sum.misses.map((m) => m.uid)])].map((u) => byUid.get(u)).filter((e): e is Enemy => !!e);
+    if (!targets.includes(first)) targets.unshift(first);
+    const meleeish = reachDist(p0.x, p0.y, first.x, first.y) <= MELEE_REACH && act.kind === 'attack';
+    targets.forEach((e, i) => {
+      const d0 = -0.08 * i;
+      if (!meleeish) this.fx.push({ kind: 'bolt', fx: p0.x, fy: p0.y, tx: e.x, ty: e.y, color, t: d0, life: 0.4 });
+      this.fx.push({ kind: 'burst', x: e.x, y: e.y, radius: 1.3, color, t: d0 - 0.3, life: 0.5 });
+    });
+    const imp: Record<Element, SfxId> = { fuego: 'imp_fuego', hielo: 'imp_hielo', rayo: 'imp_rayo', veneno: 'imp_veneno', sagrado: 'imp_sagrado', arcano: 'imp_sombra', neutro: 'imp_tajo', vinculo: 'golpe' };
+    let n = 0;
+    for (const h of sum.hits) {
+      const e = byUid.get(h.uid);
+      if (!e) continue;
+      const tag = h.tag === 'resiste' ? ' (resiste)' : h.tag === 'vulnerable' ? ' (¡débil!)' : h.tag === 'mitad' ? ' (mitad)' : '';
+      const col = h.crit ? '#ffd24a' : h.tag === 'vulnerable' ? '#ff9a4a' : h.tag === 'resiste' ? '#9fb0c0' : '#ff6a5a';
+      this.fx.push({ kind: 'text', x: e.x, y: e.y - 0.4 - 0.1 * n, text: `${h.crit ? '¡' : ''}-${h.amount}${h.crit ? '!' : ''}${tag}`, color: col, t: -0.35 - 0.08 * n, life: 1.0, size: h.crit ? 12 : 10 });
+      e.flashT = 1;
+      e.hurtT = 4.5;
+      e.bumpT = Math.max(e.bumpT, 0.4);
+      e.bumpDx = Math.sign(e.x - p0.x) * 0.3; e.bumpDy = Math.sign(e.y - p0.y) * 0.3;
+      n++;
+    }
+    for (const m of sum.misses) { const e = byUid.get(m.uid); if (e) this.fx.push({ kind: 'text', x: e.x, y: e.y - 0.4, text: m.text, color: '#c8c8c8', t: -0.35, life: 0.9, size: 9 }); }
+    const crit = sum.hits.some((h) => h.crit);
+    if (sum.hits.length) this.sfx(crit ? 'critico' : imp[act.element]); else this.sfx('fallo');
+    if (sum.hits.some((h) => h.killed)) this.sfx('muerte');
+  }
+
+  /** Victoria directa: el golpe de mapa ha acabado con todo el grupo (sin escena de batalla). */
+  private finishStrikeWin(b: Battle): void {
+    const surprised = !!this.pendingBattle?.surprise?.foes?.length;
+    this.pendingBattle = null;
+    this.battle = b;
+    const res = this.finishBattle();
+    if (!res) return;
+    const xp = this.battleXp(res);
+    if (surprised && xp > 0) this.gainXp(Math.max(1, Math.round(xp * 0.25)), 'emboscada');
+    this.events.emit('strikeWon', { result: res, xp });
+    this.msg(`¡Victoria! +${xp} XP${res.gold ? ` · +${res.gold} ●` : ''}`, 'good');
+    this.sfx('victoria');
   }
 
   /** Cuánto «llega» el alcance a una casilla (0..1): línea de visión desde ti y niebla de exploración. */
@@ -1312,6 +1443,8 @@ export class Game {
     this.phase = 'player';
     const p = this.state.player;
     if (this.state.turn % 5 === 0 && p.hp < p.maxHp) p.hp++;
+    // Los enemigos heridos que no te persiguen se recuperan despacio (v0.36).
+    if (this.state.turn % 3 === 0) for (const e of this.enemies) if (e.hp > 0 && e.hp < e.maxHp && alertOf(e) !== 'persecucion') e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.round(e.maxHp * 0.04)));
     this.maybeSpawnEncounter();
     this.noteTargets();
     this.noticeWild();
@@ -1320,12 +1453,9 @@ export class Game {
 
   // ============================================================ batalla (entrada y salida)
   /** Un enemigo te ha visto (o lo has embestido): se prepara la batalla con su grupo. */
-  startEncounter(first: Enemy, by: 'enemy' | 'player' = 'enemy', opener?: { kind: Opener['kind']; id: string; targetUid: number }, element: Element = 'neutro'): void {
+  startEncounter(first: Enemy, by: 'enemy' | 'player' = 'enemy'): void {
     if (this.battle || this.pendingBattle || this.isDead) return;
-    const group = this.enemies
-      .filter((e) => e === first || (e.hp > 0 && dist(e.x, e.y, first.x, first.y) <= 3))
-      .sort((a, b) => dist(a.x, a.y, first.x, first.y) - dist(b.x, b.y, first.x, first.y))
-      .slice(0, 4);
+    const group = this.encounterGroup(first);
     this.cancelPath();
     this.heldDir = null;
     this.inspected = null;
@@ -1341,13 +1471,6 @@ export class Game {
       } else this.msg(`${first.def.name} te ha notado: no hay ventaja.`, 'warn');
       this.floatText(first.x, first.y - 0.5, r.surprised.length ? '⚔' : '!', r.surprised.length ? '#f0d060' : '#ff5040');
       timer = 0.25;
-      if (opener) {
-        // Proyectil desde el mapa: vuela hacia el objetivo mientras empieza la escena.
-        const p0 = this.playerPos;
-        this.fx.push({ kind: 'bolt', fx: p0.x, fy: p0.y, tx: first.x, ty: first.y, color: ELEMENT_COLOR[element], t: 0, life: 0.4 });
-        timer = 0.45;
-        if (reachDist(p0.x, p0.y, first.x, first.y) <= MELEE_REACH && opener.kind === 'attack') timer = 0.25;
-      }
     } else if (this.calmEncounter) {
       // La bestia se ha escapado de la runa: ya te vio, iniciativa normal y sin sorpresa para nadie.
       this.calmEncounter = false;
@@ -1362,19 +1485,19 @@ export class Game {
       this.floatText(first.x, first.y - 0.5, '!', '#ff5040');
       this.msg(ambushed ? `¡${first.def.name} te sorprende!` : `¡${first.def.name} te ha visto!`, 'warn');
     }
-    this.pendingBattle = { enemies: group, timer, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}) };
+    this.pendingBattle = { enemies: group, timer, ...(surprise ? { surprise } : {}) };
     this.events.emit('battleSoon', {});
   }
 
   /** Crea la batalla (la escena de la interfaz la reproduce). */
   beginBattle(enemies: Enemy[], surprise = this.pendingBattle?.surprise): Battle {
-    const opener = this.pendingBattle?.opener;
+    const prepared = this.pendingBattle?.battle;
     this.pendingBattle = null;
     this.aim = null;
     this.preview = null;
     const party = this.state.party;
     if (this.ally && party.down) this.msg(`${this.companionDef?.name ?? 'Tu compañero'} está caído y no lucha.`, 'warn');
-    const b = new Battle({ state: this.state, rng: this.rng, enemies, petControl: this.petControl, ...(surprise ? { surprise } : {}), ...(opener ? { opener } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
+    const b = prepared ?? new Battle({ state: this.state, rng: this.rng, enemies, petControl: this.petControl, ...(surprise ? { surprise } : {}), ...(this.zone.def.dungeon ? { dungeonId: this.zone.def.dungeon.id } : {}), ...(this.zone.def.generated?.biome ? { biome: this.zone.def.generated.biome } : {}) });
     b.petOrders = { ...this.petOrders };
     this.petOrders = {};
     this.battle = b;
