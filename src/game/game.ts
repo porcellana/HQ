@@ -36,7 +36,10 @@ import { PET_CARE_PRICE } from '@/data/config/pet_team';
 import { greet, questMoodFor, type Greeting } from './dialog/greeting';
 import { SHINY_CHANCE, pickWildSpecies, wildEnemyDef, wildLevel, wildSpeciesIn } from './pets/wild';
 import { SKILLS, skillBonus } from './rules/skills';
-import { activeWants, biasedWeight, huntBias as huntBiasFor } from './quests/hunt';
+import {
+  EMPTY_PLAN, NEAR_MAX, NEAR_MIN, RESPAWN_MIN_DIST, activeWants, areaScale, biasedWeight, encounterRates, entryPlan, groupsWithHunt, huntBias as huntBiasFor, huntLacking,
+  huntPlan as huntPlanFor, huntStatus, huntTickDue, type HuntPlan,
+} from './quests/hunt';
 import { enemiesDropping, enemyMatches, nextHop, questGoalZone, questStep, zoneName, type GoalKind } from './quests/guide';
 import { addItem, countItem, equip, removeQty, unequip } from './items/inventory';
 import { displayName, itemDef, rarityOf, type ItemInstance } from './items/items';
@@ -1310,6 +1313,7 @@ export class Game {
     const p = this.state.player;
     if (this.state.turn % 5 === 0 && p.hp < p.maxHp) p.hp++;
     this.maybeSpawnEncounter();
+    this.noteTargets();
     this.noticeWild();
     this.scanTraps();
   }
@@ -1531,6 +1535,7 @@ export class Game {
     const def = getZoneDef(zoneId);
     if (!def) return;
     this.syncExplored();
+    if (this.zone) (this.state.world.left ??= {})[this.zone.id] = this.state.turn;
     this.zone = buildZone(def);
     const p = arrive ? this.zone.arrivalPoint(arrive, frac) : (this.zone.spawn ?? this.zone.arrivalPoint('1'));
     this.state.player.pos = { zone: this.zone.id, x: p.x, y: p.y };
@@ -1673,8 +1678,16 @@ export class Game {
       for (const g of boss.guards ?? []) this.spawnEnemy(g.enemy, g.x, g.y);
     }
     const enc = this.zone.def.encounters;
+    this.seenTargets.clear();
+    this.lastHuntTick = this.state.turn;
     if (!enc) return;
-    for (let i = 0; i < enc.initial; i++) this.spawnGroup();
+    // v0.35: ritmos por área, reaparición por ausencia y objetivos de misión garantizados.
+    const left = this.state.world.left?.[this.zone.id];
+    const plan = this.huntPlan();
+    const rates = encounterRates(enc, this.zone.width * this.zone.height, { plan, alive: 0 });
+    const entry = entryPlan({ initial: rates.initial, maxActive: rates.maxActive, absent: left == null ? null : Math.max(0, this.state.turn - left), plan });
+    for (let i = 0; i < entry.regular && this.enemies.length < rates.maxActive; i++) this.spawnGroup();
+    for (let i = 0; i < entry.guaranteed * 2 && this.huntAlive() < entry.guaranteed; i++) this.spawnGroup({ hunt: true, near: i === 0 });
     // Siempre hay al menos una criatura salvaje si la zona es su hábitat.
     const wild = this.wildHere(this.zone.def.dungeon?.id ?? this.zone.id);
     if (wild.length && !this.enemies.some((e) => e.def.pet)) this.spawnWildPet(this.pickWild(wild));
@@ -1688,8 +1701,58 @@ export class Game {
 
   private maybeSpawnEncounter(): void {
     const enc = this.zone.def.encounters;
-    if (!enc || this.enemies.length >= enc.maxActive) return;
-    if (this.rng.chance(enc.perStepChance)) this.spawnGroup();
+    if (!enc) return;
+    const plan = this.huntPlan();
+    const alive = this.huntAlive();
+    const r = encounterRates(enc, this.zone.width * this.zone.height, { plan, alive });
+    const lacking = huntLacking(plan, alive);
+    // Reaparición por tiempo: cada pocos turnos con la zona cargada, si faltan objetivos.
+    if (lacking && huntTickDue(this.state.turn - this.lastHuntTick) && this.enemies.length < r.maxActive) {
+      this.lastHuntTick = this.state.turn;
+      this.spawnGroup({ hunt: true, respawn: true });
+      return;
+    }
+    if (this.enemies.length >= r.maxActive) return;
+    if (this.rng.chance(r.perStepChance)) this.spawnGroup({ respawn: true, hunt: lacking && this.rng.chance(0.7) });
+  }
+
+  private huntCache: { key: string; plan: HuntPlan } | null = null;
+  private lastHuntTick = 0;
+  private readonly seenTargets = new Set<number>();
+
+  /** Plan de caza de la zona actual (misiones activas cuyo objetivo está aquí); cacheado por turno y progreso. */
+  huntPlan(): HuntPlan {
+    const enc = this.zone.def.encounters;
+    if (!enc) return EMPTY_PLAN;
+    let sig = '';
+    for (const [id, q] of Object.entries(this.state.quests)) if (q.status === 'activa') sig += `${id}:${q.progress.join(',')};`;
+    const key = `${this.zone.id}|${this.state.turn}|${this.state.player.inventory.length}|${sig}`;
+    if (this.huntCache?.key === key) return this.huntCache.plan;
+    const wants = sig ? activeWants(this.state, (q) => questGoalZone(this.state, q)) : [];
+    const plan = wants.length ? huntPlanFor(wants, this.zone.id, enc.groups, this.zone.def.level) : EMPTY_PLAN;
+    this.huntCache = { key, plan };
+    return plan;
+  }
+
+  /** Enemigos buscados por misiones que están vivos en el mapa. */
+  huntAlive(): number {
+    const plan = this.huntPlan();
+    return plan.match.size ? this.enemies.filter((e) => plan.match.has(e.def.id)).length : 0;
+  }
+
+  /** Estado de caza para la UI: bajas pendientes, vivos y conocidos (ya vistos). */
+  huntInfo(): { remaining: number; alive: number; seen: Enemy[]; hint: string | null } {
+    const plan = this.huntPlan();
+    const alive = this.huntAlive();
+    const seen = plan.match.size ? this.enemies.filter((e) => plan.match.has(e.def.id) && this.seenTargets.has(e.uid)) : [];
+    return { remaining: plan.remaining, alive, seen, hint: huntStatus(plan, alive) };
+  }
+
+  /** Marca los objetivos que el jugador ha visto (para el minimapa). */
+  private noteTargets(): void {
+    const plan = this.huntPlan();
+    if (!plan.match.size) return;
+    for (const e of this.enemies) if (plan.match.has(e.def.id) && this.isVisible(e.x, e.y)) this.seenTargets.add(e.uid);
   }
 
   /** Sesgo de spawn por misiones activas en esta zona (y vecinas): ver quests/hunt.ts. */
@@ -1700,29 +1763,44 @@ export class Game {
   }
 
   /** Crea un grupo aleatorio lejos del jugador y fuera de su vista si es posible. */
-  spawnGroup(): Enemy[] {
+  spawnGroup(opts: { hunt?: boolean; respawn?: boolean; near?: boolean } = {}): Enemy[] {
     const enc = this.zone.def.encounters;
-    if (!enc || enc.groups.length === 0) return [];
+    if (!enc) return [];
+    const plan = this.huntPlan();
+    const groups = groupsWithHunt(enc.groups, plan);
+    if (groups.length === 0) return [];
     // A veces, en lugar de un grupo, aparece una criatura salvaje vinculable.
     const habitat = this.zone.def.dungeon?.id ?? this.zone.id;
     const wild = this.wildHere(habitat);
-    if (wild.length && this.enemies.filter((e) => e.def.pet).length < WILD_PET_MAX && this.rng.chance(WILD_PET_CHANCE)) {
+    if (!opts.hunt && wild.length && this.enemies.filter((e) => e.def.pet).length < WILD_PET_MAX && this.rng.chance(WILD_PET_CHANCE)) {
       const w = this.spawnWildPet(this.pickWild(wild));
       if (w) return [w];
     }
     const bias = this.huntBias();
-    const g = this.rng.weighted(enc.groups, (x) => biasedWeight(x.weight, x.enemy, bias));
+    // Con `hunt`, el grupo es siempre de un objetivo de misión (por peso de bajas pendientes).
+    const pool = opts.hunt && plan.targets.length ? groups.filter((x) => plan.targets.some((t) => t.enemy === x.enemy)) : groups;
+    const g = this.rng.weighted(pool.length ? pool : groups, (x) => biasedWeight(x.weight, x.enemy, bias));
     const def = getEnemy(g.enemy);
     if (!def) {
       console.warn(`[encuentros] enemigo desconocido: ${g.enemy}`);
       return [];
     }
-    const minD = enc.minDistance ?? 7;
+    // Reaparición: más cerca (mín. 5); en zonas grandes, a 8-20 casillas y fuera de la vista.
+    const minD = opts.respawn ? Math.min(enc.minDistance ?? 7, RESPAWN_MIN_DIST) : enc.minDistance ?? 7;
+    const big = areaScale(this.zone.width * this.zone.height) > 1.25;
     const p = this.playerPos;
     let spot: Point | null = null;
     for (let i = 0; i < 60 && !spot; i++) {
-      const x = this.rng.int(0, this.zone.width - 1);
-      const y = this.rng.int(0, this.zone.height - 1);
+      const near = (opts.respawn || opts.near) && big && i < 30;
+      let x = this.rng.int(0, this.zone.width - 1);
+      let y = this.rng.int(0, this.zone.height - 1);
+      if (near) {
+        const a = this.rng.next() * Math.PI * 2;
+        const r = NEAR_MIN + this.rng.next() * (NEAR_MAX - NEAR_MIN);
+        x = Math.round(p.x + Math.cos(a) * r);
+        y = Math.round(p.y + Math.sin(a) * r);
+        if (x < 0 || y < 0 || x >= this.zone.width || y >= this.zone.height) continue;
+      }
       if (!this.freeForEnemy(x, y) || dist(x, y, p.x, p.y) < minD || this.zone.exitAt(x, y)) continue;
       if (i < 40 && this.los(p, { x, y })) continue;
       spot = { x, y };

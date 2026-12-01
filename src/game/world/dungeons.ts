@@ -35,6 +35,8 @@ export interface WorldState {
   gen: GenWorld;
   /** Niebla de exploración (v0.11.1): casillas vistas por zona, 1 bit por casilla en base64. */
   explored?: Record<string, string>;
+  /** v0.35: turno en que se salió de cada zona (reaparición por ausencia). Opcional: sin migración. */
+  left?: Record<string, number>;
 }
 
 export function emptyWorld(): WorldState {

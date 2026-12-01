@@ -70,7 +70,7 @@ export function enemiesDropping(itemId: string): string[] {
 }
 
 /** Primera zona (fija o mazmorra) donde aparece alguno de estos enemigos. */
-function zoneWithEnemy(match: (enemyId: string) => boolean): string | null {
+export function zoneWithEnemy(match: (enemyId: string) => boolean): string | null {
   for (const z of ZONES.values()) if (z.encounters?.groups.some((g) => match(g.enemy))) return z.id;
   for (const d of DUNGEONS.values()) if (d.floorEncounters.some((t) => t.groups.some((g) => match(g.enemy)))) return d.id;
   return null;

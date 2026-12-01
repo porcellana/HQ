@@ -22,7 +22,7 @@ export default {
       { enemy: 'goblin_arquero', weight: 2, min: 1, max: 1 },
       { enemy: 'lobo', weight: 2, min: 1, max: 2 },
       { enemy: 'goblin_chaman', weight: 1, min: 1, max: 1 },
-      { enemy: 'arana_gigante', weight: 1, min: 1, max: 1 },
+      { enemy: 'arana_gigante', weight: 3, min: 1, max: 1 },
     ],
   },
   exits: {

@@ -28,8 +28,8 @@ export default {
       { enemy: 'goblin', weight: 3, min: 2, max: 3 },
       { enemy: 'goblin_arquero', weight: 2, min: 1, max: 2 },
       { enemy: 'arana_gigante', weight: 2, min: 1, max: 1 },
-      { enemy: 'esqueleto', weight: 1, min: 1, max: 2 },
-      { enemy: 'cultista', weight: 1, min: 1, max: 1 },
+      { enemy: 'esqueleto', weight: 3, min: 1, max: 2 },
+      { enemy: 'cultista', weight: 3, min: 1, max: 2 },
     ],
   },
   // Vetas de mineral al aire libre (vuelven a crecer con el tiempo).

@@ -41,6 +41,13 @@ export function cellsAround(seed: number, from: string, max: number): Array<{ id
   return out;
 }
 
+/** Grupos de una zona con peso relevante (>= 15 %): los objetivos de misión salen de aquí para que abunden. */
+export function commonGroups<G extends { weight: number }>(groups: readonly G[]): G[] {
+  const tot = groups.reduce((a, g) => a + g.weight, 0) || 1;
+  const big = groups.filter((g) => g.weight / tot >= 0.15);
+  return big.length ? big : [...groups].sort((a, b) => b.weight - a.weight).slice(0, 1);
+}
+
 const fill = (t: string, v: Record<string, string | number>): string => t.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? ''));
 
 type Kind = 'kill' | 'collect' | 'visit' | 'deliver' | 'boss' | 'escort' | 'investigacion' | 'rastro' | 'recado' | 'rescate' | 'riesgo';
@@ -80,7 +87,7 @@ export function makeQuests(ctx: QuestCtx): QuestDef[] {
     return z && npc ? { z, npc } : null;
   };
   const strongest = (z: ZoneDef) => {
-    const list = (z.encounters?.groups ?? []).map((g) => getEnemy(g.enemy)).filter((e): e is NonNullable<typeof e> => !!e);
+    const list = commonGroups(z.encounters?.groups ?? []).map((g) => getEnemy(g.enemy)).filter((e): e is NonNullable<typeof e> => !!e);
     return list.sort((a, b) => b.level - a.level)[0];
   };
   const flavorOf = (z: ZoneDef) => FLAVOR[z.generated?.biome ?? ''] ?? DEFAULT_FLAVOR;
@@ -218,7 +225,7 @@ export function makeQuests(ctx: QuestCtx): QuestDef[] {
       const z = ctx.ensure(cellId(target.p.cx, target.p.cy));
       const grp = z?.encounters?.groups;
       if (!z || !grp?.length) return null;
-      const e = getEnemy(rng.weighted(grp, (g) => g.weight).enemy);
+      const e = getEnemy(rng.weighted(commonGroups(grp), (g) => g.weight).enemy);
       if (!e) return null;
       const n = rng.int(3, 5);
       const v = { enemy: e.name.toLowerCase(), zone: zoneNm(z), n };

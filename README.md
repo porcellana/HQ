@@ -1131,3 +1131,7 @@ Política única en `src/ui/touch.ts` (toque = <10 px sin scroll; pulsación lar
 ## Mundo por biomas (v0.34.2)
 
 Decorado por bioma, agua con vida, interiores por oficio, ambiente de cuevas y sombras de contacto horneadas. Todo es visual y determinista (no cambia colisiones). Detalle en `CHANGELOG.md` y `CLAUDE.md`. Decisión: los muelles procedurales quedan pendientes; hoy sólo `puerto_ceniza` los tiene.
+
+## Objetivos de misión garantizados (v0.35.0)
+
+Auditoría de datos + garantía en motor + reaparición ágil (ver `CHANGELOG.md`). Decisiones sin preguntar: garantía de 4 objetivos vivos al entrar, reposición hasta 3, tick de 6 turnos, 25 turnos de ausencia = 1 grupo, base de área 1600 y tope de 24 enemigos; los jefes y criaturas vinculables no se inyectan; en objetivos `collect` se reservan ×1,5 bajas por la probabilidad de drop. Sin cambio de guardado (`world.left` es opcional).

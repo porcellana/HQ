@@ -34,7 +34,8 @@ export class QuestTracker {
     const tq = Quests.trackedQuest(s);
     const combat = game.inCombat;
     const goal = tq ? questGoalZone(s, tq.quest) : null;
-    const sig = [this.enabled, combat, active.length, tq ? `${tq.quest.id}|${tq.short}|${tq.ready}` : '', goal ?? '', game.zone.id].join('#');
+    const hunt = game.zone.id === goal && !tq?.ready ? game.huntInfo().hint : null;
+    const sig = [this.enabled, combat, active.length, tq ? `${tq.quest.id}|${tq.short}|${tq.ready}` : '', goal ?? '', game.zone.id, hunt ?? ''].join('#');
     if (sig === this.sig) return;
     this.sig = sig;
     if (!this.enabled || combat || !tq) {
@@ -46,7 +47,7 @@ export class QuestTracker {
       const p = Quests.objectiveProgress(s, tq.quest, i);
       return p.have < p.need;
     })?.type ?? 'visit'];
-    const where = tq.ready ? '' : goal ? ` · ${game.zone.id === goal ? 'aquí' : zoneName(goal)}` : '';
+    const where = tq.ready ? '' : goal ? ` · ${game.zone.id === goal ? (hunt ?? 'aquí') : zoneName(goal)}` : '';
     const more = active.length > 1 ? `  (+${active.length - 1})` : '';
     this.el.replaceChildren(
       h('span', { class: tq.ready ? 'ql-main ready' : 'ql-main', text: `${icon} ${tq.short}` }),

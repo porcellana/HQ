@@ -73,6 +73,7 @@ export class Minimap {
       dot(n.x, n.y, m ? 3.8 : 3, m ? '#ffd23a' : '#5a98e0');
     }
     for (const f of game.featureSprites()) if (game.isExplored(f.x, f.y) && f.sprite.startsWith('chest') && f.sprite !== 'chestOpen') dot(f.x, f.y, 2.6, '#d89a30');
+    for (const e of game.huntInfo().seen) if (game.isExplored(e.x, e.y)) dot(e.x, e.y, 2.4, '#e8b04a'); // objetivos de misión ya vistos (v0.35)
     for (const e of game.enemies) if (e.alerted && game.isVisible(e.x, e.y)) dot(e.x, e.y, 3, '#e04a3a');
     // Objetivo de la misión: punto verde que late, o flecha en el borde si queda fuera.
     this.goalT -= dt;

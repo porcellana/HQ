@@ -2,6 +2,15 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.35.0 · 2026-12-01 — Objetivos de misión que no faltan
+
+- Auditoría (tests `v035`): todas las misiones fijas y las generadas (8 semillas × 3 niveles) tienen su objetivo en la zona objetivo con peso >= 10 %. Arreglado: Paso Gris (esqueleto y cultista pesaban 1/13 → 3), Bosque Sombrío (araña gigante 1 → 3) y el generador de misiones (`commonGroups`: sólo elige enemigos con >= 15 % del peso; antes salían osos pardos de peso 1/13).
+- Garantía en el motor (`quests/hunt.ts`): si el enemigo buscado no vive en la zona objetivo se inyecta como grupo sintético (nivel de la zona/jugador ±1); al entrar hay `min(pendientes, 4)` objetivos vivos repartidos aunque `initial` sea 0.
+- Reaparición ágil: con objetivos pendientes y < 3 vivos, probabilidad por paso ×3 (tope 16 %) y +2 de `maxActive`; temporizador cada 6 turnos; al volver tras una ausencia reaparece 1 grupo por cada 25 turnos (`state.world.left`, opcional, sin migración); aparición desde 5 casillas y, en zonas grandes, a 8–20 casillas fuera de la vista.
+- Zonas grandes: `initial`/`maxActive`/probabilidad escalan con `sqrt(área/1600)` (tope 24 activos).
+- Feedback: la línea de misión dice «quedan N; reaparecen pronto» dentro de la zona objetivo cuando no hay ninguno vivo; el diario muestra «Aparecen en» también en misiones fijas; el minimapa marca con un punto ámbar los objetivos ya vistos.
+- Sin cambio de guardado (v14).
+
 ## v0.34.2 · 2026-11-30 — Mundo por biomas, interiores y cuevas
 
 - Decorado por bioma (`biomedeco.ts`, determinista, sólo visual: no toca colisiones ni caminos): nieve (pinos y árboles muertos nevados, peñascos), desierto (ondulaciones de arena, cactus alto/redondo, agave, rocas erosionadas, palmeras bajas en oasis), pantano (hierba alta, espadañas, burbujas, troncos, corros de setas), bosque (raíces visibles, helechos, setas, troncos caídos con musgo, flores), prado/costa (flores en 5 colores, arbustos floridos, conchas, madera varada), ruinas (arcos, columnas, escombros), montaña (peñascos y pinos).
