@@ -118,4 +118,18 @@ export default [
       { pool: 'equipo', weight: 30 }, { pool: 'sets', weight: 10 }, { item: 'pocion_curacion_suprema', weight: 10 }, { item: 'rubi_bruto', weight: 6 },
     ],
   },
+  {
+    id: 'jefe_heraldo', rolls: [4, 5], gold: [30, 45], goldChance: 1,
+    entries: [
+      { item: 'corona_heraldo', weight: 24 }, { item: 'daga_vacio', weight: 20 }, { item: 'manto_sombras', weight: 20 },
+      { pool: 'equipo', weight: 30 }, { pool: 'sets', weight: 10 }, { item: 'pocion_curacion_suprema', weight: 12 }, { item: 'rubi_bruto', weight: 6 },
+    ],
+  },
+  {
+    id: 'jefe_corazon', rolls: [5, 6], gold: [50, 70], goldChance: 1,
+    entries: [
+      { item: 'cetro_nyx', weight: 20 }, { item: 'armadura_corazon', weight: 20 }, { item: 'lanza_corazon', weight: 20 }, { item: 'espada_alba_rota', weight: 12 },
+      { pool: 'equipo', weight: 30 }, { pool: 'sets', weight: 12 }, { item: 'pocion_curacion_suprema', weight: 14 }, { item: 'runa_vinculo_abismo', weight: 6 },
+    ],
+  },
 ] satisfies LootTableDef[];

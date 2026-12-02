@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.37.3 · 2026-12-02 — Progresión hasta el nivel 20: enemigos, jefes, equipo y anillo de dificultad
+
+- **Huecos hallados** (auditoría `tests/v0371.test.ts`): no había enemigos de nivel 11-20 (máx. 10), ningún jefe por encima de 10, equipo escaso en 18-20 y las zonas generadas eran siempre «tu nivel ±1» (el mapa lejano no ofrecía reto propio).
+- **35 enemigos nuevos de nivel 8-20** (`data/enemies/abismo.ts`): 7 del Abismo (acólito, sombra, caballero, segador, engendro, vigía, devorador) y 4 por bioma (huargo/gigante de hielo/bruja/wyrm de escarcha, troll/ogro/quimera/gigante de la tormenta, corsario/kraken/banshee/hidra, gusano/sacerdote momia/esfinge/djinn, hidra/bruja/troll/devorador del cieno, ent/licántropo/dríada/guardián, capitán/ogro/caballero renegado/mago renegado) con resistencias, estados, hechizos de área y curación.
+- **Jefes** (`jefes_abismo.ts`): Hueso Mayor (12), El Heraldo del Abismo (15), Titán Hueco (18, también jefe de mazmorras generadas) y Nyx'Ahar, Corazón del Abismo (20) con 2-3 fases; botín propio.
+- **18 objetos de equipo nivel 12-20** (`items/equipo_abismo.ts`) y los biomas y subsuelo (cuevas/mazmorras generadas) incluyen ya enemigos hasta el 20.
+- **Anillo de dificultad**: el nivel de una zona generada es el del jugador ±1 limitado a la banda de su distancia al origen (`levelBand`): cerca, suave; lejos, hasta el 20. El atlas muestra «Recomendado Nv X–Y» (también en regiones sin explorar).
+- Tests `v0371`: matriz nivel×(zonas, enemigos, jefes, equipo) y cobertura por bioma/subsuelo.
 ## v0.36.1 · 2026-12-01 — Arreglo: enemigos abatidos en el mapa reaparecían con la barra vacía
 
 - **Causa**: tras un golpe lanzado desde el mapa (`castNow`) la batalla se reutiliza con los enemigos muertos dentro; la escena los dibujaba como vivos (`dead:false`) con 0 PV, sin poder seleccionarlos y aun en la victoria. Ahora nacen retirados (desvanecidos) y fuera de la formación.

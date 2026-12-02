@@ -6,7 +6,7 @@
  */
 import { BIOMES, getZoneDef } from '@/data/registry';
 import type { PlaceKind } from '@/data/schema';
-import { CORE_CELLS, biomeAt, cellName, inWorld, isSettlement, parseZoneId, placeAt, plannedNeighbors, WORLD_RADIUS, zoneSizeAt } from './procgen/plan';
+import { CORE_CELLS, levelBand, biomeAt, cellName, inWorld, isSettlement, parseZoneId, placeAt, plannedNeighbors, WORLD_RADIUS, zoneSizeAt } from './procgen/plan';
 
 /** Vecinos de una zona exterior: los enlaces generados y, en el núcleo fijo, las zonas fijas contiguas. */
 export function neighborsOf(seed: number, id: string): string[] {
@@ -39,6 +39,8 @@ export interface AtlasPlace {
   discovered: boolean;
   /** Ancho×alto en casillas (el real si la zona ya existe; si no, el planeado por la semilla). */
   size: { w: number; h: number };
+  /** Banda de nivel recomendada por la distancia al origen (anillo de dificultad). */
+  band: { lo: number; hi: number };
 }
 
 const CORE_PLACE: Record<string, PlaceKind> = { aldea_brumaroja: 'aldea', puerto_ceniza: 'ciudad', bosque_sombrio: 'wild', paso_gris: 'wild' };
@@ -71,6 +73,7 @@ export function placeInfo(seed: number, id: string, coreName: (id: string) => st
     size,
     id: b, cx: c.cx, cy: c.cy,
     name: core ? coreName(b) : cellName(seed, c.cx, c.cy),
+    band: levelBand(c.cx, c.cy),
     biome, biomeName: BIOMES.get(biome)?.name ?? biome,
     place: core && gp === 'wild' ? 'nucleo' : place,
     waypoint: isSettlement(place),

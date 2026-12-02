@@ -42,6 +42,18 @@ export const CORE_CELLS: readonly CoreCell[] = [
 export const coreAt = (cx: number, cy: number): CoreCell | undefined => CORE_CELLS.find((c) => c.cx === cx && c.cy === cy);
 export const inWorld = (cx: number, cy: number): boolean => Math.abs(cx) <= WORLD_RADIUS && Math.abs(cy) <= WORLD_RADIUS;
 
+// ------------------------------------------------- anillo de dificultad (v0.37.1)
+/** Distancia (Chebyshev) de una celda al origen del mundo. */
+export const ringDistance = (cx: number, cy: number): number => Math.max(Math.abs(cx), Math.abs(cy));
+/**
+ * Banda de nivel de una celda según su distancia al origen: cerca, zonas suaves; lejos, difíciles
+ * hasta el nivel 20. El nivel real es el del jugador ±1 limitado a esta banda.
+ */
+export function levelBand(cx: number, cy: number): { lo: number; hi: number } {
+  const c = 1 + 2.4 * ringDistance(cx, cy);
+  return { lo: Math.max(1, Math.min(18, Math.round(c - 5))), hi: Math.max(3, Math.min(20, Math.round(c + 4))) };
+}
+
 // --------------------------------------------------------------------- ids
 export const cellId = (cx: number, cy: number): string => `w_${cx}_${cy}`;
 export const subId = (cx: number, cy: number): string => `${cellId(cx, cy)}.d`;

@@ -61,6 +61,8 @@ const w: WorldgenText = {
       enemies: [
         { enemy: 'rata_gigante', weight: 4, min: 2, max: 3 }, { enemy: 'goblin', weight: 4, min: 2, max: 3 },
         { enemy: 'arana_gigante', weight: 2, min: 1, max: 2 }, { enemy: 'lobo', weight: 2, min: 1, max: 2 }, { enemy: 'esqueleto', weight: 1, min: 1, max: 2 },
+        { enemy: 'troll_montana', weight: 2, min: 1, max: 1 }, { enemy: 'gusano_arena', weight: 2, min: 1, max: 1 }, { enemy: 'sombra_abismo', weight: 2, min: 1, max: 2 },
+        { enemy: 'quimera', weight: 2, min: 1, max: 1 }, { enemy: 'engendro_abismo', weight: 2, min: 1, max: 1 }, { enemy: 'devorador_abismo', weight: 1, min: 1, max: 1 },
       ],
     },
     mazmorra: {
@@ -68,10 +70,12 @@ const w: WorldgenText = {
       enemies: [
         { enemy: 'esqueleto', weight: 4, min: 2, max: 3 }, { enemy: 'esqueleto_arquero', weight: 3, min: 1, max: 2 }, { enemy: 'zombi', weight: 3, min: 1, max: 2 },
         { enemy: 'cultista', weight: 2, min: 1, max: 2 }, { enemy: 'arana_cazadora', weight: 1, min: 1, max: 1 }, { enemy: 'caballero_esqueleto', weight: 1, min: 1, max: 1 },
+        { enemy: 'acolito_abismo', weight: 3, min: 1, max: 2 }, { enemy: 'sombra_abismo', weight: 3, min: 1, max: 2 }, { enemy: 'caballero_abismo', weight: 2, min: 1, max: 2 },
+        { enemy: 'segador_abismo', weight: 2, min: 1, max: 1 }, { enemy: 'vigia_abismo', weight: 2, min: 1, max: 2 }, { enemy: 'devorador_abismo', weight: 1, min: 1, max: 1 },
       ],
     },
   },
-  bosses: [{ minLevel: 1, enemy: 'rey_goblin' }, { minLevel: 6, enemy: 'reina_arana' }, { minLevel: 9, enemy: 'nigromante' }],
+  bosses: [{ minLevel: 1, enemy: 'rey_goblin' }, { minLevel: 6, enemy: 'reina_arana' }, { minLevel: 9, enemy: 'nigromante' }, { minLevel: 12, enemy: 'senor_cripta' }, { minLevel: 18, enemy: 'titan_hueco' }],
   settlement: {
     aldea: { noun: 'Aldea', leader: 'Anciano' },
     pueblo: { noun: 'Pueblo', leader: 'Alcalde' },

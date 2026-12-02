@@ -13,6 +13,7 @@ import {
   CORE_CELLS, DELTA, WORLD_RADIUS, biomeAt, cellId, cellLinks, cellName, compatible, hasUnderground, inWorld, isSettlement, parseZoneId, placeAt,
   plannedNeighbors, subId,
 } from '@/game/world/procgen/plan';
+import { levelBand } from '@/game/world/procgen/plan';
 import { activateGenWorld, assignQuests, emptyGen, ensureZone, zoneLevelFor } from '@/game/world/procgen';
 import { testState } from './helpers';
 
@@ -208,7 +209,9 @@ describe('mundo procedural: niveles, guardado y misiones', () => {
     for (const lvl of [1, 3, 8, 15]) {
       for (const [x, y] of cells(2)) {
         const z = ensureZone(cellId(x, y), lvl)!;
-        expect(Math.abs(z.level - lvl)).toBeLessThanOrEqual(1);
+        const b = levelBand(x, y);
+        expect(z.level).toBe(Math.max(b.lo, Math.min(b.hi, z.level)));
+        if (lvl >= b.lo - 1 && lvl <= b.hi - 1) expect(Math.abs(z.level - lvl)).toBeLessThanOrEqual(1);
         expect(z.level).toBeGreaterThanOrEqual(1);
         if (lvl === 1) continue;
       }

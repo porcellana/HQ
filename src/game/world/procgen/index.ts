@@ -8,7 +8,7 @@ import { NPCS, clearGenerated, registerGenerated } from '@/data/registry';
 import type { NpcDef, QuestDef, ShopDef, ZoneDef } from '@/data/schema';
 import { hashString } from '@/engine/rng';
 import { generateCell } from './generate';
-import { cellId, parseZoneId } from './plan';
+import { cellId, levelBand, parseZoneId } from './plan';
 import { cellsAround, escortLook, makeQuests } from './quests';
 import WG from '@/data/worldgen/nombres';
 import { Rng } from '@/engine/rng';
@@ -49,7 +49,9 @@ export const activeSeed = (): number => active?.seed ?? 0;
 /** Nivel con el que se descubre una zona: el del jugador ±1 (determinista por semilla y zona). */
 export function zoneLevelFor(seed: number, id: string, playerLevel: number): number {
   const off = (hashString(`${seed}:lvl:${id}`) % 3) - 1;
-  return Math.max(1, Math.min(MAX_ZONE_LEVEL, playerLevel + off));
+  const p = parseZoneId(id);
+  const band = p ? levelBand(p.cx, p.cy) : { lo: 1, hi: MAX_ZONE_LEVEL };
+  return Math.max(1, Math.min(MAX_ZONE_LEVEL, Math.max(band.lo, Math.min(band.hi, playerLevel + off))));
 }
 
 /** Genera (si falta) una zona del mundo con el nivel de jugador dado y devuelve su definición. */
@@ -127,4 +129,4 @@ export function generatedZones(): ZoneDef[] {
   return active ? Object.values(active.gen.zones) : [];
 }
 
-export { cellId, parseZoneId, plannedNeighbors, plannedName, CORE_CELLS, WORLD_RADIUS } from './plan';
+export { levelBand, cellId, parseZoneId, plannedNeighbors, plannedName, CORE_CELLS, WORLD_RADIUS } from './plan';

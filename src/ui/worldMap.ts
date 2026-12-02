@@ -41,6 +41,11 @@ function legendCanvas(kind: PlaceGlyph | 'camino' | 'viaje' | 'tu'): HTMLCanvasE
   return c;
 }
 
+/** Color de aviso según tu nivel frente a la banda recomendada. */
+function bandTone(b: { lo: number; hi: number }, lvl: number): string {
+  return lvl + 2 < b.lo ? 'hard' : lvl > b.hi + 3 ? 'easy' : 'ok';
+}
+
 export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: () => void; onTravel: (id: string) => void }): HTMLElement {
   const seed = activeSeed();
   const visited = game.state.visitedZones;
@@ -135,12 +140,13 @@ export function worldMapScreen(game: Game, cb: { onClose: () => void; onZone: ()
     card.append(head);
     if (!p.discovered) {
       card.append(h('p', { class: 'muted', text: 'Aún no has estado aquí. Llega a pie desde una zona vecina para descubrirla.' }));
+      card.append(h('div', { class: 'wm-tags' }, [h('span', { class: `wm-tag lvl ${bandTone(p.band, game.state.player.level)}`, text: `Recomendado Nv ${p.band.lo}–${p.band.hi}` })]));
       if (goal) card.append(h('p', { class: 'wm-goal', text: 'Objetivo de tu misión' }));
       return;
     }
     card.append(h('div', { class: 'wm-tags' }, [
       h('span', { class: 'wm-tag kind', text: kind }), h('span', { class: 'wm-tag', text: p.biomeName }),
-      def?.level ? h('span', { class: 'wm-tag', text: `Nivel ${def.level}` }) : null,
+      def?.level ? h('span', { class: `wm-tag lvl ${bandTone({ lo: Math.max(1, def.level - 1), hi: def.level + 1 }, game.state.player.level)}`, text: `Recomendado Nv ${Math.max(1, def.level - 1)}–${def.level + 1}` }) : null,
       h('span', { class: 'wm-tag', text: `${sizeLabel(p.size)} · ${p.size.w}×${p.size.h}` }),
       p.waypoint ? h('span', { class: 'wm-tag wp', text: 'Punto de viaje' }) : null,
       p.underground ? h('span', { class: 'wm-tag', text: p.underground === 'cueva' ? 'Con cueva' : 'Con mazmorra' }) : null,
