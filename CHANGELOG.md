@@ -2,6 +2,11 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.36.1 · 2026-12-01 — Arreglo: enemigos abatidos en el mapa reaparecían con la barra vacía
+
+- **Causa**: tras un golpe lanzado desde el mapa (`castNow`) la batalla se reutiliza con los enemigos muertos dentro; la escena los dibujaba como vivos (`dead:false`) con 0 PV, sin poder seleccionarlos y aun en la victoria. Ahora nacen retirados (desvanecidos) y fuera de la formación.
+- PV siempre enteros (`setHp` redondea) y los PV heredados fraccionarios/inválidos se normalizan al empezar. Tests `v037`.
+
 ## v0.36.0 · 2026-12-01 — Elegir objetivo y daño inmediato desde el mapa
 
 - **Selección clara**: al apuntar, tocar a un enemigo a tiro lo SELECCIONA (anillo destacado; los demás, tenue). Barra con ◀ ▶, nombre, nivel, PV (barra), debilidades/resistencias, daño estimado (min–máx con tus dados y sus defensas), salvación y, en hechizos de área, cuántos caen dentro. «Lanzar» grande o segundo toque sobre el elegido. Runa de vínculo igual (1.er toque elige).

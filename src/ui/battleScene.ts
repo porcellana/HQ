@@ -479,10 +479,12 @@ export class BattleScene {
     const u: Unit = {
       id: c.id, c, rig, key, scale: c.boss ? 1.5 : c.side === 'foe' ? 1.08 * (foes >= 3 ? 0.82 : foes === 2 ? 0.92 : 1) : 1, wx: 0, wz: 0, twx: 0, twz: 0, hx: 0, hy: 0, x: 0, y: 0, ox: 0, oy: 0, lift: 0, k: 4, big: c.boss,
       phase: Math.random() * 6, flash: 0, shake: 0, alpha: entering ? 0 : 1, dissolve: 0,
-      hpShown: b.hp(c), maxHp: b.maxHp(c), hpTarget: b.hp(c), dead: false, name: c.name, enter: entering ? 0 : 1, hpGhost: b.hp(c), squash: 0,
+      hpShown: b.hp(c), maxHp: b.maxHp(c), hpTarget: b.hp(c), dead: c.dead, name: c.name, enter: entering ? 0 : 1, hpGhost: b.hp(c), squash: 0,
       st: 'idle', stT: 0, stDur: 1,
       ...(c.enemy ? { variant: c.enemy.def.pet ? 'bestia' : c.enemy.def.family } : {}),
     };
+    // v0.37: un enemigo abatido de antemano (golpe lanzado desde el mapa) no debe reaparecer con la barra vacía.
+    if (c.dead && c.side === 'foe') { u.alpha = 0; u.dissolve = 1; u.enter = 1; }
     this.units.set(c.id, u);
     return u;
   }

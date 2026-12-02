@@ -266,6 +266,8 @@ export class Battle {
     if (esc && esc.hp > 0) this.add({ id: 'escort', kind: 'escort', side: 'party', name: esc.name });
     for (const pi of Pets.fighters(this.state.pets)) this.add({ id: `pet:${pi.uid}`, kind: 'pet', side: 'party', name: Pets.petName(pi), pet: pi });
     for (const e of opt.enemies) {
+      // v0.37: PV siempre enteros (un guardado o un multiplicador viejo no puede dejar 0 < hp < 1).
+      e.hp = Number.isFinite(e.hp) ? Math.max(0, Math.round(e.hp)) : 0;
       if (e.hp <= 0) continue;
       const c = this.add({ id: `e${e.uid}`, kind: 'enemy', side: 'foe', name: e.def.name, enemy: e, boss: !!e.def.boss });
       if (opt.surprise?.foes?.includes(e.uid)) c.surprised = true;
@@ -371,7 +373,7 @@ export class Battle {
     return { value: r.left, max: r.max, label: r.label === 'Usos' ? 'USO' : 'RAN' };
   }
   private setHp(c: Combatant, v: number): void {
-    const hp = Math.max(0, Math.min(this.maxHp(c), v));
+    const hp = Math.max(0, Math.min(this.maxHp(c), Number.isFinite(v) ? Math.round(v) : 0));
     switch (c.kind) {
       case 'player': this.state.player.hp = hp; break;
       case 'ally':
