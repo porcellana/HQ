@@ -72,7 +72,14 @@ jobs:
 
       - name: Compilar APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        # Maven Central a veces responde 429/errores de red: reintenta hasta 4 veces con espera creciente.
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Intento $i fallido; reintentando en $((i * 40)) s..."
+            sleep $((i * 40))
+          done
+          exit 1
 
       - name: Nombrar APK
         id: apk

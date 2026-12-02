@@ -2,6 +2,10 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.38.2 · 2026-12-02 — Compilación del APK más robusta
+
+- El paso «Compilar APK» de GitHub Actions reintenta hasta 4 veces con espera creciente cuando Maven Central responde 429 o falla la red (antes un fallo puntual dejaba la Release sin publicar). Sin cambios en el juego.
+
 ## v0.38.1 · 2026-12-02 — Arreglo: el mapa y la batalla se rompían con el clima
 
 - **Causa** (informe de Diagnóstico: «Failed to set the 'length' property on 'Array': Invalid array length»): si el reloj daba un paso de tiempo negativo o no finito (p. ej. al reanudar), la intensidad del clima 2D (`WeatherFx.level`) quedaba por debajo de 0 y el recuento de gotas era negativo. Eso lanzaba una excepción en cada fotograma, dejaba el mapa o la batalla sin dibujar y la app se reiniciaba al abrir el mapa.
