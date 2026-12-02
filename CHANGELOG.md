@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.37.4 · 2026-12-02 — Tablón del gremio y Acto II
+
+- **Tablón del gremio**: contratos de rango E-S (caza, recolección, escolta, rescate, investigación, cazarrecompensas) que se renuevan cada 300 turnos y escalan con tu nivel; reputación y ascensos con premio. En Puerto Ceniza y en los pueblos/ciudades generados.
+- **Acto II «El Abismo nunca duerme del todo»**: 5 misiones principales (niveles 10-20) tras vencer a Velkar, con la Grieta del Abismo (bajo Puerto Ceniza), el Corazón del Abismo (Paso Gris), el Heraldo y el jefe final Nyx'Ahar; dos finales alternativos.
+- Tests `v0372` (tablón: aceptar/entregar/renovar/rangos; Acto II completable) y columna de misiones en la matriz de cobertura.
+
 ## v0.37.3 · 2026-12-02 — Progresión hasta el nivel 20: enemigos, jefes, equipo y anillo de dificultad
 
 - **Huecos hallados** (auditoría `tests/v0371.test.ts`): no había enemigos de nivel 11-20 (máx. 10), ningún jefe por encima de 10, equipo escaso en 18-20 y las zonas generadas eran siempre «tu nivel ±1» (el mapa lejano no ofrecía reto propio).

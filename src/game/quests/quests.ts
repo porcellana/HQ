@@ -6,6 +6,7 @@
  */
 import { NPCS, PET_SPECIES, QUESTS, getEnemy, getItem, getZoneDef } from '@/data/registry';
 import type { EnemyDef, QuestDef, QuestObjective } from '@/data/schema';
+import { BOARD_PERIOD } from '@/data/worldgen/gremio';
 import { countItem, type Carrier } from '../items/inventory';
 
 export interface QuestProgress {
@@ -63,6 +64,7 @@ export function questStatus(h: QuestHolder, id: string): QuestStatus {
     if (q.kind !== 'repetible') return 'completada';
     if (h.turn - (st.lastCompletedTurn ?? 0) < (q.cooldownTurns ?? 0)) return 'completada';
   }
+  if (q.board && Math.floor(h.turn / BOARD_PERIOD) !== q.board.period) return 'bloqueada';
   const reqOk = (q.requires ?? []).every((r) => h.quests[r]?.status === 'completada' || (h.quests[r]?.completions ?? 0) > 0);
   if (!reqOk || h.player.level < (q.minLevel ?? 1)) return 'bloqueada';
   if (q.requiresFlag && !h.flags[q.requiresFlag]) return 'bloqueada';

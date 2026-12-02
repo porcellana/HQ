@@ -20,6 +20,8 @@ import { Battle, allyStatsFor, type BattleResult } from './battle/battle';
 import { actionRadius, areaMembers, castEstimate, cycleTarget, summarizeCast, type CastEstimate } from './mapcast';
 import { findPath, pathNodeBudget, type Point } from '@/engine/pathfinding';
 import { Rng, hashString } from '@/engine/rng';
+import { BOARD_FLAG, GUILD_RANKS } from '@/data/worldgen/gremio';
+import { guildStatus as guildStatusOf, repForQuest, turnsToRenew, type GuildStatus } from './guild/board';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
@@ -55,7 +57,7 @@ import * as Shop from './economy/shop';
 import { encounterXpBonus } from './economy/curve';
 import type { EquipSlot } from '@/data/schema';
 import { buildZone, type Zone, type ZoneExit } from './world/zone';
-import { activateGenWorld, assignQuests, createEscortQuest, emptyGen, ensureZone, genZoneDef, activeSeed } from './world/procgen';
+import { activateGenWorld, assignQuests, createEscortQuest, emptyGen, ensureZone, genZoneDef, activeSeed, refreshBoard } from './world/procgen';
 import { plannedNeighbors } from './world/procgen/plan';
 import { computeVisible, decodeExplored, encodeExplored, fogApplies, visionRadius } from './fog';
 import { baseZoneId, checkFastTravel, type TravelCheck } from './world/fastTravel';
@@ -2469,6 +2471,7 @@ export class Game {
       this.msg(`Recibes: ${itemDef(it).name}${(r.qty ?? 1) > 1 ? ` ×${r.qty}` : ''}${left > 0 ? ' (en el suelo: mochila llena)' : ''}.`, 'good');
     }
     if (q.rewards.pet) this.givePet(q.rewards.pet.species, q.rewards.pet.level, q.name);
+    if (q.board) this.gainGuildRep(q);
     const xp = Math.round(q.rewards.xp * (end?.xpMult ?? 1));
     if (xp) this.gainXp(xp, q.name);
     this.events.emit('questsChanged', {});
@@ -2484,6 +2487,25 @@ export class Game {
       this.events.emit('victory', {});
     }
     return null;
+  }
+
+  /** Contrato del tablón entregado: reputación y, si sube el rango, premio. */
+  private gainGuildRep(q: QuestDef): void {
+    const before = this.guildStatus().rank;
+    const rep = Number(this.state.flags[BOARD_FLAG] ?? 0) + repForQuest(q);
+    this.state.flags[BOARD_FLAG] = rep;
+    this.msg(`+${repForQuest(q)} de reputación del gremio.`, 'info');
+    const after = guildStatusOf(rep).rank;
+    for (let r = before + 1; r <= after; r++) {
+      const k = GUILD_RANKS[r]!;
+      this.msg(`🏅 ¡Ascendes en el gremio! Rango ${k.letter}: ${k.title}.`, 'good');
+      this.state.player.gold += k.promo.gold;
+      for (const it of k.promo.items) {
+        const inst = createItem(it.item, 'comun', this.rng, { qty: it.qty ?? 1, level: this.state.player.level });
+        const left = addItem(this.state.player, inst);
+        if (left > 0) this.dropLoot(this.playerPos.x, this.playerPos.y, [{ ...inst, qty: left }], 0);
+      }
+    }
   }
 
   private goalCache: { key: string; goal: QuestGoal | null } = { key: '', goal: null };
@@ -3361,6 +3383,7 @@ export class Game {
     const mem = this.talkMemory(npc.id);
     const entries = Quests.questsForNpc(this.state, npc.id).map((x) => ({ status: x.status, turnIn: x.quest.turnIn ?? x.quest.giver, giver: x.quest.giver }));
     const p = this.state.player;
+    const board = this.refreshBoardFor(npc.id);
     const g = greet({
       npcId: npc.id, ...(npc.title ? { title: npc.title } : {}), night: this.zone.def.kind === 'dungeon' ? 0.8 : nightAmount(this.state.turn),
       attitude: this.attitude(npc.id), talks: mem.talks, since: mem.since, level: p.level, classId: p.classId,
@@ -3368,7 +3391,23 @@ export class Game {
     }, this.state.turn);
     this.state.flags[`charla:${npc.id}`] = mem.talks + 1;
     this.state.flags[`charla_t:${npc.id}`] = this.state.turn;
-    return g;
+    return board ? { ...g, text: `${g.text}\n${board}` } : g;
+  }
+
+  /** Reputación y rango en el gremio (v0.37.3). */
+  guildStatus(): GuildStatus {
+    return guildStatusOf(Number(this.state.flags[BOARD_FLAG] ?? 0));
+  }
+
+  /** Si `npcId` es un tablón del gremio, renueva su tanda de contratos y devuelve una línea de estado. */
+  private refreshBoardFor(npcId: string): string | null {
+    if (npcId !== 'tablon_ceniza' && !npcId.endsWith(':tablon')) return null;
+    const zid = npcId === 'tablon_ceniza' ? 'puerto_ceniza' : npcId.slice(0, -':tablon'.length);
+    const st = this.guildStatus();
+    refreshBoard(zid, npcId, this.state.player.level, this.state.turn, st.rep, (id) => !!this.state.quests[id]);
+    const left = turnsToRenew(this.state.turn);
+    const next = st.next ? ` · próximo rango ${st.next.letter}: ${st.next.rep} rep.` : ' · rango máximo';
+    return `Rango del gremio: ${st.letter} (${st.title}) · ${st.rep} rep.${next} Nuevos contratos en ${left} turnos.`;
   }
 
   /** Actitud de un PNJ hacia ti (por defecto 0). */

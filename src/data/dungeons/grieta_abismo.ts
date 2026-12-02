@@ -1,0 +1,76 @@
+/** v0.37.3 · Acto II. Grieta del Abismo: entrada en puerto_ceniza (salida '9'), abierta por la bandera `acto2_grieta`. */
+import type { DungeonDef } from '../schema';
+
+export default {
+  id: 'grieta_abismo',
+  name: 'Grieta del Abismo',
+  description: 'Una fisura en la piedra bajo el puerto. De ella sube un frío que no es de este mundo.',
+  level: 12,
+  floors: 3,
+  width: 48,
+  height: 48,
+  rooms: [10, 13],
+  wallTile: 'muro_cripta',
+  floorTile: 'suelo_cripta',
+  darkness: 0.34,
+  surface: { zone: 'puerto_ceniza', arrive: '9' },
+  requiresFlag: 'acto2_grieta',
+  lockedText: 'Una losa de piedra cubre la grieta. Quizá alguien del gremio sepa qué la despierta.',
+  floorEncounters: [
+    {
+      initial: 4, perStepChance: 0.012, maxActive: 10, minDistance: 7,
+      groups: [
+        { enemy: 'sombra_abismo', weight: 4, min: 1, max: 2 },
+        { enemy: 'acolito_abismo', weight: 3, min: 1, max: 2 },
+        { enemy: 'esqueleto_arquero', weight: 1, min: 1, max: 2 },
+      ],
+    },
+    {
+      initial: 5, perStepChance: 0.012, maxActive: 11, minDistance: 7,
+      groups: [
+        { enemy: 'caballero_abismo', weight: 3, min: 1, max: 1 },
+        { enemy: 'sombra_abismo', weight: 3, min: 1, max: 2 },
+        { enemy: 'acolito_abismo', weight: 3, min: 1, max: 2 },
+      ],
+    },
+    {
+      initial: 5, perStepChance: 0.012, maxActive: 12, minDistance: 7,
+      groups: [
+        { enemy: 'caballero_abismo', weight: 3, min: 1, max: 2 },
+        { enemy: 'segador_abismo', weight: 2, min: 1, max: 1 },
+        { enemy: 'acolito_abismo', weight: 3, min: 2, max: 2 },
+        { enemy: 'sombra_abismo', weight: 2, min: 2, max: 2 },
+      ],
+    },
+  ],
+  chestLoot: 'cofre',
+  chestsPerFloor: [3, 4],
+  lockedChance: 0.5,
+  trapsPerFloor: [3, 6],
+  traps: ['fuego', 'dardos', 'pinchos'],
+  oresPerFloor: [1, 3],
+  ores: ['plata', 'gema'],
+  boss: {
+    enemy: 'heraldo_abismo',
+    guards: [{ enemy: 'acolito_abismo', x: 6, y: 8 }, { enemy: 'acolito_abismo', x: 15, y: 8 }],
+    map: [
+      '######################',
+      '##########11##########',
+      '##########..##########',
+      '######..........######',
+      '#####............#####',
+      '####..##......##..####',
+      '####..............####',
+      '###................###',
+      '###.......X........###',
+      '###................###',
+      '####..##......##..####',
+      '####..............####',
+      '#####............#####',
+      '######..........######',
+      '##########..##########',
+      '##########33##########',
+      '######################',
+    ],
+  },
+} satisfies DungeonDef;

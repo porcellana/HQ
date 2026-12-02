@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { BIOME_LIST, ENEMIES, ITEMS, ZONES } from '@/data/registry';
 import WG from '@/data/worldgen/nombres';
 import { groupsFor } from '@/game/world/procgen/generate';
+import { QUESTS } from '@/data/registry';
+import { makeBoard } from '@/game/guild/board';
+import { activateGenWorld, emptyGen, ensureZone } from '@/game/world/procgen';
 import { WORLD_RADIUS, levelBand } from '@/game/world/procgen/plan';
 
 export const LEVELS = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -13,18 +16,22 @@ export function coverageRow(L: number) {
   const enemies = [...ENEMIES.values()].filter((e) => !e.boss && Math.abs(e.level - L) <= 3).length;
   const bosses = [...ENEMIES.values()].filter((e) => e.boss && Math.abs(e.level - L) <= 3).length;
   const equip = [...ITEMS.values()].filter((i) => (i.kind === 'arma' || i.kind === 'armadura' || i.kind === 'secundaria') && i.level <= L + 1 && i.level >= L - 4).length;
-  return { L, zones, enemies, bosses, equip };
+  activateGenWorld(77, emptyGen());
+  const board = makeBoard({ seed: 77, zone: { id: 'puerto_ceniza', name: 'Puerto Ceniza' }, giver: 'tablon_ceniza', place: 'ciudad', level: L, period: 1, repRank: 5, ensure: (id) => ensureZone(id, L) }).length;
+  const story = [...QUESTS.values()].filter((q) => q.id.startsWith('a2_') && (q.minLevel ?? 1) >= L - 3 && (q.minLevel ?? 1) <= L + 2).length;
+  return { L, zones, enemies, bosses, equip, quests: board + story, board, story };
 }
 
 describe('cobertura por nivel 1-20', () => {
   it('matriz: cada nivel tiene zonas, enemigos, jefes y equipo suficientes', () => {
     const rows = LEVELS.map(coverageRow);
-    console.log('nivel zonas enem jefes equipo\n' + rows.map((r) => `${String(r.L).padStart(5)} ${String(r.zones).padStart(5)} ${String(r.enemies).padStart(4)} ${String(r.bosses).padStart(5)} ${String(r.equip).padStart(6)}`).join('\n'));
+    console.log('nivel zonas enem jefes equipo misiones(tablón+Acto II)\n' + rows.map((r) => `${String(r.L).padStart(5)} ${String(r.board)}+${String(r.story)} `.slice(0, 0) + `${String(r.L).padStart(5)} ${String(r.zones).padStart(5)} ${String(r.enemies).padStart(4)} ${String(r.bosses).padStart(5)} ${String(r.equip).padStart(6)} ${String(r.quests).padStart(8)} (${r.board}+${r.story})`).join('\n'));
     for (const r of rows) {
       expect(r.zones, `zonas nv ${r.L}`).toBeGreaterThanOrEqual(3);
       expect(r.enemies, `enemigos nv ${r.L}`).toBeGreaterThanOrEqual(4);
       expect(r.bosses, `jefes nv ${r.L}`).toBeGreaterThanOrEqual(1);
       expect(r.equip, `equipo nv ${r.L}`).toBeGreaterThanOrEqual(5);
+      expect(r.quests, `misiones nv ${r.L}`).toBeGreaterThanOrEqual(3);
     }
   });
 

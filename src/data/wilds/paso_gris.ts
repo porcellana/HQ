@@ -16,6 +16,7 @@ export default {
     '5': { to: 'w_1_1', arrive: '3', label: 'Hacia las tierras del este' },
     '1': { to: 'aldea_brumaroja', arrive: '2', label: 'A la Aldea de Brumaroja' },
     '2': { to: 'puerto_ceniza', arrive: '1', label: 'A Puerto Ceniza' },
+    '6': { to: 'corazon_abismo', arrive: '1', label: 'Corazón del Abismo', tile: 'escalera_bajada' },
     '3': { to: 'galerias_seda', arrive: '1', label: 'Galerías de Seda', tile: 'cueva' },
   },
   encounters: {
@@ -57,7 +58,7 @@ export default {
     'R,,,,,,,,,,,,,,,,,==,,,,RRR,,R',
     'R,,,,,,R,,,,,,,,,==,,,,,,R,,,R',
     'R,,,,,,,,,,,,,,,==,,,,,,,,,,,R',
-    'R,,,,,,,,,,,,,,==,,,,,,,,,,,,R',
+    'R,,,,,,,,,,,,,,==,,,,,6,,,,,,R',
     'R,,YY,,,,,,,,,==,,,,,,,,YY,,,R',
     'R,,YY,,,,,,,,,==,,,,,,,,YY,,,R',
     'R,,,,,,,,,,,,,==,,,,,,,,,,,,,R',

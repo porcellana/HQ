@@ -20,6 +20,7 @@ export default {
     '4': { to: 'ciudad_herreria', arrive: '1', label: 'Forja del Ancla', tile: 'puerta', door: true },
     '5': { to: 'ciudad_posada', arrive: '1', label: 'Posada El Faro', tile: 'puerta', door: true },
     '6': { to: 'ciudad_templo', arrive: '1', label: 'Templo de la Llama', tile: 'puerta', door: true },
+    '9': { to: 'grieta_abismo', arrive: '1', label: 'Grieta del Abismo', tile: 'escalera_bajada' },
     '7': { to: 'cripta_velkar', arrive: '1', label: 'Cripta (bajo la ciudad)', tile: 'escalera_bajada' },
   },
   map: [
@@ -55,7 +56,7 @@ export default {
     '#p,,,pppLppppppppppppppp~~~~~~',
     '#ppppppppppppppppppppppp~~~~~~',
     '#ppppppppppppppppppppppp~~~~~~',
-    '#p7ppppppppppppppppppppp~~~~~~',
+    '#p7ppp9ppppppppppppppppp~~~~~~',
     '##############################',
   ],
 } satisfies ZoneDef;

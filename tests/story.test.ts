@@ -23,7 +23,7 @@ function killBoss(g: Game, dungeon: string): void {
 
 describe('trama principal', () => {
   it('7 capítulos encadenados y válidos', () => {
-    const main = [...QUESTS.values()].filter((q) => q.kind === 'principal').map((q) => q.id);
+    const main = [...QUESTS.values()].filter((q) => q.kind === 'principal' && q.id.startsWith('mq')).map((q) => q.id);
     expect(main).toEqual(MAIN);
     for (let i = 1; i < MAIN.length; i++) expect(QUESTS.get(MAIN[i]!)!.requires).toContain(MAIN[i - 1]);
     for (const id of MAIN) expect(Quests.validateQuest(QUESTS.get(id)!, (x) => ITEMS.has(x))).toEqual([]);

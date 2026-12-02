@@ -877,6 +877,8 @@ export interface QuestDef {
   chain?: QuestChain;
   /** Finales alternativos al entregarla. */
   endings?: QuestEnding[];
+  /** Contrato del tablón del gremio: tanda (`period`) y rango (0-5). Sólo se ofrece mientras dura su tanda. */
+  board?: { zone: string; period: number; rank: number };
 }
 
 // ===========================================================================

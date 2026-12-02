@@ -523,6 +523,7 @@ export function generateCell(seed: number, cx: number, cy: number, level: number
     const leaderName = firstName();
     const leaderOpts: DialogOption[] = [];
     addNpc('alcalde', kindWord.leader, leaderName, leaderSpot, npcDialog({ greeting: [...WG.leaderGreetings], quests: true, rumors, extraOptions: leaderOpts }));
+    if (place === 'pueblo' || place === 'ciudad') addNpc('tablon', 'Tablón del gremio', 'Encargado del tablón', settle(hub.x - 2, hub.y + 1), npcDialog({ greeting: [...WG.leaderGreetings.slice(0, 1), 'Contratos del gremio, por rangos. Se renuevan con el tiempo.'], quests: true, rumors }), 'picaro');
     // v0.14: cada edificio tiene su puerta (carácter griego) y un interior entrable con sus residentes.
     // v0.23: en ciudades enormes sólo los 15 más céntricos se pueden visitar; el resto son fachadas.
     const houses: ZoneDef[] = [];

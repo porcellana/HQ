@@ -10,6 +10,8 @@ import { hashString } from '@/engine/rng';
 import { generateCell } from './generate';
 import { cellId, levelBand, parseZoneId } from './plan';
 import { cellsAround, escortLook, makeQuests } from './quests';
+import { makeBoard, periodOf } from '../../guild/board';
+import { rankOfRep } from '../../guild/board';
 import WG from '@/data/worldgen/nombres';
 import { Rng } from '@/engine/rng';
 import { isSettlement, placeAt } from './plan';
@@ -29,17 +31,20 @@ export function emptyGen(): GenWorld {
   return { zones: {}, npcs: {}, shops: {}, quests: {}, assigned: {} };
 }
 
+const boardTried = new Set<string>();
 let active: { seed: number; gen: GenWorld } | null = null;
 
 /** Activa el mundo generado de una partida (al crearla o cargarla): registra sus PNJ, tiendas y misiones. */
 export function activateGenWorld(seed: number, gen: GenWorld): void {
   clearGenerated();
+  boardTried.clear();
   active = { seed, gen };
   registerGenerated({ npcs: Object.values(gen.npcs), shops: Object.values(gen.shops), quests: Object.values(gen.quests) });
 }
 
 export function deactivateGenWorld(): void {
   clearGenerated();
+  boardTried.clear();
   active = null;
 }
 
@@ -130,3 +135,28 @@ export function generatedZones(): ZoneDef[] {
 }
 
 export { levelBand, cellId, parseZoneId, plannedNeighbors, plannedName, CORE_CELLS, WORLD_RADIUS } from './plan';
+
+/**
+ * Tablón del gremio (v0.37.3): crea la tanda de contratos vigente de un asentamiento si falta y retira las
+ * tandas viejas que nadie aceptó. Devuelve los contratos nuevos. `known` dice si el jugador ya tiene esa misión.
+ */
+export function refreshBoard(zoneId: string, giver: string, playerLevel: number, turn: number, rep: number, known: (id: string) => boolean): QuestDef[] {
+  if (!active) return [];
+  const { seed, gen } = active;
+  const period = periodOf(turn);
+  const prefix = `gb:${zoneId}:`;
+  for (const [id, q] of Object.entries(gen.quests)) {
+    if (id.startsWith(prefix) && q.board && q.board.period < period && !known(id)) delete gen.quests[id];
+  }
+  if (Object.keys(gen.quests).some((id) => id.startsWith(`${prefix}${period}:`)) || boardTried.has(`${seed}:${zoneId}:${period}`)) return [];
+  boardTried.add(`${seed}:${zoneId}:${period}`);
+  const zone = ensureZone(zoneId, playerLevel) ?? undefined;
+  const place = zone?.generated?.place ?? (zoneId === 'puerto_ceniza' ? 'ciudad' : 'pueblo');
+  const quests = makeBoard({
+    seed, zone: { id: zoneId, name: zone?.name ?? zoneId }, giver, place, level: playerLevel, period, repRank: rankOfRep(rep),
+    ensure: (zid) => ensureZone(zid, playerLevel),
+  });
+  for (const q of quests) gen.quests[q.id] = q;
+  registerGenerated({ quests });
+  return quests;
+}

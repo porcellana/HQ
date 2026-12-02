@@ -26,6 +26,15 @@ export default [
     }),
   },
   {
+    id: 'tablon_ceniza', name: 'Encargado del tablón', title: 'Tablón del gremio', zone: 'ciudad_gremio', x: 8, y: 2,
+    look: { overlay: 'picaro', cloth: '#6a5a3a', clothDark: '#3a2f1a', pants: '#2a2420', hat: '#8a6a3a', hair: '#3a2418' },
+    dialog: npcDialog({
+      greeting: 'Aquí están los contratos vigentes del gremio. Cada tanda dura un tiempo y luego se renueva.',
+      quests: true,
+      rumors: ['Los contratos de rango alto sólo se ofrecen a quien tiene reputación: cumple los pequeños y subirás.', 'Cuanto más lejos de Puerto Ceniza, más peligrosos los contratos. Mira el atlas: marca el nivel recomendado.'],
+    }),
+  },
+  {
     id: 'alquimista_sabela', name: 'Sabela', title: 'Alquimista', zone: 'ciudad_alquimista', x: 3, y: 2,
     look: { overlay: 'mago', cloth: '#3a7a4a', clothDark: '#1f4a2a', pants: '#2a2a20', hat: '#2a5a3a', hair: '#1a1418' },
     dialog: npcDialog({
