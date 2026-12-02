@@ -15,7 +15,7 @@ const joya = (id: string, name: string, lv: number, value: number, shape: 'anill
   id, name, kind: 'accesorio', slot: 'accesorio', level: lv, value, icon: { shape, color }, stats, classes: [cls], ...(lv >= 6 ? { reqLevel: lv - 2 } : {}), description: desc,
 });
 type U = NonNullable<ItemDef['use']>;
-const c = (id: string, name: string, lv: number, value: number, shape: string, color: string, use: U, description: string, maxStack = 10): ItemDef => ({
+const c = (id: string, name: string, lv: number, value: number, shape: string, color: string, use: U, description: string, maxStack = 20): ItemDef => ({
   id, name, kind: 'consumible', level: lv, value, stackable: true, maxStack, plain: true, icon: { shape, color }, use, description,
 });
 
@@ -48,21 +48,21 @@ export default [
   joya('amuleto_cuerda_oro', 'Amuleto de cuerda de oro', 9, 280, 'amuleto', '#f0c050', { CAR: 1, recurso: 6, ca: 1 }, 'bardo', 'Una nota siempre a punto.'),
   // ---- Pociones y elixires nuevos ----
   c('pocion_regeneracion', 'Poción de regeneración', 4, 70, 'pocion', '#60e0a0', { heal: '3d8', cleanse: true }, 'Cura 3d8 PV y elimina estados.'),
-  c('elixir_dragon', 'Elixir del dragón', 14, 420, 'pocion', '#ff6030', { heal: '6d8', buff: { stat: 'daño', amount: 5, turns: 8 } }, 'Cura 6d8 PV y +5 al daño durante 8 turnos.', 5),
-  c('elixir_acechador', 'Elixir del acechador', 6, 100, 'pocion', '#6060a0', { buff: { stat: 'ataque', amount: 4, turns: 6 } }, '+4 al ataque durante 6 turnos.', 5),
-  c('elixir_mente_clara', 'Elixir de mente clara', 7, 120, 'pocion', '#80a0ff', { restore: '5d6', cleanse: true }, 'Recupera 5d6 de recurso y elimina estados.', 5),
+  c('elixir_dragon', 'Elixir del dragón', 14, 420, 'pocion', '#ff6030', { heal: '6d8', buff: { stat: 'daño', amount: 5, turns: 8 } }, 'Cura 6d8 PV y +5 al daño durante 8 turnos.', 20),
+  c('elixir_acechador', 'Elixir del acechador', 6, 100, 'pocion', '#6060a0', { buff: { stat: 'ataque', amount: 4, turns: 6 } }, '+4 al ataque durante 6 turnos.', 20),
+  c('elixir_mente_clara', 'Elixir de mente clara', 7, 120, 'pocion', '#80a0ff', { restore: '5d6', cleanse: true }, 'Recupera 5d6 de recurso y elimina estados.', 20),
   // ---- Pergaminos de ataque (sólo en batalla) ----
-  c('pergamino_bola_fuego', 'Pergamino de bola de fuego', 5, 110, 'pergamino', '#ff6030', { damage: { dice: '4d6', type: 'fuego', status: { id: 'quemado', turns: 3, chance: 0.5 } } }, 'Daña a un enemigo (4d6 fuego) y puede quemarlo.', 5),
-  c('pergamino_rayo', 'Pergamino de rayo', 8, 190, 'pergamino', '#f0e060', { damage: { dice: '6d6', type: 'rayo', status: { id: 'aturdido', turns: 1, chance: 0.3 } } }, 'Daña a un enemigo (6d6 rayo) y puede aturdirlo.', 5),
-  c('pergamino_luz_sagrada', 'Pergamino de luz sagrada', 7, 150, 'pergamino', '#fff0a0', { damage: { dice: '5d8', type: 'sagrado' } }, 'Daña a un enemigo (5d8 sagrado).', 5),
-  c('pergamino_ventisca', 'Pergamino de ventisca', 10, 260, 'pergamino', '#a0e0ff', { damage: { dice: '7d8', type: 'frio', status: { id: 'ralentizado', turns: 3, chance: 0.8 } } }, 'Daña a un enemigo (7d8 frío) y casi siempre lo ralentiza.', 5),
+  c('pergamino_bola_fuego', 'Pergamino de bola de fuego', 5, 110, 'pergamino', '#ff6030', { damage: { dice: '4d6', type: 'fuego', status: { id: 'quemado', turns: 3, chance: 0.5 } } }, 'Daña a un enemigo (4d6 fuego) y puede quemarlo.', 20),
+  c('pergamino_rayo', 'Pergamino de rayo', 8, 190, 'pergamino', '#f0e060', { damage: { dice: '6d6', type: 'rayo', status: { id: 'aturdido', turns: 1, chance: 0.3 } } }, 'Daña a un enemigo (6d6 rayo) y puede aturdirlo.', 20),
+  c('pergamino_luz_sagrada', 'Pergamino de luz sagrada', 7, 150, 'pergamino', '#fff0a0', { damage: { dice: '5d8', type: 'sagrado' } }, 'Daña a un enemigo (5d8 sagrado).', 20),
+  c('pergamino_ventisca', 'Pergamino de ventisca', 10, 260, 'pergamino', '#a0e0ff', { damage: { dice: '7d8', type: 'frio', status: { id: 'ralentizado', turns: 3, chance: 0.8 } } }, 'Daña a un enemigo (7d8 frío) y casi siempre lo ralentiza.', 20),
   // ---- Bombas nuevas ----
-  c('bomba_sagrada', 'Bomba sagrada', 6, 90, 'bomba', '#fff0b0', { damage: { dice: '4d6', type: 'sagrado' } }, 'Daña a un enemigo (4d6 sagrado): ideal contra no-muertos.', 10),
-  c('bomba_humo', 'Bomba de humo espeso', 3, 45, 'bomba', '#a0a0a8', { damage: { dice: '1d6', type: 'contundente', status: { id: 'ralentizado', turns: 3, chance: 0.9 } } }, 'Casi siempre ralentiza al enemigo.', 10),
-  c('bomba_napalm', 'Bomba de brea ardiente', 9, 170, 'bomba', '#ff4020', { damage: { dice: '6d6', type: 'fuego', status: { id: 'quemado', turns: 4, chance: 0.9 } } }, 'Daña a un enemigo (6d6 fuego) y lo quema.', 10),
+  c('bomba_sagrada', 'Bomba sagrada', 6, 90, 'bomba', '#fff0b0', { damage: { dice: '4d6', type: 'sagrado' } }, 'Daña a un enemigo (4d6 sagrado): ideal contra no-muertos.', 20),
+  c('bomba_humo', 'Bomba de humo espeso', 3, 45, 'bomba', '#a0a0a8', { damage: { dice: '1d6', type: 'contundente', status: { id: 'ralentizado', turns: 3, chance: 0.9 } } }, 'Casi siempre ralentiza al enemigo.', 20),
+  c('bomba_napalm', 'Bomba de brea ardiente', 9, 170, 'bomba', '#ff4020', { damage: { dice: '6d6', type: 'fuego', status: { id: 'quemado', turns: 4, chance: 0.9 } } }, 'Daña a un enemigo (6d6 fuego) y lo quema.', 20),
   // ---- Runas de combate ----
-  c('runa_filo', 'Runa de filo', 4, 80, 'gema', '#ff9040', { buff: { stat: 'daño', amount: 3, turns: 8 } }, '+3 al daño durante 8 turnos.', 5),
-  c('runa_guardia', 'Runa de guardia', 4, 80, 'gema', '#80b0ff', { buff: { stat: 'ca', amount: 3, turns: 8 } }, '+3 a la CA durante 8 turnos.', 5),
-  c('runa_acierto', 'Runa de acierto', 4, 80, 'gema', '#80ffb0', { buff: { stat: 'ataque', amount: 3, turns: 8 } }, '+3 al ataque durante 8 turnos.', 5),
-  c('runa_dragon', 'Runa del dragón', 13, 380, 'gema', '#ff5030', { buff: { stat: 'daño', amount: 6, turns: 10 } }, '+6 al daño durante 10 turnos.', 5),
+  c('runa_filo', 'Runa de filo', 4, 80, 'gema', '#ff9040', { buff: { stat: 'daño', amount: 3, turns: 8 } }, '+3 al daño durante 8 turnos.', 20),
+  c('runa_guardia', 'Runa de guardia', 4, 80, 'gema', '#80b0ff', { buff: { stat: 'ca', amount: 3, turns: 8 } }, '+3 a la CA durante 8 turnos.', 20),
+  c('runa_acierto', 'Runa de acierto', 4, 80, 'gema', '#80ffb0', { buff: { stat: 'ataque', amount: 3, turns: 8 } }, '+3 al ataque durante 8 turnos.', 20),
+  c('runa_dragon', 'Runa del dragón', 13, 380, 'gema', '#ff5030', { buff: { stat: 'daño', amount: 6, turns: 10 } }, '+6 al daño durante 10 turnos.', 20),
 ] satisfies ItemDef[];

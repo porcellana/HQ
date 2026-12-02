@@ -26,6 +26,7 @@ import { SkillBar } from './skillbar';
 import './v021.css';
 import './v026.css';
 import { resBar } from './slotBar';
+import { usageOf } from '@/game/items/inventory';
 import * as Quests from '@/game/quests/quests';
 import { QuestTracker } from './questTracker';
 import { ZoomControls } from './zoomControls';
@@ -136,6 +137,7 @@ export class Hud {
   private readonly leftCol: HTMLDivElement;
   /** Botón ✨ de la barra de exploración (abre el desplegable de habilidades). */
   private readonly drawerBtn: HTMLButtonElement;
+  private readonly bagBtn!: HTMLButtonElement;
   /** Botón 📖 de la barra: se marca con ❗ cuando hay una misión lista para entregar. */
   private readonly questsBtn: HTMLButtonElement;
 
@@ -171,7 +173,7 @@ export class Hud {
     this.actionBar = h('div', { class: 'action-bar' }, [
       btn('wait', 'Esperar', actions.onWait),
       this.drawerBtn,
-      btn('bag', 'Mochila', actions.onInventory),
+      (this.bagBtn = btn('bag', 'Mochila', actions.onInventory)),
       btn('sheet', 'Ficha', actions.onSheet),
       this.questsBtn,
       btn('gear', 'Ajustes', actions.onSettings),
@@ -470,6 +472,12 @@ export class Hud {
     }
     this.minimap.draw(game, dt);
     this.skillBar.update(game);
+    {
+      const pl = game.state.player;
+      const u = usageOf(pl, pl.inventory);
+      const st = u.total >= u.capacity ? 'full' : u.total >= u.capacity * 0.85 ? 'near' : '';
+      if (this.bagBtn.dataset.fill !== st) { if (st) this.bagBtn.dataset.fill = st; else delete this.bagBtn.dataset.fill; }
+    }
     game.setPreview(this.skillsOpen && !game.battle);
     this.updateAim(game);
     this.tracker.update(game);

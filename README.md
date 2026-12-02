@@ -1172,3 +1172,7 @@ Decisiones (sin preguntas): el tope de nivel sigue en **20**; al llegar a él el
 ## Encuentros con sentido (v0.37.6)
 
 `encounterPlan/planGroup(ctx, rng)` (puro) devuelve grupos con tipo, roles, afijos y nombre propio; `Game.spawnGroup` los materializa (campamento = hoguera/tiendas en `zone.tiles` + botín en el suelo; guarida/campamento → `Enemy.home`; patrulla → `Enemy.leader/groupId`). Decisiones: la caza de misión (`opts.hunt`) usa siempre la ruta clásica para no romper la garantía de objetivos; los afijos sólo cambian el `EnemyDef` (id intacto); sin élites antes del nivel 3; un único minijefe vivo por zona. No hecho: eventos de zona tipo carro asaltado/caravana/ritual (siguen los eventos al viajar existentes), huida al caer el líder y petición de refuerzos más allá de «el grupo entero acude», formaciones de apoyo en batalla (es la zona del otro agente).
+
+## Mochilas y bolsas (v0.38.0)
+
+Base de 30 huecos; la mochila equipada (ranura `mochila`) fija los huecos generales (36…200) y trae bolsillos por tipo; las bolsas (`bolsa1/2`) añaden huecos solo para runas, materiales, bombas o pociones. Decisiones: sin peso, el tipo de un objeto sale de `bagCatOf`; las mochilas son `kind: 'mochila'` en `data/items/mochilas.ts` con precio por `bagPrice`; para añadir una, copia una entrada y ponla en un `stock` de tienda o tabla de botín. Si el botín no cabe, queda en el suelo.

@@ -73,6 +73,7 @@ const SECTIONS: Array<[string, string[]]> = [
   ]],
   ['🎒 Botín y equipo', [
     'Lo que sueltan los enemigos brilla en el suelo con el color de su rareza: písalo para recogerlo.',
+    'Mochila: la barra de arriba muestra los huecos usados (se pone naranja y roja al llenarse). Compra mochilas mayores y bolsas de runas, hierbas, bombas o pociones en tiendas, armerías y mercado negro; se equipan en las ranuras Mochila y Bolsa. Si el botín no cabe, se queda en el suelo.',
     'En la Mochila toca un objeto para ver qué mejora (▲) o empeora (▼) antes de equiparlo.',
     'Vende lo que no uses en las tiendas; el Carisma mejora los precios. «Vender basura» vende de golpe el equipo común y los materiales que ninguna misión pide. Lo vendido se puede Recomprar (+10 %).',
     'Rarezas: común, poco común, raro, épico y legendario. Raro o mejor lleva afijos en el nombre («Hacha del Oso»). Los jefes sueltan equipo raro o mejor y objetos únicos; hay conjuntos de 4 piezas (Alba, Ónix, Cometa, Vigilia) con bonos a 2 y 4 piezas.',

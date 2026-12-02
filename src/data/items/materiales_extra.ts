@@ -2,7 +2,7 @@
 import type { ItemDef } from '../schema';
 
 const m = (id: string, name: string, level: number, value: number, shape: string, color: string, description: string, quest = false): ItemDef => ({
-  id, name, kind: 'material', level, value, stackable: true, maxStack: quest ? 10 : 50, plain: true, icon: { shape, color }, description, ...(quest ? { quest: true } : {}),
+  id, name, kind: 'material', level, value, stackable: true, maxStack: quest ? 20 : 99, plain: true, icon: { shape, color }, description, ...(quest ? { quest: true } : {}),
 });
 
 export default [

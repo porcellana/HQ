@@ -108,7 +108,6 @@ export function buy(t: Trader, shopId: string, c: Customer, cha: number, uid: st
   const n = Math.min(qty, it.qty);
   const cost = buyPrice(it, shop, cha, discount) * n;
   if (c.gold < cost) return `No tienes suficiente oro (cuesta ${cost}).`;
-  if (freeSlots(c) <= 0 && !c.inventory.some((x) => x.id === it.id && itemDef(x).stackable)) return 'Tu mochila está llena.';
   const bought: ItemInstance = { ...it, uid: newUid(), qty: n, affixes: it.affixes.map((a) => ({ ...a })) };
   const left = addItem(c, bought);
   const got = n - left;
@@ -210,4 +209,9 @@ export function gamble(shopId: string, c: Customer, rng: Rng, classId?: string):
     ?? createItem('lingote_hierro', 'comun', rng, { qty: 1 });
   addItem(c, it);
   return it;
+}
+
+/** ¿Esta tienda puede tener mochilas o bolsas a la venta? */
+export function sellsBags(shop: ShopDef): boolean {
+  return shop.stock.some((e) => 'item' in e && getItem(e.item)?.kind === 'mochila' && (e.chance ?? 1) > 0);
 }

@@ -130,6 +130,7 @@ export function itemValue(it: ItemInstance): number {
 export function slotsFor(def: ItemDef): EquipSlot[] {
   if (!def.slot) return [];
   if (def.slot === 'accesorio') return ['accesorio1', 'accesorio2'];
+  if (def.slot === 'bolsa') return ['bolsa1', 'bolsa2'];
   return [def.slot];
 }
 

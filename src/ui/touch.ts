@@ -117,6 +117,16 @@ export function tapGuard<T extends HTMLElement>(el: T, handler: (e: MouseEvent) 
   };
 }
 
+/** El elemento desplazable más cercano al tocado (hasta `root`); si ninguno desborda, `root`. */
+export function scrollerAt(target: EventTarget | null, root: HTMLElement): HTMLElement {
+  let n = target instanceof HTMLElement ? target : null;
+  while (n && n !== root) {
+    if (n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n;
+    n = n.parentElement;
+  }
+  return root;
+}
+
 export interface SheetDragOpts {
   /** Lista desplazable de dentro (para arrastrar desde el contenido cuando está arriba del todo). */
   scroller?: HTMLElement | null;
@@ -160,15 +170,18 @@ export function sheetDrag(panel: HTMLElement, handle: HTMLElement, o: SheetDragO
   const sc = o.scroller;
   if (sc) {
     let sx = 0, sy = 0, st = 0, mode: SheetIntent = 'wait', tracking = false;
+    // El desplazable real puede ser un hijo (lista de la tienda): se busca desde el punto tocado.
+    let cur: HTMLElement = sc;
     on<TouchEvent>(sc, 'touchstart', (e) => {
       if (e.touches.length !== 1) { tracking = false; return; }
-      tracking = true; mode = 'wait'; sx = e.touches[0]!.clientX; sy = e.touches[0]!.clientY; st = sc.scrollTop;
+      tracking = true; mode = 'wait'; sx = e.touches[0]!.clientX; sy = e.touches[0]!.clientY;
+      cur = scrollerAt(e.target, sc); st = cur.scrollTop;
     }, { passive: true });
     on<TouchEvent>(sc, 'touchmove', (e) => {
       if (!tracking || e.touches.length !== 1) return;
       const t = e.touches[0]!;
       if (mode === 'wait') {
-        mode = decideSheetDrag({ fromHandle: false, scrollTop: Math.min(st, sc.scrollTop), dx: t.clientX - sx, dy: t.clientY - sy });
+        mode = decideSheetDrag({ fromHandle: false, scrollTop: Math.min(st, cur.scrollTop), dx: t.clientX - sx, dy: t.clientY - sy });
         if (mode === 'drag') begin(sy);
       }
       if (mode === 'drag') {

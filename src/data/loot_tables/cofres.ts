@@ -22,6 +22,7 @@ export default [
       { item: 'runa_calma', weight: 2 },
       { item: 'runa_vinculo_oro', weight: 1 },
       { item: 'runa_red_luz', weight: 1 },
+      { item: 'mochila_viaje', weight: 1.2 }, { item: 'mochila_reforzada', weight: 1 }, { item: 'mochila_explorador', weight: 0.8 }, { item: 'mochila_aventurero', weight: 0.5 }, { item: 'bolsa_runas', weight: 0.8 }, { item: 'bolsa_hierbas', weight: 0.8 }, { item: 'carcaj_bombas', weight: 0.6 }, { item: 'cinturon_pociones', weight: 0.8 }, { item: 'mochila_gremio', weight: 0.2 }, { item: 'bolsa_sin_fondo', weight: 0.05 },
       { nothing: true, weight: 8 },
     ],
   },

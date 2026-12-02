@@ -2,6 +2,19 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.38.0 · 2026-12-02 — Mochilas, bolsas y scroll de tiendas
+
+- **Más capacidad**: base 30 huecos (antes 24). Nuevos `maxStack`: pociones/elixires 20, comida 50, runas 30, materiales y minerales 99, ayudas de mascota 50.
+- **Mochilas** (`data/items/mochilas.ts`, ranura `mochila`; precios por `bagPrice` en `economy/curve.ts`): Bolsa de tela 36, Mochila de viaje 45, reforzada 55, de explorador 70 (+4 materiales), de aventurero 85 (+4 pociones), de gremio 105 (+6 pociones, +4 runas, −5 % en tiendas), rúnica 135 (bolsillos de todo, −5 %) y Bolsa sin fondo 200 (+10 de cada tipo, −10 %).
+- **Bolsas especializadas** (ranuras `bolsa1/bolsa2`): runas, hierbas/materiales, bombas y pociones (8 y 20 huecos) que solo admiten su tipo.
+- Cambiar a una mochila menor se bloquea con aviso del exceso; botón «Soltar N y cambiar» deja en el suelo lo más barato (nunca misiones). Las viejas se venden.
+- **Botín sin pérdidas**: lo que no cabe tras una batalla queda en el suelo con aviso (`BattleResult.left`, evento `bagFull`); el botón 🎒 muestra «!» al estar casi llena.
+- **Disponibilidad**: tiendas fijas (ultramarinos, Fabio), generadas (`procgen/bagstock.ts`, por tipo de vendedor y nivel; las partidas antiguas lo reciben al cargar), cofres, jefes, ascensos del gremio y mercado negro.
+- **UI Mochila**: barra de capacidad fija con alerta, tarjeta de mochila equipada («Mejorar» abre la tienda de mochilas de la zona), filtros Todo/Equipo/Consum./Mater./Runas/Misión, ordenar y «Apilar y ordenar». Tiendas: filtro «Mochilas» con ▲/▼ de huecos.
+- **Scroll de tiendas y hojas**: un único desplazable por pantalla (`.shop-head` fija, `.shop-body`, `.shop-foot` con «Salir»), hijos de `.screen` sin encogerse (los filtros ya no se cortan) y el arrastre para cerrar la hoja respeta el desplazable real (`scrollerAt`).
+- Tests `v038`. No hay peso ni acceso rápido en el cinturón (queda como idea).
+
+
 ## v0.37.7 · 2026-12-02 — La vida ya no se regenera sola
 
 - **Sin regeneración pasiva:** el jugador ya no recupera PV caminando ni esperando, y las mascotas tampoco. La vida se queda como acabó la pelea hasta que te curas (pociones, hechizos de curación, descanso corto o largo, posada o templo).

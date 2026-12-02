@@ -86,7 +86,7 @@ describe('inventario y equipo', () => {
     const c = bag();
     expect(addItem(c, createItem('pocion_curacion', 'comun', rng, { qty: 7 }))).toBe(0);
     expect(addItem(c, createItem('pocion_curacion', 'comun', rng, { qty: 7 }))).toBe(0);
-    expect(c.inventory).toHaveLength(2); // máximo 10 por pila
+    expect(c.inventory).toHaveLength(1); // máximo 20 por pila (v0.38)
     expect(countItem(c, 'pocion_curacion')).toBe(14);
     for (let i = 0; i < 30; i++) addItem(c, createItem('daga', 'comun', rng));
     expect(c.inventory).toHaveLength(INVENTORY_SLOTS);

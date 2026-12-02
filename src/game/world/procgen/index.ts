@@ -5,6 +5,7 @@
  * `state.world.gen` (se serializa con la partida) y se registra en el registro de contenido.
  */
 import { NPCS, clearGenerated, registerGenerated } from '@/data/registry';
+import { ensureBagStock } from './bagstock';
 import type { NpcDef, QuestDef, ShopDef, ZoneDef } from '@/data/schema';
 import { hashString } from '@/engine/rng';
 import { generateCell } from './generate';
@@ -39,6 +40,7 @@ export function activateGenWorld(seed: number, gen: GenWorld): void {
   clearGenerated();
   boardTried.clear();
   active = { seed, gen };
+  for (const sh of Object.values(gen.shops)) ensureBagStock(sh);
   registerGenerated({ npcs: Object.values(gen.npcs), shops: Object.values(gen.shops), quests: Object.values(gen.quests) });
 }
 

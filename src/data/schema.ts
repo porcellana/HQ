@@ -485,15 +485,34 @@ export interface EncounterTable {
 /** Ranuras de equipo. Los accesorios ocupan accesorio1 y accesorio2. */
 export type EquipSlot =
   | 'cabeza' | 'pecho' | 'manos' | 'piernas' | 'pies'
-  | 'arma' | 'secundaria' | 'herramienta' | 'accesorio1' | 'accesorio2';
+  | 'arma' | 'secundaria' | 'herramienta' | 'accesorio1' | 'accesorio2'
+  | 'mochila' | 'bolsa1' | 'bolsa2';
 export const EQUIP_SLOTS: readonly EquipSlot[] = [
   'cabeza', 'pecho', 'manos', 'piernas', 'pies', 'arma', 'secundaria', 'herramienta', 'accesorio1', 'accesorio2',
 ];
+/** Ranuras de mochila (v0.38): la mochila principal y dos bolsas especializadas. */
+export const BAG_SLOTS: readonly EquipSlot[] = ['mochila', 'bolsa1', 'bolsa2'];
 
-export type ItemKind = 'arma' | 'armadura' | 'secundaria' | 'herramienta' | 'accesorio' | 'consumible' | 'material';
+/** Tipos de objeto que admiten las bolsas especializadas y los bolsillos de las mochilas. */
+export type BagCat = 'pocion' | 'runa' | 'material' | 'municion';
+export const BAG_CATS: readonly BagCat[] = ['pocion', 'runa', 'material', 'municion'];
+
+/** Mochila o bolsa: huecos que añade (v0.38). */
+export interface BagDef {
+  /** Mochila principal: huecos TOTALES de uso general (sustituye a la base). Bolsa: no se usa. */
+  total?: number;
+  /** Huecos reservados SÓLO para esos tipos (bolsas especializadas y bolsillos de mochilas altas). */
+  pockets?: Partial<Record<BagCat, number>>;
+  /** Texto corto de los extras (descuento en tiendas, etc.). */
+  perks?: string;
+  /** Descuento en tiendas (%) al llevarla. */
+  discount?: number;
+}
+
+export type ItemKind = 'arma' | 'armadura' | 'secundaria' | 'herramienta' | 'accesorio' | 'consumible' | 'material' | 'mochila';
 export type WeaponType = 'espada' | 'hacha' | 'arco' | 'baston' | 'daga' | 'maza';
 /** Ranura "lógica" del objeto (accesorio vale para accesorio1 y accesorio2). */
-export type ItemSlot = Exclude<EquipSlot, 'accesorio1' | 'accesorio2'> | 'accesorio';
+export type ItemSlot = Exclude<EquipSlot, 'accesorio1' | 'accesorio2' | 'bolsa1' | 'bolsa2'> | 'accesorio' | 'bolsa';
 
 /** Estadísticas que pueden dar los objetos (características y extras). */
 export type BonusStat = AbilityKey | 'ca' | 'ataque' | 'daño' | 'pv' | 'recurso';
@@ -522,6 +541,8 @@ export interface ItemDef {
   /** Se apilan (consumibles y materiales). */
   stackable?: boolean;
   maxStack?: number;
+  /** Mochila o bolsa especializada (v0.38). */
+  bag?: BagDef;
   weapon?: {
     type: WeaponType;
     dice: string;

@@ -2,7 +2,7 @@
 import type { ItemDef } from '../schema';
 
 const stone = (id: string, name: string, color: string, description: string): ItemDef => ({
-  id, name, kind: 'material', level: 5, value: 160, stackable: true, maxStack: 9, plain: true, icon: { shape: 'gema', color }, description,
+  id, name, kind: 'material', level: 5, value: 160, stackable: true, maxStack: 20, plain: true, icon: { shape: 'gema', color }, description,
 });
 
 export default [

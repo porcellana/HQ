@@ -1,0 +1,79 @@
+/* v0.38 — Mochila: barra de capacidad, tarjeta de mochila, filtros y bolsas */
+.bag-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 4px; }
+.panel h3.sub { margin: 10px 0 2px; font-size: 0.8em; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+
+.cap-bar { display: flex; flex-direction: column; gap: 4px; }
+.cap-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.9em; }
+.cap-pct { font-size: 0.78em; color: var(--muted); }
+.cap-track { height: 9px; border-radius: 6px; background: rgba(0,0,0,.35); border: 1px solid var(--line); overflow: hidden; }
+.cap-track i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #5fb870, #9be89b); transition: width .25s; }
+.cap-bar.st-near .cap-track i { background: linear-gradient(90deg, #d8b04a, #f0d060); }
+.cap-bar.st-high .cap-track i { background: linear-gradient(90deg, #e08838, #f0a050); }
+.cap-bar.st-full .cap-track i { background: linear-gradient(90deg, #d04848, #ff7a6a); }
+.cap-bar.st-high .cap-pct, .cap-bar.st-near .cap-pct { color: #f0c870; }
+.cap-bar.st-full .cap-pct { color: #ff9a8a; font-weight: 700; }
+.cap-pockets { display: flex; flex-wrap: wrap; gap: 4px; }
+.cap-chip { font-size: 0.68em; padding: 1px 7px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); color: var(--muted); }
+.cap-chip.full { border-color: #e08838; color: #f0c870; }
+
+.pack-card { display: flex; align-items: center; gap: 10px; padding: 7px 9px; margin-bottom: 8px; border-radius: 12px; background: radial-gradient(circle at 20% 20%, rgba(255,255,255,.07), rgba(0,0,0,.25)); border: 1px solid var(--line); min-width: 0; }
+.pack-card .item-icon.big { flex: none; width: 46px; height: 46px; }
+.pack-info { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.pack-info b { font-family: var(--serif); font-size: 0.95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pack-info small { font-size: 0.72em; }
+.pack-info .perk { color: #9be89b; }
+.pack-card .mini { flex: none; }
+
+.bag-filters { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.bag-tools { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.bag-scroll { max-height: 50vh; overflow-y: auto; overflow-x: hidden; padding: 2px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.bag-empty { grid-column: 1 / -1; text-align: center; margin: 8px 0; }
+.inv-note { font-size: 0.8em; padding: 6px 9px; border-radius: 10px; background: rgba(232,196,106,.1); border: 1px solid var(--line); line-height: 1.35; }
+.inv-note.warn { border-color: #e08838; color: #f0d098; }
+
+/* Botón de mochila del HUD: aviso al llenarse */
+.action-bar button[data-fill] { position: relative; }
+.action-bar button[data-fill]::after { content: '!'; position: absolute; top: 0; right: 2px; min-width: 14px; height: 14px; line-height: 14px; border-radius: 7px; font-size: 10px; font-weight: 800; text-align: center; color: #1a1220; background: #f0c860; pointer-events: none; }
+.action-bar button[data-fill="full"]::after { background: #ff6a5a; color: #fff; }
+
+@media (max-width: 380px) {
+  .bag-grid { grid-template-columns: repeat(5, 1fr); }
+  .equip-grid { grid-template-columns: repeat(5, 1fr); gap: 5px; }
+}
+
+.bag-slots { grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.cap-bar { position: sticky; top: -1px; z-index: 3; padding: 7px 10px; margin: 4px 0 8px; border-radius: 12px; background: rgba(22,18,34,.96); border: 1px solid var(--line); backdrop-filter: blur(6px); }
+.cap-bar.st-full { border-color: #d04848; }
+.cap-bar.st-high { border-color: #e08838; }
+.screen.inventory > .cap-bar, .screen.inventory > .pack-card, .screen.inventory > .inv-note { align-self: stretch; width: auto; box-sizing: border-box; }
+.cap-head { gap: 8px; }
+.bag-filters { gap: 4px; flex-wrap: nowrap; }
+.bag-filters .chip { padding: 1px 7px; flex: 1 1 auto; text-align: center; white-space: nowrap; }
+.bag-grid { grid-template-columns: repeat(6, 1fr); }
+.cap-warn { font-size: 0.74em; line-height: 1.3; color: #f0c870; }
+.cap-bar.st-full .cap-warn { color: #ffa898; }
+@media (max-width: 400px) {
+  .bag-filters { gap: 3px; }
+  .bag-filters .chip { padding: 1px 4px; font-size: 0.68em; min-width: 0; }
+}
+
+/* ---- Scroll: un único desplazable por pantalla (v0.38) ---- */
+.screen > *, .dialog-sheet > *, .modal > * { flex-shrink: 0; }
+.screen.shop { overflow: hidden; padding-bottom: 0; gap: 0; align-items: stretch; }
+.screen.shop > * { margin: 0; }
+.shop-head { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 2px 0 8px; border-bottom: 1px solid var(--line); background: linear-gradient(#1d1830, rgba(29,24,48,.96)); position: relative; z-index: 2; }
+.shop-head > * { flex-shrink: 0; max-width: 100%; }
+.shop-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0 14px; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.shop-body > * { flex-shrink: 0; width: min(460px, 100%); }
+.shop-foot { flex: none; display: flex; justify-content: center; padding: 8px 0 calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: linear-gradient(rgba(14,11,24,.96), #0e0b18); }
+.shop-foot button { width: min(360px, 100%); }
+.shop-list { border: 0; background: transparent; padding: 0; }
+.shop-filters { padding: 2px 0; }
+.sheet-panel > .screen.shop { padding-bottom: 0; }
+.sheet-panel > .screen.shop::after { display: none; }
+.screen.shop h2 { font-size: 1.15em; margin: 0; }
+.screen.shop h2::after { display: none; }
+.shop-head { gap: 5px; padding-bottom: 6px; }
+.screen.shop .tabs button { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+.shop-gold { font-size: 0.85em; }
+.shop-filters { flex-wrap: wrap; justify-content: center; gap: 4px; }

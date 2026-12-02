@@ -4,9 +4,9 @@
  * Al tocar un objeto se abre su ficha con la comparación respecto a lo que
  * llevas puesto en esa ranura y los botones Equipar / Usar / Soltar.
  */
-import { EQUIP_SLOTS, type EquipSlot } from '@/data/schema';
+import { BAG_CATS, BAG_SLOTS, EQUIP_SLOTS, type EquipSlot } from '@/data/schema';
 import type { Game } from '@/game/game';
-import { INVENTORY_SLOTS } from '@/game/items/inventory';
+import { BAG_CAT_NAME, BASE_SLOTS, bagCatOf, capacity, bagDiscount, bagGain, usageOf, type SortMode } from '@/game/items/inventory';
 import { SETS } from '@/data/registry';
 import { describeBonuses, displayName, equipBlock, itemBonuses, itemDef, itemValue, rarityOf, slotsFor, type ItemInstance } from '@/game/items/items';
 import { formatMod } from '@/game/rules/character';
@@ -30,18 +30,48 @@ const SLOT_LABEL: Record<EquipSlot, { name: string; icon: string }> = {
   herramienta: { name: 'Herramienta', icon: 'pico' },
   accesorio1: { name: 'Accesorio', icon: 'anillo' },
   accesorio2: { name: 'Accesorio', icon: 'amuleto' },
+  mochila: { name: 'Mochila', icon: 'mochila' },
+  bolsa1: { name: 'Bolsa', icon: 'bolsita' },
+  bolsa2: { name: 'Bolsa', icon: 'bolsita' },
 };
 
 const KIND_LABEL: Record<string, string> = {
   arma: 'Arma', armadura: 'Armadura', secundaria: 'Mano secundaria', herramienta: 'Herramienta',
-  accesorio: 'Accesorio', consumible: 'Consumible', material: 'Material',
+  accesorio: 'Accesorio', consumible: 'Consumible', material: 'Material', mochila: 'Mochila',
 };
 
-export function inventoryScreen(game: Game, onClose: () => void, onChanged: () => void): HTMLElement {
+type BagFilter = 'todo' | 'equipo' | 'consumible' | 'material' | 'runas' | 'mision';
+const BAG_FILTERS: Array<[BagFilter, string]> = [['todo', 'Todo'], ['equipo', 'Equipo'], ['consumible', 'Consum.'], ['material', 'Mater.'], ['runas', 'Runas'], ['mision', 'Misión']];
+const GEAR_KINDS = ['arma', 'armadura', 'secundaria', 'accesorio', 'herramienta', 'mochila'];
+
+/** ¿Pertenece la pila a esta pestaña de la mochila? */
+export function matchesBagFilter(it: ItemInstance, f: BagFilter): boolean {
+  const d = itemDef(it);
+  const rune = bagCatOf(d) === 'runa' || !!d.use?.egg || !!d.use?.candy || d.id.startsWith('piedra_') || d.id === 'reliquia_ancestral';
+  switch (f) {
+    case 'todo': return true;
+    case 'equipo': return GEAR_KINDS.includes(d.kind);
+    case 'consumible': return d.kind === 'consumible' && !rune && !d.quest;
+    case 'material': return d.kind === 'material' && !d.quest && !rune;
+    case 'runas': return rune;
+    case 'mision': return !!d.quest;
+  }
+}
+
+/** Estado de la barra de capacidad: ok / near (≥ 70 %) / high (≥ 90 %) / full. */
+export function fillState(used: number, cap: number): 'ok' | 'near' | 'high' | 'full' {
+  const r = cap > 0 ? used / cap : 1;
+  return used >= cap ? 'full' : r >= 0.9 ? 'high' : r >= 0.7 ? 'near' : 'ok';
+}
+
+export function inventoryScreen(game: Game, onClose: () => void, onChanged: () => void, openShop?: (shopId: string) => void): HTMLElement {
   const root = h('div', { class: 'screen inventory' });
   const p = game.state.player;
   let selected: { it: ItemInstance; slot: EquipSlot | null } | null = null;
   let runeNote: string | null = null;
+  let note: string | null = null;
+  let filter: BagFilter = 'todo';
+  let sort: SortMode = 'tipo';
 
   const cell = (it: ItemInstance | undefined, onClick: () => void, label?: string, placeholder?: string) => {
     const r = it ? rarityOf(it) : null;
@@ -59,32 +89,109 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
     return btn;
   };
 
+  const pick = (it: ItemInstance, slot: EquipSlot | null) => { selected = { it, slot }; runeNote = null; note = null; render(); };
+
   const render = () => {
     const d = derive(p);
     const equipGrid = h('div', { class: 'equip-grid' },
       EQUIP_SLOTS.map((s) => cell(p.equipment[s], () => {
         const it = p.equipment[s];
         selected = it ? { it, slot: s } : null;
+        note = null;
         render();
       }, SLOT_LABEL[s].name, SLOT_LABEL[s].icon)),
     );
-    const bag = h('div', { class: 'bag-grid' }, [
-      ...p.inventory.map((it) => cell(it, () => { selected = { it, slot: null }; runeNote = null; render(); })),
-      ...Array.from({ length: Math.max(0, INVENTORY_SLOTS - p.inventory.length) }, () => cell(undefined, () => { selected = null; render(); })),
+    const bagSlots = h('div', { class: 'bag-slots' },
+      BAG_SLOTS.map((s) => cell(p.equipment[s], () => {
+        const it = p.equipment[s];
+        selected = it ? { it, slot: s } : null;
+        note = null;
+        render();
+      }, SLOT_LABEL[s].name, SLOT_LABEL[s].icon)),
+    );
+
+    // Capacidad: barra siempre visible + bolsillos por tipo.
+    const u = usageOf(p, p.inventory);
+    const st = fillState(u.total, u.capacity);
+    const pct = Math.min(100, Math.round((u.total / Math.max(1, u.capacity)) * 100));
+    const pockets = BAG_CATS.filter((k) => u.cats[k].cap > 0);
+    const capBar = h('div', { class: `cap-bar st-${st}` }, [
+      h('div', { class: 'cap-head' }, [
+        h('b', { text: `🎒 ${u.total}/${u.capacity}` }),
+        h('span', { class: 'cap-pct', text: st === 'full' ? '¡Llena!' : `${pct} %` }),
+      ]),
+      h('div', { class: 'cap-track' }, [h('i', { attrs: { style: `width:${pct}%` } })]),
+      st === 'full' || st === 'high'
+        ? h('div', { class: 'cap-warn', text: st === 'full' ? 'Mochila llena: lo nuevo se quedará en el suelo. Vende, suelta, apila o cambia a una mochila mayor (Mejorar).' : 'Casi llena: te quedan pocos huecos.' })
+        : null,
+      pockets.length
+        ? h('div', { class: 'cap-pockets' }, pockets.map((k) => {
+            const c = u.cats[k];
+            const over = Math.max(0, c.used - c.cap);
+            return h('span', { class: `cap-chip${c.used >= c.cap ? ' full' : ''}`, text: `${BAG_CAT_NAME[k]} ${Math.min(c.used, c.cap)}/${c.cap}${over ? ` (+${over})` : ''}` });
+          }))
+        : null,
     ]);
+
+    // Tarjeta de la mochila equipada.
+    const pack = p.equipment.mochila;
+    const pd = pack ? itemDef(pack) : null;
+    const extra = pockets.reduce((a, k) => a + u.cats[k].cap, 0);
+    const packCard = h('div', { class: 'pack-card' }, [
+      pd ? itemIconElement(pd.icon, 'item-icon big') : itemIconElement({ shape: 'mochila', color: '#6a6070' }, 'item-icon big ghost'),
+      h('div', { class: 'pack-info' }, [
+        h('b', { text: pd ? pd.name : 'Sin mochila (bolsillos y las manos)', attrs: { style: pack ? `color:${rarityOf(pack).color}` : '' } }),
+        h('small', { class: 'muted', text: `${u.generalCap} huecos generales${extra ? ` + ${extra} en bolsillos` : ''}${bagDiscount(p) ? ` · −${bagDiscount(p)} % en tiendas` : ''}` }),
+        pd?.bag?.perks ? h('small', { class: 'perk', text: pd.bag.perks }) : null,
+      ]),
+      h('button', { class: 'mini', text: 'Mejorar', attrs: { 'aria-label': 'Mejorar mochila' }, onClick: () => {
+        const shops = game.bagShopsHere();
+        if (shops.length && openShop) { openShop(shops[0]!.id); return; }
+        note = 'Aquí nadie vende mochilas. Prueba en tiendas generales, armerías, alquimistas y arcanos de pueblos y ciudades, o en el mercado negro.';
+        render();
+      } }),
+    ]);
+
+    const list = p.inventory.filter((it) => matchesBagFilter(it, filter));
+    const emptyCount = filter === 'todo' ? Math.max(0, Math.min(u.capacity, 240) - p.inventory.length) : 0;
+    const bag = h('div', { class: 'bag-grid' }, [
+      ...list.map((it) => cell(it, () => pick(it, null))),
+      ...Array.from({ length: emptyCount }, () => cell(undefined, () => { selected = null; render(); })),
+    ]);
+    if (!list.length && filter !== 'todo') bag.append(h('p', { class: 'muted bag-empty', text: 'Nada de este tipo.' }));
+
+    const sortSel = h('select', { class: 'chip sort', attrs: { 'aria-label': 'Ordenar' } },
+      ([['tipo', 'Tipo'], ['rareza', 'Rareza'], ['valor', 'Valor'], ['nombre', 'A-Z']] as Array<[SortMode, string]>).map(([m, l]) => h('option', { text: `↕ ${l}`, attrs: { value: m, ...(m === sort ? { selected: 'selected' } : {}) } })));
+    sortSel.addEventListener('change', () => { sort = sortSel.value as SortMode; });
+
     const parts: Array<HTMLElement | null> = [
       h('h2', { text: 'Mochila y equipo' }),
-      h('div', { class: 'derived' }, [
-        stat('CA', `${d.ac}`), stat('Ataque', formatMod(d.toHit)), stat('Daño', `${d.weapon.dice}${formatMod(d.damageMod)}`),
-        stat('PV', `${p.hp}/${p.maxHp}`), stat('Oro', `${p.gold}`),
-      ]),
-      h('div', { class: 'panel' }, [h('h3', { text: 'Equipado' }), equipGrid]),
-      selected ? detail(game, selected.it, selected.slot, d, (msg) => { if (msg) game.events.emit('message', { text: msg, kind: 'warn' }); selected = null; runeNote = null; onChanged(); render(); }, {
+      capBar,
+      packCard,
+      selected ? detail(game, selected.it, selected.slot, d, (msg) => { if (msg) { note = msg; } else { selected = null; runeNote = null; note = null; onChanged(); } render(); }, {
         note: runeNote,
         // Runa de vínculo: con criaturas a tiro cierra la Mochila y entra en modo apuntar; si no, explica por qué.
         use: () => { const r = game.useRune(selected!.it.uid); if (r.started) onClose(); else { runeNote = r.msg; render(); } },
       }) : null,
-      h('div', { class: 'panel' }, [h('h3', { text: `Mochila (${p.inventory.length}/${INVENTORY_SLOTS})` }), bag]),
+      note ? h('div', { class: `inv-note${st === 'full' ? ' warn' : ''}`, text: note }) : null,
+      h('div', { class: 'panel' }, [
+        h('div', { class: 'bag-filters' }, BAG_FILTERS.map(([f, label]) => h('button', { class: `chip${filter === f ? ' on' : ''}`, text: label, onClick: () => { filter = f; render(); } }))),
+        h('div', { class: 'bag-tools' }, [
+          sortSel,
+          h('button', { class: 'chip', text: 'Apilar y ordenar', onClick: () => {
+            const freed = game.sortBag(sort);
+            note = freed > 0 ? `Mochila ordenada: ${freed} ${freed === 1 ? 'hueco liberado' : 'huecos liberados'} al apilar.` : 'Mochila ordenada.';
+            onChanged();
+            render();
+          } }),
+        ]),
+        bag,
+      ]),
+      h('div', { class: 'panel' }, [h('h3', { text: 'Equipado' }), equipGrid, h('h3', { class: 'sub', text: 'Mochila y bolsas' }), bagSlots]),
+      h('div', { class: 'derived' }, [
+        stat('CA', `${d.ac}`), stat('Ataque', formatMod(d.toHit)), stat('Daño', `${d.weapon.dice}${formatMod(d.damageMod)}`),
+        stat('PV', `${p.hp}/${p.maxHp}`), stat('Oro', `${p.gold}`),
+      ]),
       h('div', { class: 'menu-buttons' }, [h('button', { class: 'primary', text: 'Cerrar', onClick: onClose })]),
     ];
     root.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
@@ -130,6 +237,15 @@ export function itemInfo(p: PlayerState, it: ItemInstance, compare: boolean, cur
     lines.push(h('div', { class: 'set-info', text: `Conjunto ${set.name} (${n}/${set.pieces.length})` }));
     for (const b of set.bonuses) lines.push(h('div', { class: n >= b.count ? 'bonus' : 'muted', text: `(${b.count}) ${b.text}` }));
   }
+  if (def.bag) {
+    const bg = def.bag;
+    const pk = BAG_CATS.filter((k) => (bg.pockets?.[k] ?? 0) > 0).map((k) => `${bg.pockets![k]} ${BAG_CAT_NAME[k]}`);
+    if (bg.total) lines.push(h('div', { class: 'bonus', text: `${bg.total} huecos generales (sustituyen a los ${BASE_SLOTS} base)` }));
+    if (pk.length) lines.push(h('div', { class: 'bonus', text: `${bg.total ? 'Bolsillos' : 'Sólo admite'}: ${pk.join(' · ')}` }));
+    if (bg.discount) lines.push(h('div', { class: 'bonus', text: `−${bg.discount} % en tiendas` }));
+    const g = bagGain(p, it);
+    lines.push(h('div', { class: g > 0 ? 'up' : g < 0 ? 'down' : 'muted', text: g === 0 ? 'Misma capacidad que ahora.' : `Capacidad: ${capacity(p)} → ${capacity(p) + g} (${g > 0 ? '▲ +' : '▼ '}${g})` }));
+  }
   if (def.unique) lines.push(h('div', { class: 'unique-tag', text: '★ Único de jefe' }));
   if (def.pickaxeTier) lines.push(h('div', { text: `Pico de nivel ${def.pickaxeTier} (minería en las mazmorras)` }));
   lines.push(h('div', { class: 'muted', text: `Nivel ${def.level} · Valor ${itemValue(it)} oro${it.qty > 1 ? ` · ×${it.qty}` : ''}` }));
@@ -137,7 +253,7 @@ export function itemInfo(p: PlayerState, it: ItemInstance, compare: boolean, cur
   // Comparación: simula equiparlo y compara valores derivados
   let cmp: HTMLElement | null = null;
   const slots = slotsFor(def);
-  if (compare && slots.length) {
+  if (compare && slots.length && !def.bag) {
     const target = slots.find((s) => !p.equipment[s]) ?? slots[0]!;
     const sim = { ...p, equipment: { ...p.equipment, [target]: it } as typeof p.equipment };
     if (target === 'arma' && def.weapon?.twoHanded) delete sim.equipment.secundaria;
@@ -180,7 +296,9 @@ function detail(game: Game, it: ItemInstance, equippedSlot: EquipSlot | null, cu
   if (equippedSlot) {
     buttons.push(h('button', { text: 'Quitar', onClick: () => done(game.unequipSlot(equippedSlot)) }));
   } else {
-    if (slots.length) buttons.push(h('button', { class: 'primary', text: 'Equipar', onClick: () => done(game.equipItem(it.uid)) }));
+    const excess = def.bag ? game.bagExcess(it.uid) : 0;
+    if (slots.length) buttons.push(h('button', { class: 'primary', text: 'Equipar', disabled: excess > 0, onClick: () => done(game.equipItem(it.uid)) }));
+    if (excess > 0) buttons.push(h('button', { class: 'danger', text: `Soltar ${excess} y cambiar`, onClick: () => done(game.equipDroppingExcess(it.uid)) }));
     if (def.use?.bind && rune) buttons.push(h('button', { class: 'primary', text: 'Usar', onClick: rune.use }));
     else if (def.use) buttons.push(h('button', { class: 'primary', text: 'Usar', onClick: () => done(game.useItem(it.uid)) }));
     buttons.push(h('button', { class: 'danger', text: 'Soltar', onClick: () => { game.dropItem(it.uid); done(null); } }));
@@ -188,6 +306,9 @@ function detail(game: Game, it: ItemInstance, equippedSlot: EquipSlot | null, cu
   return h('div', { class: 'panel item-detail', attrs: { style: `border-color:${r.color}` } }, [
     ...itemInfo(game.state.player, it, !equippedSlot, current),
     rune?.note ? h('div', { class: 'inv-note', text: rune.note }) : null,
+    !equippedSlot && def.bag && game.bagExcess(it.uid) > 0
+      ? h('div', { class: 'inv-note warn', text: `Esta mochila es menor: te sobrarían ${game.bagExcess(it.uid)} pilas. Vende o suelta ese exceso (o pulsa «Soltar y cambiar»: se dejan en el suelo las más baratas).` })
+      : null,
     h('div', { class: 'item-buttons' }, buttons),
   ]);
 }

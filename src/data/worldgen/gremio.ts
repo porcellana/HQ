@@ -20,10 +20,10 @@ export interface GuildRank {
 
 export const GUILD_RANKS: readonly GuildRank[] = [
   { letter: 'E', title: 'Novato', minLevel: 1, rep: 0, mult: 1, promo: { gold: 0, items: [] } },
-  { letter: 'D', title: 'Aprendiz', minLevel: 4, rep: 15, mult: 1.15, promo: { gold: 100, items: [{ item: 'pocion_curacion', qty: 3 }] } },
-  { letter: 'C', title: 'Veterano', minLevel: 8, rep: 45, mult: 1.3, promo: { gold: 300, items: [{ item: 'pocion_curacion_mayor', qty: 3 }] } },
-  { letter: 'B', title: 'Experto', minLevel: 12, rep: 100, mult: 1.5, promo: { gold: 700, items: [{ item: 'pocion_curacion_mayor', qty: 5 }, { item: 'caramelo_experiencia', qty: 1 }] } },
-  { letter: 'A', title: 'Élite', minLevel: 16, rep: 200, mult: 1.75, promo: { gold: 1500, items: [{ item: 'pocion_curacion_suprema', qty: 3 }, { item: 'caramelo_experiencia', qty: 2 }] } },
+  { letter: 'D', title: 'Aprendiz', minLevel: 4, rep: 15, mult: 1.15, promo: { gold: 100, items: [{ item: 'pocion_curacion', qty: 3 }, { item: 'mochila_reforzada' }] } },
+  { letter: 'C', title: 'Veterano', minLevel: 8, rep: 45, mult: 1.3, promo: { gold: 300, items: [{ item: 'pocion_curacion_mayor', qty: 3 }, { item: 'mochila_explorador' }] } },
+  { letter: 'B', title: 'Experto', minLevel: 12, rep: 100, mult: 1.5, promo: { gold: 700, items: [{ item: 'pocion_curacion_mayor', qty: 5 }, { item: 'caramelo_experiencia', qty: 1 }, { item: 'mochila_aventurero' }] } },
+  { letter: 'A', title: 'Élite', minLevel: 16, rep: 200, mult: 1.75, promo: { gold: 1500, items: [{ item: 'pocion_curacion_suprema', qty: 3 }, { item: 'caramelo_experiencia', qty: 2 }, { item: 'mochila_gremio' }] } },
   { letter: 'S', title: 'Leyenda del gremio', minLevel: 20, rep: 350, mult: 2, promo: { gold: 3000, items: [{ item: 'pocion_curacion_suprema', qty: 5 }, { item: 'caramelo_experiencia', qty: 3 }] } },
 ];
 

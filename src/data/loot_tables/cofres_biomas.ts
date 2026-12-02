@@ -15,6 +15,7 @@ const table = (id: string, specials: LootEntry[]): LootTableDef => ({
     { pool: 'sets', weight: 2 },
     { item: 'caramelo_experiencia', weight: 3 },
     { item: 'huevo_misterioso', weight: 2 },
+    { item: 'mochila_viaje', weight: 1 }, { item: 'mochila_reforzada', weight: 0.8 }, { item: 'mochila_explorador', weight: 0.5 }, { item: 'bolsa_hierbas', weight: 0.8 }, { item: 'cinturon_pociones', weight: 0.8 },
   ],
 });
 

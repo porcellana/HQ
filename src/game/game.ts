@@ -47,7 +47,7 @@ import {
   huntPlan as huntPlanFor, huntStatus, huntTickDue, type HuntPlan,
 } from './quests/hunt';
 import { enemiesDropping, enemyMatches, nextHop, questGoalZone, questStep, zoneName, type GoalKind } from './quests/guide';
-import { addItem, countItem, equip, removeQty, unequip } from './items/inventory';
+import { addItem, bagDiscount, cheapestStacks, countItem, equip, excessIfEquipped, removeQty, sortInventory, unequip, type SortMode } from './items/inventory';
 import { displayName, itemDef, rarityOf, type ItemInstance } from './items/items';
 const rarityColor = (i: number): string => ['#d8d4cc', '#5ad05a', '#4a90f0', '#b060f0', '#ff9a20'][i] ?? '#fff';
 import { rollLoot } from './items/loot';
@@ -156,6 +156,8 @@ export interface GameEvents extends Record<string, unknown> {
   restScene: { report: RestReport };
   /** Cambió algo de las misiones (para refrescar el HUD). */
   questsChanged: Record<string, never>;
+  /** Parte del botín no cupo en la mochila y quedó en el suelo (v0.38). */
+  bagFull: { items: ItemInstance[] };
   /** Se ha completado la historia principal (pantalla final). */
   victory: Record<string, never>;
   /** Sonido sugerido para la interfaz (el juego no reproduce audio). */
@@ -1579,6 +1581,11 @@ export class Game {
     } else {
       this.fled = false;
       this.givePetXpSplit(res);
+      if (res.left?.length) {
+        this.dropLoot(this.playerPos.x, this.playerPos.y, res.left, 0);
+        this.msg(`🎒 Mochila llena: dejas en el suelo ${res.left.map((x) => `${itemDef(x).name}${x.qty > 1 ? ` ×${x.qty}` : ''}`).join(', ')}. Haz sitio y vuelve a pisar la casilla (o abre la Mochila).`, 'warn');
+        this.events.emit('bagFull', { items: res.left });
+      }
       const dz = this.zone.def.dungeon;
       if (this.zone.def.generated && res.kills.some((k) => k.def.boss)) {
         this.state.flags[`gz_clear_${this.zone.id}`] = true;
@@ -2148,6 +2155,44 @@ export class Game {
     const err = unequip(this.state.player, slot);
     if (!err) recalcPlayer(this.state.player);
     return err;
+  }
+
+  /** Apila y ordena la mochila. Devuelve cuántos huecos se liberaron al apilar. */
+  sortBag(mode: SortMode): number {
+    const p = this.state.player;
+    const before = p.inventory.length;
+    sortInventory(p, mode);
+    return before - p.inventory.length;
+  }
+
+  /** Pilas que sobrarían al cambiar a esta mochila (0 = cabe). */
+  bagExcess(uid: string): number {
+    return excessIfEquipped(this.state.player, uid);
+  }
+
+  /** Cambia a una mochila menor soltando en el suelo las pilas más baratas que sobran. */
+  equipDroppingExcess(uid: string): string | null {
+    if (this.inCombat) return 'No puedes cambiarte de equipo en pleno combate.';
+    const p = this.state.player;
+    const n = excessIfEquipped(p, uid);
+    const drop = cheapestStacks(p, n, uid);
+    if (drop.length < n) return 'No hay bastante que soltar: parte de lo que llevas es de misión.';
+    for (const d of drop) this.dropItem(d.uid);
+    return this.equipItem(uid);
+  }
+
+  /** Tiendas de esta zona que venden mochilas (para «Mejorar mochila»). */
+  bagShopsHere(): Array<{ id: string; name: string; npc: string }> {
+    const out: Array<{ id: string; name: string; npc: string }> = [];
+    for (const n of this.npcs) {
+      const m = JSON.stringify(n.dialog).match(/"shop":"([^"]+)"/g) ?? [];
+      for (const raw of m) {
+        const id = raw.slice(8, -1);
+        const sh = SHOPS.get(id);
+        if (sh && Shop.sellsBags(sh) && !out.some((o) => o.id === id)) out.push({ id, name: sh.name, npc: n.name });
+      }
+    }
+    return out;
   }
 
   /** Suelta una pila de la mochila en el suelo. */
@@ -3437,7 +3482,7 @@ export class Game {
   /** Descuento (%) que tienes en una tienda gracias a tus diálogos. */
   shopDiscount(shopId: string): number {
     const rep = SHOPS.has(shopId) ? this.shopRep(shopId).discount : 0;
-    return Math.max(0, Math.min(50, Number(this.state.flags[`descuento:${shopId}`] ?? 0) + rep));
+    return Math.max(0, Math.min(50, Number(this.state.flags[`descuento:${shopId}`] ?? 0) + rep + bagDiscount(this.state.player)));
   }
 
   /** Memoria de conversaciones con un PNJ (guardada en las banderas, sin cambiar el formato de guardado). */

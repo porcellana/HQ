@@ -125,6 +125,8 @@ export interface BattleResult {
   rounds: number;
   /** El PNJ al que escoltabas cayó en esta batalla. */
   escortDied?: boolean;
+  /** Botín que NO cupo en la mochila (v0.38): el juego lo deja en el suelo y avisa. */
+  left?: ItemInstance[];
 }
 
 export interface BattleOptions {
@@ -757,6 +759,7 @@ export class Battle {
         this.result.items.push({ name: `${({ raro: '✦ ', epico: '✦✦ ', legendario: '★ ' } as Record<string, string>)[it.rarity] ?? ''}${displayName(it)}`, qty: qty - rest, rarity: it.rarity, id: it.id });
         void Quests.collectNotes(this.state, it.id);
       }
+      if (rest > 0) (this.result.left ??= []).push({ ...it, qty: rest });
     }
   }
 

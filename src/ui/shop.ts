@@ -11,13 +11,15 @@ import { itemIconElement } from '@/gfx/items';
 import { describeItem } from '@/game/battle/describe';
 import { attachHold } from './propCard';
 import { h } from './dom';
+import { makeScrollable } from './touch';
 import { gearDelta, itemInfo } from './inventory';
+import { bagGain } from '@/game/items/inventory';
 
 type Tab = 'comprar' | 'vender' | 'recomprar' | 'mejorar';
-type Filter = 'todo' | 'arma' | 'armadura' | 'accesorio' | 'consumible' | 'material';
+type Filter = 'todo' | 'arma' | 'armadura' | 'accesorio' | 'consumible' | 'material' | 'mochila';
 type Sort = 'precio' | 'nivel' | 'rareza' | 'nombre';
 
-const FILTERS: Array<[Filter, string]> = [['todo', 'Todo'], ['arma', 'Armas'], ['armadura', 'Armad.'], ['accesorio', 'Acces.'], ['consumible', 'Consum.'], ['material', 'Mater.']];
+const FILTERS: Array<[Filter, string]> = [['todo', 'Todo'], ['arma', 'Armas'], ['armadura', 'Armad.'], ['accesorio', 'Acces.'], ['consumible', 'Consum.'], ['material', 'Mater.'], ['mochila', 'Mochilas']];
 const SORTS: Array<[Sort, string]> = [['precio', 'Precio'], ['nivel', 'Nivel'], ['rareza', 'Rareza'], ['nombre', 'A-Z']];
 const SHOP_KIND: Record<string, string> = { general: 'Tienda', herrero: 'Herrería', alquimista: 'Alquimia', armero: 'Armería', magos: 'Arcanos', negro: 'Mercado negro' };
 
@@ -84,6 +86,7 @@ export function shopScreen(game: Game, shopId: string, onClose: () => void, onCh
         itemIconElement(def.icon, 'item-icon'),
         h('span', { class: 'name', text: `${displayName(it)}${it.qty > 1 ? ` ×${it.qty}` : ''}${isEq ? ' (puesto)' : ''}`, attrs: { style: `color:${r.color}` } }),
         d ? h('span', { class: d > 0 ? 'delta up' : 'delta down', text: d > 0 ? '▲' : '▼' }) : null,
+        def.bag && bagGain(p, it) !== 0 ? h('span', { class: bagGain(p, it) > 0 ? 'delta up' : 'delta down', text: `${bagGain(p, it) > 0 ? '▲ +' : '▼ '}${bagGain(p, it)}` }) : null,
         cant ? h('span', { class: 'delta down', text: '🔒' }) : null,
         h('span', { class: 'price', text: blockedSell ? 'no lo compra' : `${priceOf(it)} ●` }),
       ].filter((x): x is HTMLElement => !!x));
@@ -174,10 +177,17 @@ export function shopScreen(game: Game, shopId: string, onClose: () => void, onCh
       note ? h('div', { class: 'shop-note', text: note }) : null,
       detail,
       h('div', { class: 'panel shop-list' }, rows.length ? rows : [h('p', { class: 'muted', text: filter !== 'todo' && source.length ? 'Nada de este tipo.' : empty })]),
-      h('div', { class: 'menu-buttons' }, [h('button', { class: 'primary', text: 'Salir de la tienda', onClick: onClose })]),
     ];
-    root.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
-    root.querySelector('.item-detail')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // Cabecera fija (título, pestañas, filtros), ÚNICA lista desplazable y pie fijo con «Salir».
+    const all = parts.filter((x): x is HTMLElement => !!x);
+    const bodyStart = all.findIndex((x) => x.classList.contains('shop-filters')) + 1;
+    const prevTop = root.querySelector<HTMLElement>('.shop-body')?.scrollTop ?? 0;
+    const head = h('div', { class: 'shop-head' }, all.slice(0, bodyStart));
+    const body = makeScrollable(h('div', { class: 'shop-body' }, all.slice(bodyStart)));
+    const foot = h('div', { class: 'shop-foot' }, [h('button', { class: 'primary', text: 'Salir de la tienda', onClick: onClose })]);
+    root.replaceChildren(head, body, foot);
+    body.scrollTop = prevTop;
+    body.querySelector('.item-detail')?.scrollIntoView({ block: 'nearest' });
   };
   render();
   return root;

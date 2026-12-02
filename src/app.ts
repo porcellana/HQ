@@ -732,8 +732,15 @@ export class App {
         game,
         () => this.setScreen(null),
         () => void this.autosave('mochila'),
+        (shopId) => this.setScreen(shopScreen(game, shopId, () => this.showInventory2(), () => void this.autosave('tienda'))),
       ),
     );
+  }
+
+  /** Reabre la Mochila al salir de una tienda abierta desde ella. */
+  private showInventory2(): void {
+    this.setScreen(null);
+    this.showInventory();
   }
 
   private showTalents(): void {

@@ -4,6 +4,7 @@
  */
 import { ENEMIES, getEnemy, getZoneDef } from '@/data/registry';
 import { npcDialog } from '@/data/helpers';
+import { bagStock } from './bagstock';
 import type { BiomeDef, DialogOption, EncounterTable, NpcDef, NpcLook, PlaceKind, ShopDef, ZoneDef, ZoneExitDef, ZoneFeature } from '@/data/schema';
 import { BIOMES } from '@/data/registry';
 import WG from '@/data/worldgen/nombres';
@@ -124,6 +125,7 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
         { item: 'pocion_curacion', qty: [3, 5] }, { item: 'pocion_mana', qty: [1, 3] }, { item: 'antidoto', qty: [1, 3] },
         { item: 'pan', qty: [5, 10] }, { item: 'carne_seca', qty: [3, 6] }, { item: 'pico_hierro', chance: 1 },
         { item: 'runa_vinculo', qty: [1, 3] }, { item: 'runa_vinculo_plata', qty: [1, 2], chance: level >= 3 ? (kind === 'ciudad' ? 0.7 : 0.35) : 0 }, { pool: 'accesorios', count: [0, kind === 'ciudad' ? 2 : 1] },
+        ...bagStock('general', level, kind === 'ciudad'),
       ],
     },
     smith: {
@@ -150,12 +152,13 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
         { item: 'runa_vinculo', qty: [2, 4] }, { item: 'runa_vinculo_plata', qty: [1, 2], chance: level >= 3 ? 0.8 : 0 }, { item: 'runa_calma', chance: level >= 4 ? 0.5 : 0 }, { item: 'runa_caza', chance: level >= 4 ? 0.5 : 0 },
         { item: 'runa_vinculo_oro', chance: level >= 8 ? 0.4 : 0 }, { item: 'runa_red_luz', chance: level >= 9 ? 0.35 : 0 },
         { pool: 'consumibles', count: [1, 2] },
+        ...bagStock('alquimia', level, kind === 'ciudad'),
       ],
     },
     armorer: {
       id: `${zoneId}:shop_armero`, name: `Armero de ${name}`, kind: 'armero', priceMult: priceMult * 1.05, restockTurns: 320, level: level + 1,
-      buys: ['armadura', 'secundaria', 'arma', 'material'],
-      stock: [{ pool: 'armaduras', count: [4, 6] }, { pool: 'sets', count: [0, 2] }, { item: 'escudo_hierro', chance: 0.7 }, { item: 'rodela', chance: 0.6 }, { item: 'lingote_hierro', qty: [1, 3], chance: 0.5 }],
+      buys: ['armadura', 'secundaria', 'arma', 'material', 'mochila'],
+      stock: [...bagStock('armero', level + 1, kind === 'ciudad'), { pool: 'armaduras', count: [4, 6] }, { pool: 'sets', count: [0, 2] }, { item: 'escudo_hierro', chance: 0.7 }, { item: 'rodela', chance: 0.6 }, { item: 'lingote_hierro', qty: [1, 3], chance: 0.5 }],
     },
     mage: {
       id: `${zoneId}:shop_magia`, name: `Arcanos de ${name}`, kind: 'magos', priceMult: priceMult * 1.15, restockTurns: 300, level,
@@ -166,12 +169,13 @@ function shops(zoneId: string, kind: PlaceKind, name: string, level: number): { 
         { item: 'esencia_arcana', chance: level >= 8 ? 0.5 : 0 },
         ...(['fuego', 'agua', 'planta', 'tierra', 'sombra', 'luz', 'hielo', 'rayo'] as const).map((t) => ({ item: `runa_tipo_${t}`, chance: level >= 5 ? 0.18 : 0 })),
         { item: 'runa_vinculo_oro', chance: level >= 8 ? 0.3 : 0 },
+        ...bagStock('magia', level, kind === 'ciudad'),
         { item: 'pergamino_bola_fuego', chance: level >= 5 ? 0.6 : 0 }, { item: 'pergamino_luz_sagrada', chance: level >= 7 ? 0.5 : 0 }, { item: 'pergamino_rayo', chance: level >= 8 ? 0.5 : 0 }, { item: 'pergamino_ventisca', chance: level >= 10 ? 0.4 : 0 },
       ],
     },
     black: {
       id: `${zoneId}:shop_negro`, name: `Mercado negro de ${name}`, kind: 'negro', gamble: true, minRarity: 'raro', priceMult: priceMult * 1.6, restockTurns: 400, level: level + 2,
-      stock: [{ pool: 'equipo', count: [3, 5] }, { pool: 'sets', count: [1, 2] }, { item: 'gema_bruta', chance: 0.6 }, { item: 'pocion_curacion_suprema', chance: level >= 8 ? 0.6 : 0 }, { item: 'bomba_trueno', qty: [1, 2], chance: 0.5 }, { item: 'runa_vinculo_oro', chance: level >= 7 ? 0.6 : 0 }, { item: 'runa_vinculo_abismo', chance: level >= 13 ? 0.5 : 0 }, { item: 'runa_red_luz', chance: level >= 8 ? 0.5 : 0 }],
+      stock: [{ pool: 'equipo', count: [3, 5] }, { pool: 'sets', count: [1, 2] }, { item: 'gema_bruta', chance: 0.6 }, { item: 'pocion_curacion_suprema', chance: level >= 8 ? 0.6 : 0 }, { item: 'bomba_trueno', qty: [1, 2], chance: 0.5 }, { item: 'runa_vinculo_oro', chance: level >= 7 ? 0.6 : 0 }, { item: 'runa_vinculo_abismo', chance: level >= 13 ? 0.5 : 0 }, { item: 'runa_red_luz', chance: level >= 8 ? 0.5 : 0 }, ...bagStock('negro', level + 2, kind === 'ciudad')],
     },
   };
 }

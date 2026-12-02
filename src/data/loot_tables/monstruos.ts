@@ -94,6 +94,7 @@ export default [
       { item: 'runa_vinculo_oro', weight: 3 },
       { item: 'runa_vinculo_abismo', weight: 1 },
       { item: 'runa_red_luz', weight: 1.5 },
+      { item: 'mochila_aventurero', weight: 2 }, { item: 'mochila_gremio', weight: 1.2 }, { item: 'bolsa_runas_grande', weight: 1.5 }, { item: 'bolsa_hierbas_grande', weight: 1.2 }, { item: 'mochila_runica', weight: 0.4 }, { item: 'bolsa_sin_fondo', weight: 0.15 },
     ],
   },
   // Jefes de la trama: botín propio y un único garantizado.

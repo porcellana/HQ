@@ -8,7 +8,7 @@
 import type { ItemDef, PetType, Rarity } from '../schema';
 
 type U = NonNullable<ItemDef['use']>;
-const rune = (id: string, name: string, level: number, value: number, rarity: Rarity, shape: string, color: string, use: U, description: string, maxStack = 20): ItemDef => ({
+const rune = (id: string, name: string, level: number, value: number, rarity: Rarity, shape: string, color: string, use: U, description: string, maxStack = 30): ItemDef => ({
   id, name, kind: 'consumible', level, value, stackable: true, maxStack, plain: true, fixedRarity: rarity,
   icon: { shape, color }, use: { bind: true, ...use }, description,
 });

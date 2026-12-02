@@ -36,3 +36,13 @@ export const MAX_PLUS = 3;
 export function gamblePrice(level: number): number {
   return Math.round(40 + level * level * 6 + level * 20);
 }
+
+/**
+ * Precio de una mochila según los huecos que añade sobre la base (v0.38):
+ * 6 huecos ≈ 50 oro … 170 huecos ≈ 25 000. Las bolsas especializadas valen un 70 % por hueco
+ * (sólo sirven para un tipo de objeto).
+ */
+export function bagPrice(extraSlots: number, specialized = false): number {
+  const e = Math.max(1, specialized ? extraSlots * 0.7 : extraSlots);
+  return Math.max(10, Math.round((50 * Math.pow(e / 6, 1.86)) / 5) * 5);
+}
