@@ -1,3 +1,5 @@
+import type { AffixId, EncounterKind, Tier } from '@/data/encounters/afijos';
+import type { Role } from '../encounters/plan';
 import { initialAlert, initialDir, type AlertState } from '../stealth';
 /** Enemigos en tiempo de ejecución (no se guardan: las zonas se repueblan al entrar). */
 import type { EnemyDef } from '@/data/schema';
@@ -45,6 +47,15 @@ export interface Enemy {
   shownHp?: number;
   /** Casillas pendientes de animar (movimiento de varias casillas por turno). */
   trail?: Array<{ x: number; y: number }>;
+  /** v0.37.5: categoría (élite/minijefe), afijo, tipo de encuentro, rol y grupo al que pertenece. */
+  tier?: Tier;
+  affix?: AffixId;
+  kind?: EncounterKind;
+  role?: Role;
+  groupId?: number;
+  leader?: boolean;
+  /** Punto que vigila (campamentos, guaridas): no se aleja más de unas casillas. */
+  home?: { x: number; y: number };
 }
 
 let nextUid = 1;

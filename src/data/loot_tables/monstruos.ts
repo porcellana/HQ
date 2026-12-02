@@ -132,4 +132,19 @@ export default [
       { pool: 'equipo', weight: 30 }, { pool: 'sets', weight: 12 }, { item: 'pocion_curacion_suprema', weight: 14 }, { item: 'runa_vinculo_abismo', weight: 6 },
     ],
   },
+  // v0.37.5: botín de élites y minijefes errantes (equipo y rarezas por encima de un enemigo normal).
+  {
+    id: 'elite', rolls: [2, 3], gold: [6, 12], goldChance: 1,
+    entries: [
+      { nothing: true, weight: 10 }, { pool: 'equipo', weight: 38 }, { pool: 'accesorios', weight: 10 }, { pool: 'sets', weight: 4 },
+      { item: 'pocion_curacion_mayor', weight: 10 }, { item: 'gema_bruta', weight: 6 }, { item: 'caramelo_experiencia', weight: 4 }, { item: 'runa_vinculo_oro', weight: 1.5 },
+    ],
+  },
+  {
+    id: 'minijefe', rolls: [3, 4], gold: [12, 20], goldChance: 1,
+    entries: [
+      { pool: 'equipo', weight: 45 }, { pool: 'accesorios', weight: 14 }, { pool: 'sets', weight: 8 }, { item: 'pocion_curacion_mayor', weight: 10 },
+      { item: 'gema_bruta', weight: 8 }, { item: 'rubi_bruto', weight: 4 }, { item: 'caramelo_experiencia', weight: 6 }, { item: 'runa_vinculo_oro', weight: 3 }, { item: 'runa_vinculo_abismo', weight: 1 },
+    ],
+  },
 ] satisfies LootTableDef[];

@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.37.6 · 2026-12-02 — Encuentros con sentido: grupos mixtos, campamentos, élites y minijefes
+
+- **Tipos de encuentro** (`game/encounters/plan.ts`, datos en `data/encounters/afijos.ts`): grupo, patrulla (se mueven juntos tras su líder), campamento (hoguera, tiendas, botín y centinelas; el resto duerme), guarida de bestias con alfa, emboscada coordinada (al explorar; más con tormenta), horda, élite, minijefe errante con nombre propio y ronda nocturna (no-muertos de noche, humanos de día).
+- **Roles**: frontal, distancia, apoyo y escaramuza; los grupos mezclan roles en lugar de «N iguales». Al ver al jugador, el grupo entero acude (hasta 8 casillas).
+- **Élites** con afijo (Furioso, Blindado, Espectral, Venenoso): más vida/CA/daño, XP ×1,75 (minijefe ×3,2) y tablas de botín `elite`/`minijefe`. Mismo id de enemigo: las misiones de caza siguen contando y la garantía de objetivos no cambia.
+- Dificultad adaptativa suave: herido (<50 % PV) no salen élites, minijefes, hordas ni emboscadas y hay menos grupos; sin élites antes del nivel 3.
+- Mapa: etiqueta ⚠/☠ y mayor tamaño en élites y minijefes; la ficha rápida muestra categoría, afijo y tipo de encuentro.
+- Tests `v0373`: miles de combinaciones bioma × nivel × hora × semilla (coherencia, tope de tamaño, variedad, hora, clima, herida, afijos) e integración en `Game.spawnGroup`.
 ## v0.37.5 · 2026-12-02 — Batalla amplia, captura más larga y hoja de resultado
 
 - **Formaciones** (`game/battle/formation.ts`, pura): grupo en arco escalonado a la derecha (héroe al frente, compañero y mascotas detrás), enemigos por filas a la izquierda (grandes y jefes detrás), relajación con separación mínima = suma de radios + margen. Cámara más alta (inclinación 0,40) y más abierta según nº de combatientes (`crowdScale`).

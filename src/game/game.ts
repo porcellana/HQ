@@ -13,8 +13,8 @@ import { attemptCapture, type CaptureOutcome } from './pets/capture';
 import { mapTimeline, type MapCapPlan, type MapTimeline } from '@/gfx/world3d/mapcap';
 import { stepCurve, followK } from '@/engine/motion';
 import { stepSfxFor } from '@/data/music';
-import { BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
-import type { CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
+import { TILES, BIOMES, COMPANIONS, NPCS, PET_SPECIES, QUESTS, TRAVEL_EVENTS, SHOPS, ORES, TRAPS, getClass, getEnemy, getItem, getZoneDef, npcsInZone, setDynamicZoneResolver } from '@/data/registry';
+import type { EnemyDef, CompanionDef, CompanionEvent, DamageType, DialogNode, NpcDef, QuestDef, QuestObjective, SkillDef, SkillKey, ZoneFeature } from '@/data/schema';
 import { Emitter } from '@/engine/events';
 import { Battle, allyStatsFor, type BattleResult } from './battle/battle';
 import { actionRadius, areaMembers, castEstimate, cycleTarget, summarizeCast, type CastEstimate } from './mapcast';
@@ -22,6 +22,9 @@ import { findPath, pathNodeBudget, type Point } from '@/engine/pathfinding';
 import { Rng, hashString } from '@/engine/rng';
 import { BOARD_FLAG, GUILD_RANKS } from '@/data/worldgen/gremio';
 import { guildStatus as guildStatusOf, repForQuest, turnsToRenew, type GuildStatus } from './guild/board';
+import { AFFIXES, KIND_INFO, TIERS } from '@/data/encounters/afijos';
+import { applyTier, planGroup, type PlannedMember } from './encounters/plan';
+import { getActiveWeather } from '@/gfx/world3d/weather';
 import { createEnemy, scaleEnemyDef, type Enemy } from './combat/entities';
 import { advanceWalker, pushStep } from './combat/walk';
 import { dist, hasLineOfSight, savingThrow } from './combat/rules';
@@ -947,7 +950,13 @@ export class Game {
       else if (this.rng.chance(0.5)) this.stepEnemy(e, { x: e.x + Math.sign(p.x - e.x), y: e.y + Math.sign(p.y - e.y) });
       return;
     }
-    if (this.rng.chance(0.3)) this.stepEnemy(e, { x: e.x + this.rng.int(-1, 1), y: e.y + this.rng.int(-1, 1) });
+    // v0.37.5: patrullas que se mueven juntas, campamentos y guaridas que vigilan su punto.
+    if (e.home && dist(e.x, e.y, e.home.x, e.home.y) > 3) { this.stepEnemy(e, { x: e.x + Math.sign(e.home.x - e.x), y: e.y + Math.sign(e.home.y - e.y) }); return; }
+    if (e.groupId !== undefined && !e.leader) {
+      const lead = this.enemies.find((o) => o.groupId === e.groupId && o.leader && o.hp > 0);
+      if (lead && dist(e.x, e.y, lead.x, lead.y) > 2 && this.rng.chance(0.75)) { this.stepEnemy(e, { x: e.x + Math.sign(lead.x - e.x), y: e.y + Math.sign(lead.y - e.y) }); return; }
+    }
+    if (this.rng.chance(e.home ? 0.15 : 0.3)) this.stepEnemy(e, { x: e.x + this.rng.int(-1, 1), y: e.y + this.rng.int(-1, 1) });
     else if (this.rng.chance(0.25)) e.dir = (e.dir ?? 0) + (this.rng.chance(0.5) ? 1 : -1) * (Math.PI / 4);
   }
 
@@ -1279,7 +1288,7 @@ export class Game {
   /** Grupo que entra en combate con `first` (los vivos a ≤3 casillas, máx. 4). */
   private encounterGroup(first: Enemy): Enemy[] {
     return this.enemies
-      .filter((e) => e === first || (e.hp > 0 && dist(e.x, e.y, first.x, first.y) <= 3))
+      .filter((e) => e === first || (e.hp > 0 && (dist(e.x, e.y, first.x, first.y) <= 3 || (first.groupId !== undefined && e.groupId === first.groupId && dist(e.x, e.y, first.x, first.y) <= 8))))
       .sort((a, b) => dist(a.x, a.y, first.x, first.y) - dist(b.x, b.y, first.x, first.y))
       .slice(0, 4);
   }
@@ -1393,7 +1402,8 @@ export class Game {
     const count = this.enemies.filter((o) => o.hp > 0 && (o === e || dist(o.x, o.y, e.x, e.y) <= 3)).length;
     const st = alertOf(e);
     const stateName = { dormido: 'Dormido', patrulla: 'Patrullando', alerta: 'En alerta', persecucion: 'Te ha visto' }[st];
-    return { name: e.def.name, level: e.def.level, family: e.def.family, count, threat: threatOf(e.def.level, this.state.player.level, count), state: stateName, bond: captureInfo(e, this.state) };
+    const tag = [e.tier ? TIERS[e.tier].icon + ' ' + TIERS[e.tier].label : '', e.affix ? AFFIXES[e.affix].icon + ' ' + AFFIXES[e.affix].name : '', e.kind && e.kind !== 'manada' ? KIND_INFO[e.kind].icon + ' ' + KIND_INFO[e.kind].label : ''].filter(Boolean).join(' · ');
+    return { name: e.def.name, level: e.def.level, family: e.def.family, count, threat: threatOf(e.def.level + (e.tier === 'minijefe' ? 3 : e.tier === 'elite' ? 1 : 0), this.state.player.level, count), state: tag ? `${stateName} · ${tag}` : stateName, bond: captureInfo(e, this.state) };
   }
 
   /** El compañero caído se recupera solo fuera de batalla. */
@@ -1904,10 +1914,21 @@ export class Game {
     const bias = this.huntBias();
     // Con `hunt`, el grupo es siempre de un objetivo de misión (por peso de bajas pendientes).
     const pool = opts.hunt && plan.targets.length ? groups.filter((x) => plan.targets.some((t) => t.enemy === x.enemy)) : groups;
-    const g = this.rng.weighted(pool.length ? pool : groups, (x) => biasedWeight(x.weight, x.enemy, bias));
-    const def = getEnemy(g.enemy);
+    const use = pool.length ? pool : groups;
+    // v0.37.5: grupos con sentido (patrulla, campamento, guarida, élite...) salvo cuando se busca un objetivo de misión.
+    const gz = this.zone.def.generated;
+    const zoneLvl = gz ? Math.min(25, Math.max(1, this.zone.def.level)) : Math.min(20, Math.max(1, this.state.player.level));
+    const hp = this.state.player;
+    const planned = opts.hunt ? null : planGroup({
+      pool: use.map((x) => ({ ...x, weight: biasedWeight(x.weight, x.enemy, bias) })), getDef: getEnemy, level: zoneLvl,
+      night: this.zone.def.kind === 'dungeon' ? 0.8 : nightAmount(this.state.turn), underground: this.zone.def.kind === 'dungeon',
+      hpFrac: hp.hp / Math.max(1, hp.maxHp), respawn: !!opts.respawn, minijefeAlive: this.enemies.some((e) => e.tier === 'minijefe'),
+      ...(getActiveWeather() ? { weather: String(getActiveWeather()) } : {}),
+    }, this.rng);
+    const g = planned ? null : this.rng.weighted(use, (x) => biasedWeight(x.weight, x.enemy, bias));
+    const def = g ? getEnemy(g.enemy) : getEnemy(planned!.members[0]!.enemy);
     if (!def) {
-      console.warn(`[encuentros] enemigo desconocido: ${g.enemy}`);
+      console.warn(`[encuentros] enemigo desconocido: ${g?.enemy ?? planned?.members[0]?.enemy}`);
       return [];
     }
     // Reaparición: más cerca (mín. 5); en zonas grandes, a 8-20 casillas y fuera de la vista.
@@ -1915,36 +1936,89 @@ export class Game {
     const big = areaScale(this.zone.width * this.zone.height) > 1.25;
     const p = this.playerPos;
     let spot: Point | null = null;
+    const ambushNear = !!planned?.ambush;
     for (let i = 0; i < 60 && !spot; i++) {
-      const near = (opts.respawn || opts.near) && big && i < 30;
+      const near = (opts.respawn || opts.near || ambushNear) && (big || ambushNear) && i < 30;
       let x = this.rng.int(0, this.zone.width - 1);
       let y = this.rng.int(0, this.zone.height - 1);
       if (near) {
         const a = this.rng.next() * Math.PI * 2;
-        const r = NEAR_MIN + this.rng.next() * (NEAR_MAX - NEAR_MIN);
+        const r = ambushNear ? 5 + this.rng.next() * 2 : NEAR_MIN + this.rng.next() * (NEAR_MAX - NEAR_MIN);
         x = Math.round(p.x + Math.cos(a) * r);
         y = Math.round(p.y + Math.sin(a) * r);
         if (x < 0 || y < 0 || x >= this.zone.width || y >= this.zone.height) continue;
       }
-      if (!this.freeForEnemy(x, y) || dist(x, y, p.x, p.y) < minD || this.zone.exitAt(x, y)) continue;
-      if (i < 40 && this.los(p, { x, y })) continue;
+      if (!this.freeForEnemy(x, y) || dist(x, y, p.x, p.y) < (ambushNear ? 4 : minD) || this.zone.exitAt(x, y)) continue;
+      if (i < 40 && !ambushNear && this.los(p, { x, y })) continue;
       spot = { x, y };
     }
     if (!spot) return [];
-    const count = this.rng.int(g.min ?? 1, g.max ?? 1);
+    const members: Array<{ def: EnemyDef; m: PlannedMember | null }> = planned
+      ? planned.members.map((m) => ({ def: getEnemy(m.enemy)!, m }))
+      : Array.from({ length: this.rng.int(g!.min ?? 1, g!.max ?? 1) }, () => ({ def, m: null }));
     const out: Enemy[] = [];
-    for (let i = 0; i < count; i++) {
-      const pos = i === 0 ? spot : this.freeSpotNear(spot, 2);
+    const gid = ++this.groupSeq;
+    const campCenter = planned?.camp ? this.decorateCamp(spot) : null;
+    for (let i = 0; i < members.length; i++) {
+      const pos = i === 0 && !campCenter ? spot : this.freeSpotNear(campCenter ?? spot, campCenter ? 3 : 2);
       if (!pos) break;
+      const { def: d0, m } = members[i]!;
       // Zonas generadas: nivel fijado al descubrirlas; el resto, nivel del jugador ±1.
-      const gz = this.zone.def.generated;
-      const lvl = gz ? Math.min(25, Math.max(1, this.zone.def.level)) : Math.min(20, Math.max(1, this.state.player.level + this.rng.int(-1, 1)));
-      const sc = scaleEnemyDef(def, lvl);
+      const lvl = gz ? zoneLvl : Math.min(20, Math.max(1, this.state.player.level + this.rng.int(-1, 1)));
+      let sc = scaleEnemyDef(d0, lvl);
+      if (m) sc = applyTier(sc.def, sc.hpMul, m);
       const e = createEnemy(sc.def, pos.x, pos.y, this.rng, sc.hpMul);
+      if (m) {
+        e.role = m.role; e.groupId = gid; e.kind = planned!.kind;
+        if (m.tier) e.tier = m.tier;
+        if (m.affix) e.affix = m.affix;
+        if (m.leader) e.leader = true;
+        if (planned!.camp) e.home = { x: (campCenter ?? spot).x, y: (campCenter ?? spot).y };
+        if (m.sleeping) { e.alert = 'dormido'; e.alerted = false; }
+        if (planned!.ambush) { e.alert = 'alerta'; e.calm = 8; }
+      }
       this.enemies.push(e);
       out.push(e);
     }
+    if (planned && out.length) {
+      const lead = out.find((e) => e.leader) ?? out[0]!;
+      const tag = lead.tier === 'minijefe' ? `☠ ${lead.def.name}` : lead.tier === 'elite' ? `⚠ ${lead.def.name}` : null;
+      if (tag && !opts.respawn) this.msg(`${tag} merodea por aquí.`, 'warn');
+      else if (planned.kind === 'emboscada' && opts.respawn) this.msg('⚠ Algo se mueve cerca, entre la maleza...', 'warn');
+    }
     return out;
+  }
+
+  private groupSeq = 0;
+
+  /**
+   * Campamento enemigo: hoguera (y tiendas si hay sitio) en una casilla libre y un montón de botín a un lado.
+   * El sitio es determinista por zona; devuelve el centro (la hoguera) o null si no cabe.
+   */
+  private decorateCamp(near: Point): Point | null {
+    const z = this.zone;
+    const fire = TILES.get('fogata');
+    const tent = TILES.get('tienda_campana');
+    const plain = (x: number, y: number) => {
+      const t = z.tileAt(x, y);
+      return !!t && t.walkable && !z.exitAt(x, y) && !z.featureAt(x, y) && !this.enemyAt(x, y) && !this.npcAt(x, y) && dist(x, y, this.playerPos.x, this.playerPos.y) > 3;
+    };
+    let c: Point | null = null;
+    for (let r = 0; r < 6 && !c; r++) {
+      for (let dy = -r; dy <= r && !c; dy++) for (let dx = -r; dx <= r && !c; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = near.x + dx, y = near.y + dy;
+        if (plain(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([ox, oy]) => plain(x + ox!, y + oy!))) c = { x, y };
+      }
+    }
+    if (!c || !fire) return null;
+    z.tiles[c.y * z.width + c.x] = fire;
+    if (tent) for (const [ox, oy] of [[-2, -1], [2, -1]] as const) if (plain(c.x + ox, c.y + oy) && this.rng.chance(0.7)) z.tiles[(c.y + oy) * z.width + c.x + ox] = tent;
+    const lvl = Math.max(1, this.zone.def.level);
+    const loot = rollLoot(this.rng, 'cofre', lvl, { playerLevel: this.state.player.level, classId: this.state.player.classId });
+    const at = this.freeSpotNear(c, 2);
+    if (at && (loot.items.length || loot.gold)) this.dropLoot(at.x, at.y, loot.items, loot.gold);
+    return c;
   }
 
   /** Crea un enemigo concreto (jefes, invocaciones, tests). */

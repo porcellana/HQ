@@ -1257,7 +1257,7 @@ export class Renderer3D {
       const r = this.rig(`e:${wild ? 'w' + wild.id + (en.def.pet?.shiny ? '*' : '') : en.def.id}`, () => beastRig(look.shape, look, ov, wild ? undefined : { family: en.def.family, boss: en.def.boss, crown: en.def.look.crown }));
       const an = this.animOf(en, en.rx + 0.5, en.ry + 0.5, dt, en.alerted ? face : undefined);
       const bump = lungeOffset(en.bumpT) / 16 * 2.2;
-      const sc = en.def.boss ? 1.55 : 1.12;
+      const sc = en.def.boss ? 1.55 : en.tier === 'minijefe' ? 1.4 : en.tier === 'elite' ? 1.25 : 1.12;
       const danger = dangerLevel(en.def.level, game.state.player.level);
       const col = { trivial: '#8a8a8a', facil: '#80c080', normal: '#ece6d6', dificil: '#f0a040', mortal: '#ff4040' }[danger];
       const e: Ent = { gx: en.rx + 0.5 + en.bumpDx * bump, gz: en.ry + 0.5 + en.bumpDy * bump, gy: gy(en.rx + 0.5, en.ry + 0.5), yaw: en.bumpT > 0 ? Math.atan2(en.bumpDx, en.bumpDy) : an.yaw, scale: sc, rig: r, mesh: null, walk: an.sp > 0.3 ? 1 : 0, flash: en.flashT, alpha: 1, hover: 0, tile: { x: en.x, y: en.y }, kind: en.def.boss ? 'boss' : 'enemy', label: `${danger === 'mortal' ? '☠' : ''}${en.def.level}`, subCol: col };
@@ -1267,7 +1267,9 @@ export class Renderer3D {
       e.en = en;
       e.halo = THREAT_COLOR[threatOf(en.def.level, game.state.player.level)];
       e.ico = { dormido: '💤', patrulla: '❔', alerta: '❗', persecucion: '❗❗' }[st];
-      if (near) e.label = `${en.def.name} Nv ${en.def.level}`;
+      if (near) e.label = `${en.tier === 'minijefe' ? '☠ ' : en.tier === 'elite' ? '⚠ ' : ''}${en.def.name} Nv ${en.def.level}`;
+      else if (en.tier) e.label = en.tier === 'minijefe' ? '☠' : '⚠';
+      if (en.tier === 'minijefe') e.sig = 'danger';
       this.setState(e, en.bumpT, en.flashT);
       if (en.statuses.length) e.icons = en.statuses.slice(0, 3).map((s) => STATUS_INFO[s.id].icon);
       if (en.hp < en.maxHp && ((en.hurtT ?? 0) > 0 || game.aim?.target === en)) e.bar = { v: en.hp / Math.max(1, en.maxHp), col: en.hp / en.maxHp > 0.5 ? '#d8b040' : '#e05040' };
