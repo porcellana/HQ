@@ -2,6 +2,11 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.38.1 · 2026-12-02 — Arreglo: el mapa y la batalla se rompían con el clima
+
+- **Causa** (informe de Diagnóstico: «Failed to set the 'length' property on 'Array': Invalid array length»): si el reloj daba un paso de tiempo negativo o no finito (p. ej. al reanudar), la intensidad del clima 2D (`WeatherFx.level`) quedaba por debajo de 0 y el recuento de gotas era negativo. Eso lanzaba una excepción en cada fotograma, dejaba el mapa o la batalla sin dibujar y la app se reiniciaba al abrir el mapa.
+- Corregido: `dt` saneado (≥ 0, finito, ≤ 0,25 s) en el clima, el renderer del mapa y la escena de batalla; intensidad y número de gotas acotados. Tests nuevos para todos los climas.
+
 ## v0.38.0 · 2026-12-02 — Mochilas, bolsas y scroll de tiendas
 
 - **Más capacidad**: base 30 huecos (antes 24). Nuevos `maxStack`: pociones/elixires 20, comida 50, runas 30, materiales y minerales 99, ayudas de mascota 50.

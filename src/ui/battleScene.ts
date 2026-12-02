@@ -538,7 +538,7 @@ export class BattleScene {
         this.degrade(true);
       }
     }
-    this.lastDt = dt;
+    this.lastDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.pumpBuild();
     this.update(dt);
     this.drawGl(dt);

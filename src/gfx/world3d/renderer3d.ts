@@ -539,6 +539,7 @@ export class Renderer3D {
     this.showBindable = opts.showBindable !== false;
     if (this.lost || this.suspended) return;
     const gl = this.gl;
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
     this.time += dt;
     this.dtLast = dt;
     this.lastDt = dt;

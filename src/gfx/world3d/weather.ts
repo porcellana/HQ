@@ -96,8 +96,10 @@ export class WeatherFx {
   }
 
   update(dt: number, density: number): void {
-    this.level += (1 - this.level) * Math.min(1, dt * 0.8);
-    const n = this.target(density);
+    // v0.38.1: dt negativo/NaN (reloj que retrocede al reanudar) dejaba `level` < 0 → longitud de array inválida («Invalid array length») y el mapa/batalla se rompían.
+    dt = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+    this.level = Math.max(0, Math.min(1, this.level + (1 - this.level) * Math.min(1, dt * 0.8)));
+    const n = Math.max(0, Math.min(4000, Math.round(this.target(Number.isFinite(density) ? density : 0)) || 0));
     const r = this.rng;
     const snow = this.kind === 'nieve', sand = this.kind === 'arena';
     while (this.drops.length < n) {
