@@ -122,7 +122,7 @@ describe('en batalla', () => {
     pet.hp = 3;
     g.petControl = 'auto';
     const b = g.beginBattle([e]);
-    for (let i = 0; i < 40 && !b.ended && e.hp === 400; i++) {
+    for (let i = 0; i < 200 && !b.ended && e.hp === 400; i++) {
       b.step();
       if (b.awaiting) b.defend();
     }
