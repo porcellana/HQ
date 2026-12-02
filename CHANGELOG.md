@@ -2,6 +2,14 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.37.5 · 2026-12-02 — Batalla amplia, captura más larga y hoja de resultado
+
+- **Formaciones** (`game/battle/formation.ts`, pura): grupo en arco escalonado a la derecha (héroe al frente, compañero y mascotas detrás), enemigos por filas a la izquierda (grandes y jefes detrás), relajación con separación mínima = suma de radios + margen. Cámara más alta (inclinación 0,40) y más abierta según nº de combatientes (`crowdScale`).
+- **Etiquetas**: con más de 6, solo el actor/objetivo muestra el nombre; el resto, nivel y barra (`compactLabels`).
+- **Panel del grupo** en rejilla 2×2 (héroe a ancho completo): ~60 px menos de alto.
+- **Captura**: Completa ≈5 s con 2 sacudidas (+1 s), Corta +1 s; el panel del grupo y el menú se atenúan mientras dura; ficha-hoja redondeada con retrato mayor y 3 botones en rejilla. **Victoria**: oculta las filas del grupo (sin solapes).
+- Dev: `__dev.fight(..., party)` y `__dev.catchDemo`. Tests `v037`.
+
 ## v0.37.4 · 2026-12-02 — Tablón del gremio y Acto II
 
 - **Tablón del gremio**: contratos de rango E-S (caza, recolección, escolta, rescate, investigación, cazarrecompensas) que se renuevan cada 300 turnos y escalan con tu nivel; reputación y ascensos con premio. En Puerto Ceniza y en los pueblos/ciudades generados.

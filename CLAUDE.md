@@ -87,6 +87,8 @@ v0.35.2: **cierres observables y modo seguro**. `game/diag/` (puro: `phases` Cra
 
 v0.36.0: **elegir objetivo y daño inmediato**. `game/mapcast.ts` (puro: `castEstimate/areaMembers/cycleTarget/summarizeCast`), `Battle.castNow` + `areaIds`, `Game.castStrike/playCastFx/finishStrikeWin/cycleAim/aimPreview`, `pendingBattle.battle` (la batalla ya resuelta se reutiliza), evento `strikeWon`, `Enemy.hurtT`, `ui/v036.css`. Ya NO hay apertura dentro de la batalla desde el mapa. Tests `v036`.
 
+v0.37.5: **batalla amplia**. `game/battle/formation.ts` (pura: `formation/crowdScale`), `Battle3D.setCrowd`, `labelLayout.compactLabels`, `ui/v037.css` (rejilla 2×2, `cap-hide`/`res-hide`), captura más larga y hoja (`capture.css`). Dev: `__dev.fight(...,party)`, `__dev.catchDemo` + `__catchGo()`. Tests `v037`.
+
 ## Pendiente (en este orden)
 0. 3D: sombras con shadow map en la batalla, retratos con pose por clase, llamas con forma de llama, clima (lluvia/tormenta) visible y heredado en batalla, techo de casas visto desde fuera que se recorte al acercarse (hoy solo se desvanece al entrar), interiores también en partidas antiguas (migrar asentamientos ya generados).
 1. Música/ambiente: probar en dispositivo real (no se probó el audio del interior); escoltas con varios protegidos y diálogos del protegido durante el viaje.

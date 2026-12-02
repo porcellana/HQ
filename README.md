@@ -1165,3 +1165,7 @@ Decisiones (sin preguntas): el tope de nivel sigue en **20**; al llegar a él el
 - **Tablón del gremio** (`game/guild/board.ts`, `data/worldgen/gremio.ts`): NPC «Tablón del gremio» en el gremio de Puerto Ceniza y en pueblos/ciudades generados. Cada tanda (300 turnos) genera 3-6 contratos deterministas: caza, recolección, escolta, rescate, investigación y cazarrecompensas (jefe de mazmorra). Apuntan a zonas reales cuya banda encaja con tu nivel. Reputación en `flags['gremio:rep']` (sin migración); rangos E-D-C-B-A-S con premio al ascender. Los contratos sin aceptar de tandas viejas se retiran; los aceptados siguen.
 - **Acto II** (`data/quests/acto2.ts`, dungeons `grieta_abismo` y `corazon_abismo`): 5 misiones principales tras `victoria` (niveles 10-20), dos finales alternativos, entradas en Puerto Ceniza (salida 9) y Paso Gris (salida 6).
 - Matriz de cobertura actual (zonas·enemigos·jefes·equipo·misiones): nv1 26·21·1·28·6, nv10 160·19·3·83·9, nv20 120·10·2·20·7.
+
+## Batalla amplia y captura (v0.37.5)
+- Decisiones: formaciones puras (`formation.ts`) con relajación en píxeles; la cámara se aleja con el nº de combatientes en vez de encoger los modelos; etiquetas compactas con >6; el resultado de captura/victoria se muestra como hoja y oculta el panel del grupo. Bug de PV (v0.36.1): enemigos abatidos con `castNow` reaparecían como vivos en la escena.
+- Pendiente: probar fondos con más profundidad/iluminación y la captura desde el mapa (`mapCapture.ts`, sin tocar) en dispositivo real.
