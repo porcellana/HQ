@@ -882,7 +882,6 @@ export class Game {
     this.state.turn++;
     this.events.emit('turn', { turn: this.state.turn });
     if (this.immunity > 0) this.immunity--;
-    this.petRegen();
     this.allyRecover();
     if (this.ally) this.follow(this.ally);
     this.followPets();
@@ -1453,8 +1452,7 @@ export class Game {
   private startPlayerTurn(): void {
     if (this.phase === 'dead') return;
     this.phase = 'player';
-    const p = this.state.player;
-    if (this.state.turn % 5 === 0 && p.hp < p.maxHp) p.hp++;
+    // v0.37.7: sin regeneración pasiva de PV: te curas con pociones, curación, descansos, posada o al subir de nivel.
     // Los enemigos heridos que no te persiguen se recuperan despacio (v0.36).
     if (this.state.turn % 3 === 0) for (const e of this.enemies) if (e.hp > 0 && e.hp < e.maxHp && alertOf(e) !== 'persecucion') e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.round(e.maxHp * 0.04)));
     this.maybeSpawnEncounter();
@@ -3036,10 +3034,6 @@ export class Game {
     this.msg(this.petOrders[pi.uid] ? `${Pets.petName(pi)} usará ${Pets.getMove(this.petOrders[pi.uid]!)?.name ?? ''} en su turno.` : `${Pets.petName(pi)} decidirá por su cuenta.`, 'info');
   }
 
-  /** Fuera de combate el equipo se regenera muy despacio al caminar (las heridas no se recuperan solas). */
-  private petRegen(): void {
-    for (const pi of this.petTeam) Pets.walkRegen(pi, this.state.turn, 4);
-  }
 
   /** Curación completa del equipo (posada, templo, cuidador): también levanta a las heridas. */
   healPet(): void {

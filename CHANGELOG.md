@@ -2,6 +2,12 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.37.7 · 2026-12-02 — La vida ya no se regenera sola
+
+- **Sin regeneración pasiva:** el jugador ya no recupera PV caminando ni esperando, y las mascotas tampoco. La vida se queda como acabó la pelea hasta que te curas (pociones, hechizos de curación, descanso corto o largo, posada o templo).
+- **Subir de nivel restaura TODA la vida** del jugador y de cada mascota (antes las mascotas solo ganaban la diferencia).
+- Las mascotas a 0 siguen sin poder combatir pero **no mueren**: se curan con objetos, habilidades, descansos o con el cuidador.
+
 ## v0.37.6 · 2026-12-02 — Encuentros con sentido: grupos mixtos, campamentos, élites y minijefes
 
 - **Tipos de encuentro** (`game/encounters/plan.ts`, datos en `data/encounters/afijos.ts`): grupo, patrulla (se mueven juntos tras su líder), campamento (hoguera, tiendas, botín y centinelas; el resto duerme), guarida de bestias con alfa, emboscada coordinada (al explorar; más con tormenta), horda, élite, minijefe errante con nombre propio y ronda nocturna (no-muertos de noche, humanos de día).

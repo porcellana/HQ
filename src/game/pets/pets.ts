@@ -213,10 +213,10 @@ export function gainPetXp(p: PetInstance, amount: number, levelCap = PET_MAX_LEV
   p.xp += Math.max(0, Math.floor(amount));
   while (p.level < cap && p.xp >= petXpToNext(p.level)) {
     p.xp -= petXpToNext(p.level);
-    const before = petStats(p).hp;
     p.level++;
     out.levels++;
-    if (!p.down) p.hp = Math.min(petStats(p).hp, p.hp + (petStats(p).hp - before));
+    // v0.37.7: al subir de nivel recupera TODA la vida (como el jugador); las debilitadas no ganan XP en combate y siguen sin poder luchar.
+    if (!p.down) p.hp = petStats(p).hp;
     const sp = getSpecies(p.species);
     for (const l of sp.learnset.filter((x) => x.level === p.level)) {
       if (p.moves.includes(l.move) || p.pendingMoves.includes(l.move)) continue;
