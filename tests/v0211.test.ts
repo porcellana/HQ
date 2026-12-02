@@ -130,8 +130,8 @@ describe('piezas de la cinemática', () => {
     for (const n of [1, 2, 3]) {
       const full = captureTimeline(n, 'completa').total;
       const t = captureTimeline(n, 'completa'), c = captureTimeline(n, 'corta');
-      expect(full - t.result).toBeLessThanOrEqual(3);
-      expect(full - t.result).toBeGreaterThan(1.2);
+      expect(full - t.result).toBeLessThanOrEqual(4.2);
+      expect(full - t.result).toBeGreaterThan(2.4);
       expect(t.result).toBeGreaterThanOrEqual(1.5);
       expect(c.result).toBeGreaterThanOrEqual(1.5);
       expect(c.total - c.result).toBeLessThan((full - t.result) * 0.7);

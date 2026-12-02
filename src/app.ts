@@ -11,6 +11,11 @@ import { Capacitor } from '@capacitor/core';
 import { ENEMIES, getClass, getZoneDef, PET_SPECIES } from '@/data/registry';
 import { npcHumanLook } from '@/gfx/npcstyle';
 import * as Pets from '@/game/pets/pets';
+import { addItem } from '@/game/items/inventory';
+import { wildEnemyDef } from '@/game/pets/wild';
+import { createEnemy } from '@/game/combat/entities';
+import { createItem } from '@/game/items/items';
+import type { Rng } from '@/engine/rng';
 import { fitPortrait, heroPortrait, petPortrait } from '@/gfx/world3d/studio';
 import { zoneIcons } from '@/game/zoneInfo';
 import { GameLoop } from '@/engine/loop';
@@ -196,13 +201,34 @@ export class App {
           }
           document.body.append(box);
         },
-        fight: (battle = 'pradera', ids: string[] = ['goblin', 'goblin'], themeBiome = 'x', night = 0) => {
-          const g = this.game as unknown as { zone: { def: { generated?: unknown } }; playerPos: { x: number; y: number }; spawnEnemy: (id: string, x: number, y: number, l?: number) => Enemy | null; beginBattle: (e: Enemy[]) => void; state: { turn: number } };
+        fight: (battle = 'pradera', ids: string[] = ['goblin', 'goblin'], themeBiome = 'x', night = 0, party = 0) => {
+          const g = this.game as unknown as { zone: { def: { generated?: unknown } }; playerPos: { x: number; y: number }; enemies: Enemy[]; spawnEnemy: (id: string, x: number, y: number, l?: number) => Enemy | null; beginBattle: (e: Enemy[]) => void; state: { turn: number; pets: Parameters<typeof Pets.addPet>[0] }; recruitCompanion: (id: string) => string | null; petControl: string };
           g.zone.def.generated = { cx: 0, cy: 0, biome: themeBiome, place: 'x', music: 'x', battle };
           if (night) g.state.turn = 700;
+          // Grupo de prueba: compañero + mascotas (party = nº de mascotas).
+          if (party > 0) { g.recruitCompanion('sira'); for (const sp of ['brasalon', 'destellin', 'umbrin'].slice(0, party)) Pets.addPet(g.state.pets, Pets.createPet(sp, 5), Date.now()); g.petControl = 'auto'; }
           const es: Enemy[] = [];
-          ids.forEach((id, i) => { const e = g.spawnEnemy(id, g.playerPos.x + 2 + (i % 2), g.playerPos.y - 2 + i); if (e) es.push(e); });
+          const ring = [[2, -2], [2, 0], [2, 2], [3, -1], [3, 1], [0, 3], [0, -3], [-2, 2], [-2, -2], [4, 0], [4, 2], [4, -2]];
+          let k = 0;
+          for (const id of ids) {
+            while (k < ring.length) {
+              const [dx, dy] = ring[k++]!;
+              const e = g.spawnEnemy(id, g.playerPos.x + dx!, g.playerPos.y + dy!);
+              if (e) { es.push(e); break; }
+            }
+          }
           g.beginBattle(es);
+        },
+        /** Captura de prueba: criatura salvaje + runa; `ok` fuerza éxito o fallo. */
+        catchDemo: (species = 'umbrin', ok = true) => {
+          const g = this.game as unknown as { zone: { def: { generated?: unknown } }; playerPos: { x: number; y: number }; enemies: Enemy[]; rng: Rng; state: { player: Parameters<typeof addItem>[0]; pets: Parameters<typeof Pets.addPet>[0] }; beginBattle: (e: Enemy[]) => { useItem: (uid: string, t: string) => unknown }; petControl: string };
+          g.zone.def.generated = { cx: 0, cy: 0, biome: 'x', place: 'x', music: 'x', battle: 'bosque' };
+          const e = createEnemy(wildEnemyDef(species, 8, false), g.playerPos.x + 2, g.playerPos.y + 1, g.rng);
+          if (ok) e.hp = 1;
+          const rune = createItem(ok ? 'runa_vinculo_primigenia' : 'runa_vinculo', 'comun', g.rng);
+          addItem(g.state.player, rune);
+          const b = g.beginBattle([e]);
+          (window as unknown as { __catchGo?: () => boolean }).__catchGo = () => { const sc = this.scene as unknown as { choose?: unknown; run: (fn: () => { ok: boolean }) => void } | null; if (!sc?.choose) return false; const mine = (g.state.player as unknown as { inventory: Array<{ uid: string; id: string }> }).inventory.find((i) => i.id === rune.id); sc.run(() => b.useItem(mine?.uid ?? rune.uid, `e${e.uid}`) as { ok: boolean }); return true; };
         },
         gallery2: (kind: 'enemigos' | 'pnj' | 'clases' = 'enemigos', from = 0, n = 12, cols = 4) => {
           const box = document.createElement('div');

@@ -123,7 +123,7 @@ export interface Frame {
 }
 
 const FOV = 0.62;
-const PITCH = 0.34;
+const PITCH = 0.4;
 /** Centro de la acción en el mundo (casillas del diorama). */
 export const STAGE_CENTER: [number, number, number] = [18, 0.45, 14.2];
 
@@ -422,7 +422,17 @@ export class Battle3D {
   }
 
   /** Ajusta el tamaño (px CSS) y la resolución interna; recalcula cámara base. */
+  /** Escala de la cámara según el nº de combatientes (1 = normal): más gente, más lejos. */
+  setCrowd(k: number): void {
+    if (Math.abs(k - this.crowdK) < 1e-3) return;
+    this.crowdK = k;
+    if (this.lastSize) this.resize(...this.lastSize);
+  }
+  private crowdK = 1;
+  private lastSize: [number, number, number, number] | null = null;
+
   resize(w: number, h: number, scale: number, usableH = h): void {
+    this.lastSize = [w, h, scale, usableH];
     this.w = Math.max(2, w);
     this.h = Math.max(2, h);
     const cw = Math.max(2, Math.round(w * scale)), ch = Math.max(2, Math.round(h * scale));
@@ -430,7 +440,7 @@ export class Battle3D {
       this.canvas.width = cw;
       this.canvas.height = ch;
     }
-    this.ppu = heroPixels(w, usableH) / 1.08;
+    this.ppu = (heroPixels(w, usableH) / 1.08) * this.crowdK;
     this.dist = cameraDistance(h, this.ppu);
     this.centerY = (0.6 * usableH) / h;
     const cam = this.camera(0, 0, 0);

@@ -97,9 +97,9 @@ export interface Timeline {
 export function captureTimeline(shakes: number, mode: CaptureMode): Timeline {
   const full = mode === 'completa';
   const t = full
-    ? { prep: 0.25, throwT: 0.4, absorb: 0.5, drop: 0.25, shake: 0.3, gap: 0.08, result: 1.6 }
+    ? { prep: 0.45, throwT: 0.55, absorb: 0.7, drop: 0.3, shake: 0.42, gap: 0.18, result: 1.8 }
     : mode === 'corta'
-      ? { prep: 0.05, throwT: 0.25, absorb: 0.2, drop: 0.15, shake: 0.2, gap: 0.05, result: 1.5 }
+      ? { prep: 0.15, throwT: 0.35, absorb: 0.3, drop: 0.2, shake: 0.25, gap: 0.1, result: 1.9 }
       : { prep: 0, throwT: 0, absorb: 0, drop: 0, shake: 0, gap: 0, result: 0 };
   const n = Math.max(1, Math.min(3, shakes));
   return { ...t, total: mode === 'sin' ? 0 : t.prep + t.throwT + t.absorb + t.drop + n * (t.shake + t.gap) + t.result };

@@ -22,3 +22,9 @@ export function separateLabels(boxes: LabelBox[], minTop = 6, gap = 2): LabelBox
   }
   return sorted;
 }
+
+/** Etiquetas que se muestran en versión compacta (solo barra y nivel): todas salvo la destacada si hay más de 6. */
+export function compactLabels(ids: string[], focus: string | null, max = 6): Set<string> {
+  if (ids.length <= max) return new Set();
+  return new Set(ids.filter((i) => i !== focus));
+}

@@ -33,7 +33,8 @@ import { resBar } from './slotBar';
 import { attachHold, hideCard } from './propCard';
 import { itemDef } from '@/game/items/items';
 import * as Pets from '@/game/pets/pets';
-import { separateLabels, type LabelBox } from '@/ui/labelLayout';
+import { crowdScale, formation } from '@/game/battle/formation';
+import { compactLabels, separateLabels, type LabelBox } from '@/ui/labelLayout';
 import { Battle3D, STAGE_CENTER, type BattleTheme, type Projectile, type UnitDraw } from '@/gfx/world3d/battle3d';
 import { getActiveWeather, WeatherFx } from '@/gfx/world3d/weather';
 import { drawWeather } from '@/gfx/world3d/weatherDraw';
@@ -477,7 +478,7 @@ export class BattleScene {
     const b = this.d.battle;
     const foes = b.combatants.filter((x) => x.side === 'foe').length;
     const u: Unit = {
-      id: c.id, c, rig, key, scale: c.boss ? 1.5 : c.side === 'foe' ? 1.08 * (foes >= 3 ? 0.82 : foes === 2 ? 0.92 : 1) : 1, wx: 0, wz: 0, twx: 0, twz: 0, hx: 0, hy: 0, x: 0, y: 0, ox: 0, oy: 0, lift: 0, k: 4, big: c.boss,
+      id: c.id, c, rig, key, scale: c.boss ? 1.5 : c.side === 'foe' ? 1.08 * (foes >= 5 ? 0.9 : 1) : 1, wx: 0, wz: 0, twx: 0, twz: 0, hx: 0, hy: 0, x: 0, y: 0, ox: 0, oy: 0, lift: 0, k: 4, big: c.boss,
       phase: Math.random() * 6, flash: 0, shake: 0, alpha: entering ? 0 : 1, dissolve: 0,
       hpShown: b.hp(c), maxHp: b.maxHp(c), hpTarget: b.hp(c), dead: c.dead, name: c.name, enter: entering ? 0 : 1, hpGhost: b.hp(c), squash: 0,
       st: 'idle', stT: 0, stDur: 1,
@@ -501,46 +502,15 @@ export class BattleScene {
     const W = this.W, H = this.usableH();
     const party = [...this.units.values()].filter((u) => u.c.side === 'party');
     const foes = [...this.units.values()].filter((u) => u.c.side === 'foe' && !u.dead);
-    // Grupo: columna diagonal (el jugador al frente).
-    const order = (u: Unit) => (u.c.kind === 'ally' ? 0 : u.c.kind === 'player' ? 1 : u.c.kind === 'escort' ? 3 : 2);
+    // El jugador al frente; compañero, mascotas y protegido detrás.
+    const order = (u: Unit) => (u.c.kind === 'player' ? 0 : u.c.kind === 'ally' ? 1 : u.c.kind === 'escort' ? 3 : 2);
     party.sort((a, b) => order(a) - order(b));
-    const np = party.length;
-    party.forEach((u, i) => {
-      if (np >= 4) {
-        // Grupo numeroso (héroe, compañero y 2-3 mascotas): dos columnas en zigzag.
-        u.hx = W * (i % 2 === 0 ? 0.8 : 0.6);
-        u.hy = H * (0.54 + (0.36 * i) / (np - 1));
-        return;
-      }
-      u.hx = W * (np === 1 ? 0.74 : 0.77 - 0.06 * (i % 2));
-      u.hy = H * (np === 1 ? 0.76 : 0.6 + (0.3 * (i + 0.5)) / np);
-    });
-    // Enemigos: una o dos columnas escalonadas (los grandes, solos, al centro-izquierda).
-    const nf = foes.length;
-    foes.forEach((u, i) => {
-      if (u.big && nf === 1) {
-        u.hx = W * 0.3;
-        u.hy = H * 0.8;
-        return;
-      }
-      if (nf === 2) {
-        // Dos enemigos: en diagonal, lo bastante separados para que cada etiqueta quede sobre su cabeza.
-        u.hx = W * (i === 0 ? 0.2 : 0.4);
-        u.hy = H * (i === 0 ? 0.66 : 0.8);
-        return;
-      }
-      if (nf === 1) {
-        u.hx = W * 0.29;
-        u.hy = H * 0.74;
-        return;
-      }
-      // Tres o cuatro enemigos: zigzag escalonado para que ni los cuerpos ni las etiquetas se pisen.
-      const slots: Array<[number, number]> = nf === 3 ? [[0.36, 0.6], [0.17, 0.74], [0.38, 0.88]] : [[0.38, 0.56], [0.16, 0.67], [0.4, 0.78], [0.18, 0.89]];
-      const sl = slots[Math.min(i, slots.length - 1)]!;
-      u.hx = W * sl[0];
-      u.hy = H * sl[1];
-    });
+    this.b3.setCrowd(crowdScale(party.length + foes.length));
     const ppu = this.b3.pixelsPerUnit;
+    const rad = (u: Unit) => Math.max(14, Math.min(52, 0.4 * u.rig.height * u.scale * ppu));
+    const f = formation(W, H, party.map((u) => ({ r: rad(u) })), foes.map((u) => ({ r: rad(u), big: u.big || u.scale > 1.3 })));
+    party.forEach((u, i) => { u.hx = f.party[i]!.x; u.hy = f.party[i]!.y; });
+    foes.forEach((u, i) => { u.hx = f.foes[i]!.x; u.hy = f.foes[i]!.y; });
     for (const u of this.units.values()) {
       const [gx, gz] = this.b3.groundAt(u.hx, u.hy);
       u.twx = gx;
@@ -713,6 +683,9 @@ export class BattleScene {
       pets: g.state.pets, vibrateOn: true,
     };
     this.capFoeId = ev.to;
+    // v0.37: el panel del grupo y el menú se atenúan mientras dura la secuencia (el resultado no se solapa con ellos).
+    this.partyEl.classList.add('cap-hide');
+    this.dockEl.classList.add('cap-hide');
     const dir = new CaptureDirector(host, ev);
     this.cap = dir;
     this.capSkip = () => dir.skip();
@@ -720,6 +693,8 @@ export class BattleScene {
       await dir.run();
     } finally {
       dir.destroy();
+      this.partyEl.classList.remove('cap-hide');
+      this.dockEl.classList.remove('cap-hide');
       this.cap = null;
       this.capSkip = null;
       foe.shake = 0;
@@ -810,6 +785,7 @@ export class BattleScene {
   }
 
   /** Etiquetas (nombre + barra de PV + estados) ancladas sobre la cabeza de cada combatiente, sin solaparse. */
+  private compact = new Set<string>();
   private drawLabels(list: Unit[]): void {
     const { ctx, W } = this;
     ctx.textAlign = 'center';
@@ -817,13 +793,17 @@ export class BattleScene {
     const byId = new Map<string, Unit>();
     const boxes: LabelBox[] = [];
     if (this.cap?.active) return;
+    // v0.37: con más de 6 etiquetas solo el actor/objetivo muestra el nombre; el resto, nivel y barra.
+    const shown = list.filter((u) => u.alpha >= 0.3 && !u.dead).map((u) => u.id);
+    this.compact = compactLabels(shown, this.activeId ?? this.targeting?.valid.values().next().value ?? null);
     for (const u of list) {
       if (u.alpha < 0.3 || u.dead) continue;
       const ppu = this.b3.pixelsPerUnit;
       const head = this.b3.project(u.wx + u.ox / ppu, u.lift / ppu + topOf(u.rig) * u.scale + 0.08, u.wz + u.oy / this.b3.depthPixels);
       ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
       const tw = ctx.measureText(u.name).width + 22;
-      const w = Math.round(Math.min(132, Math.max(u.c.side === 'foe' ? 66 : 56, tw + 8, u.big ? 86 : 0)));
+      const cmp = this.compact.has(u.id);
+      const w = cmp ? 44 : Math.round(Math.min(132, Math.max(u.c.side === 'foe' ? 66 : 56, tw + 8, u.big ? 86 : 0)));
       const h = u.c.side === 'foe' ? 21 : 19;
       byId.set(u.id, u);
       boxes.push({ id: u.id, x: Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, head.x)), top: head.y - h - 3, w, h, depth: u.y });
@@ -864,7 +844,7 @@ export class BattleScene {
     const lvTx = `Nv ${lvl}`;
     ctx.font = `600 ${u.big ? 11 : 10}px system-ui, sans-serif`;
     const lvW = ctx.measureText(lvTx).width + 3;
-    let name = u.name;
+    let name = this.compact.has(u.id) ? '' : u.name;
     while (name.length > 4 && ctx.measureText(name).width + lvW > bw + 6) name = name.slice(0, -2) + '…';
     const nw = ctx.measureText(name).width;
     const x0 = ux - (nw + lvW) / 2;
@@ -1499,6 +1479,7 @@ export class BattleScene {
   private showPanel(res: BattleResult): void {
     const g = this.d.game;
     this.menuEl.style.display = 'none';
+    this.partyEl.classList.add('res-hide');
     this.drawerEl.classList.remove('open');
     const lines: HTMLElement[] = [];
     if (res.outcome === 'victory') {
@@ -2060,6 +2041,7 @@ export class BattleScene {
     this.rows.clear();
     this.partyEl.replaceChildren();
     for (const c of this.d.battle.party()) this.buildPartyRow(c);
+    this.partyEl.classList.toggle('many', this.rows.size >= 3);
   }
 
   private buildPartyRow(c: Combatant): void {
