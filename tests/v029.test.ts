@@ -57,8 +57,8 @@ describe('probabilidad con runa', () => {
   const base = { rarity: 'raro' as const, hpRatio: 0.5, level: 5, playerLevel: 5 };
   it('el bonus, el mínimo y el nombre de la runa salen en el desglose', () => {
     const o = captureOdds({ ...base, rune: spec('runa_vinculo_oro') });
-    expect(o.rune).toBe('Runa de oro');
-    expect(o.parts.some((p) => p.label === 'Runa de oro' && p.delta === 0.16)).toBe(true);
+    expect(o.rune).toBe('Ultra runa');
+    expect(o.parts.some((p) => p.label === 'Ultra runa' && p.delta === 0.16)).toBe(true);
     expect(o.chance).toBeGreaterThan(captureOdds(base).chance);
     expect(captureOdds({ ...base, hpRatio: 0.45, rune: spec('runa_vinculo_abismo') }).chance).toBeGreaterThanOrEqual(0.78);
   });

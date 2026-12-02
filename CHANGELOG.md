@@ -7,6 +7,11 @@ Formato: versión · fecha · cambios. La versión también aparece en el menú 
 - **Causa**: tras un golpe lanzado desde el mapa (`castNow`) la batalla se reutiliza con los enemigos muertos dentro; la escena los dibujaba como vivos (`dead:false`) con 0 PV, sin poder seleccionarlos y aun en la victoria. Ahora nacen retirados (desvanecidos) y fuera de la formación.
 - PV siempre enteros (`setHp` redondea) y los PV heredados fraccionarios/inválidos se normalizan al empezar. Tests `v037`.
 
+## v0.37.2 · 2026-12-02 — Runas con nombres nuevos y Tobías vende todas
+
+- **Nombres de la escala de runas de vínculo:** Runa (básica) → **Súper runa** → **Ultra runa** → **Mega runa** → **Giga runa** (antes: de vínculo, de plata, de oro, del abismo, primigenia). Las especiales siguen: Runa de calma, de caza, de fuego/agua/bosque/tierra/sombra/luz/escarcha/tormenta y Red de luz. Los ids no cambian, así que tus partidas siguen igual.
+- **Tobías (domador del principio) vende TODAS las runas** (Runa, Súper, Ultra, Mega, Giga y las especiales; las más fuertes con stock limitado) y caramelos de experiencia. Opción «Comprar» en su diálogo.
+
 ## v0.36.0 · 2026-12-01 — Elegir objetivo y daño inmediato desde el mapa
 
 - **Selección clara**: al apuntar, tocar a un enemigo a tiro lo SELECCIONA (anillo destacado; los demás, tenue). Barra con ◀ ▶, nombre, nivel, PV (barra), debilidades/resistencias, daño estimado (min–máx con tus dados y sus defensas), salvación y, en hechizos de área, cuántos caen dentro. «Lanzar» grande o segundo toque sobre el elegido. Runa de vínculo igual (1.er toque elige).

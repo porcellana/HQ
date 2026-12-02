@@ -19,19 +19,19 @@ const TYPES: Array<[PetType, string, string]> = [
 ];
 
 export default [
-  // Escala principal: común → legendaria. La básica (`runa_vinculo`) está en consumibles.ts.
-  rune('runa_vinculo_plata', 'Runa de plata', 3, 120, 'poco_comun', 'runa_plata', '#c8d6e8',
+  // Escala principal (v0.37.2, nombres): Runa → Súper runa → Ultra runa → Mega runa → Giga runa (ids: runa_vinculo, _plata, _oro, _abismo, _primigenia; no cambian por los guardados). La básica (`runa_vinculo`) está en consumibles.ts.
+  rune('runa_vinculo_plata', 'Súper runa', 3, 120, 'poco_comun', 'runa_plata', '#c8d6e8',
     { bindTier: 2, bindBonus: 0.08, bindFloor: 0.45, bindLevels: 1, bindReach: 5 },
-    'Runa de vínculo mejorada: +8 % y mínimo del 45 % con la criatura debilitada. Efectiva hasta nivel tuyo + 3.'),
-  rune('runa_vinculo_oro', 'Runa de oro', 8, 380, 'raro', 'runa_oro', '#f0c040',
+    'Súper runa: +8 % y mínimo del 45 % con la criatura debilitada. Efectiva hasta nivel tuyo + 3.'),
+  rune('runa_vinculo_oro', 'Ultra runa', 8, 380, 'raro', 'runa_oro', '#f0c040',
     { bindTier: 3, bindBonus: 0.16, bindFloor: 0.6, bindLevels: 3, bindReach: 6 },
-    'Runa superior: +16 %, mínimo del 60 % con la criatura debilitada y alcance 6. Efectiva hasta nivel tuyo + 5.', 10),
-  rune('runa_vinculo_abismo', 'Runa del abismo', 14, 1200, 'epico', 'runa_maestra', '#b070ff',
+    'Ultra runa: +16 %, mínimo del 60 % con la criatura debilitada y alcance 6. Efectiva hasta nivel tuyo + 5.', 10),
+  rune('runa_vinculo_abismo', 'Mega runa', 14, 1200, 'epico', 'runa_maestra', '#b070ff',
     { bindTier: 4, bindBonus: 0.28, bindFloor: 0.78, bindLevels: 6, bindReach: 7 },
-    'Runa maestra: +28 %, mínimo del 78 % con la criatura debilitada y alcance 7. Efectiva hasta nivel tuyo + 8.', 5),
-  rune('runa_vinculo_primigenia', 'Runa primigenia', 20, 3600, 'legendario', 'runa_maestra', '#ff9a3a',
+    'Mega runa: +28 %, mínimo del 78 % con la criatura debilitada y alcance 7. Efectiva hasta nivel tuyo + 8.', 5),
+  rune('runa_vinculo_primigenia', 'Giga runa', 20, 3600, 'legendario', 'runa_maestra', '#ff9a3a',
     { bindTier: 5, bindBonus: 0.4, bindFloor: 0.9, bindLevels: 10, bindReach: 8 },
-    'La runa de los primeros vínculos: +40 %, mínimo del 90 % y alcance 8. Casi nada se le resiste (nivel tuyo + 12).', 3),
+    'Giga runa, la de los primeros vínculos: +40 %, mínimo del 90 % y alcance 8. Casi nada se le resiste (nivel tuyo + 12).', 3),
   // Especializadas.
   rune('runa_calma', 'Runa de calma', 4, 150, 'poco_comun', 'runa_calma', '#8ac8e8',
     { bindTier: 2, bindBonus: 0.03, bindFloor: 0.4, bindLevels: 1, bindFocus: { kind: 'calma', bonus: 0.25 } },

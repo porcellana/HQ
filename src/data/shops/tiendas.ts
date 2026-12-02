@@ -8,6 +8,23 @@ import type { ShopDef } from '../schema';
 
 export default [
   {
+    // v0.37.2: el domador del principio vende TODAS las runas de vínculo (Runa, Súper, Ultra, Mega, Giga y especiales).
+    id: 'establo_tobias', name: 'Establo de Tobías', kind: 'general', priceMult: 1, restockTurns: 250, level: 1,
+    buys: ['consumible'],
+    stock: [
+      { item: 'runa_vinculo', qty: [4, 8] },
+      { item: 'runa_vinculo_plata', qty: [2, 4] },
+      { item: 'runa_vinculo_oro', qty: [1, 2], chance: 0.8 },
+      { item: 'runa_vinculo_abismo', qty: [1, 1], chance: 0.6 },
+      { item: 'runa_vinculo_primigenia', qty: [1, 1], chance: 0.35 },
+      { item: 'runa_calma', qty: [1, 3] },
+      { item: 'runa_caza', qty: [1, 3] },
+      { item: 'runa_red_luz', qty: [1, 2], chance: 0.7 },
+      ...(['fuego', 'agua', 'planta', 'tierra', 'sombra', 'luz', 'hielo', 'rayo'] as const).map((t) => ({ item: `runa_tipo_${t}`, qty: [1, 2] as [number, number], chance: 0.75 })),
+      { item: 'caramelo_experiencia', qty: [1, 2], chance: 0.5 },
+    ],
+  },
+  {
     id: 'herreria_brumaroja', name: 'Herrería de Brumaroja', kind: 'herrero', upgrades: true, priceMult: 1, restockTurns: 300, level: 2,
     buys: ['arma', 'armadura', 'secundaria', 'herramienta', 'material'],
     stock: [
