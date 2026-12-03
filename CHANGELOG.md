@@ -2,6 +2,11 @@
 
 Formato: versión · fecha · cambios. La versión también aparece en el menú principal.
 
+## v0.38.3 · 2026-12-03 — Pulido visual
+
+- Batalla: nombres de combatientes más largos (columna ancha), menú menos apagado mientras espera.
+- Mochila: «Sin mochila» sin texto cortado; solo se dibujan los huecos hasta completar la fila + una de reserva y se resume «+N huecos libres».
+
 ## v0.38.2 · 2026-12-02 — Compilación del APK más robusta
 
 - El paso «Compilar APK» de GitHub Actions reintenta hasta 4 veces con espera creciente cuando Maven Central responde 429 o falla la red (antes un fallo puntual dejaba la Release sin publicar). Sin cambios en el juego.

@@ -140,8 +140,8 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
     const packCard = h('div', { class: 'pack-card' }, [
       pd ? itemIconElement(pd.icon, 'item-icon big') : itemIconElement({ shape: 'mochila', color: '#6a6070' }, 'item-icon big ghost'),
       h('div', { class: 'pack-info' }, [
-        h('b', { text: pd ? pd.name : 'Sin mochila (bolsillos y las manos)', attrs: { style: pack ? `color:${rarityOf(pack).color}` : '' } }),
-        h('small', { class: 'muted', text: `${u.generalCap} huecos generales${extra ? ` + ${extra} en bolsillos` : ''}${bagDiscount(p) ? ` · −${bagDiscount(p)} % en tiendas` : ''}` }),
+        h('b', { text: pd ? pd.name : 'Sin mochila', attrs: { style: pack ? `color:${rarityOf(pack).color}` : '' } }),
+        h('small', { class: 'muted', text: `${pd ? '' : 'Solo bolsillos · '}${u.generalCap} huecos generales${extra ? ` + ${extra} en bolsillos` : ''}${bagDiscount(p) ? ` · −${bagDiscount(p)} % en tiendas` : ''}` }),
         pd?.bag?.perks ? h('small', { class: 'perk', text: pd.bag.perks }) : null,
       ]),
       h('button', { class: 'mini', text: 'Mejorar', attrs: { 'aria-label': 'Mejorar mochila' }, onClick: () => {
@@ -153,11 +153,15 @@ export function inventoryScreen(game: Game, onClose: () => void, onChanged: () =
     ]);
 
     const list = p.inventory.filter((it) => matchesBagFilter(it, filter));
-    const emptyCount = filter === 'todo' ? Math.max(0, Math.min(u.capacity, 240) - p.inventory.length) : 0;
+    const free = Math.max(0, Math.min(u.capacity, 240) - p.inventory.length);
+    // Solo se pintan los huecos hasta completar la fila actual más una fila de reserva; el resto se resume.
+    const cols = 6;
+    const emptyCount = filter === 'todo' ? Math.min(free, (cols - (p.inventory.length % cols)) % cols + cols) : 0;
     const bag = h('div', { class: 'bag-grid' }, [
       ...list.map((it) => cell(it, () => pick(it, null))),
       ...Array.from({ length: emptyCount }, () => cell(undefined, () => { selected = null; render(); })),
     ]);
+    if (filter === 'todo' && free > emptyCount) bag.append(h('p', { class: 'muted bag-more', text: `+${free - emptyCount} huecos libres` }));
     if (!list.length && filter !== 'todo') bag.append(h('p', { class: 'muted bag-empty', text: 'Nada de este tipo.' }));
 
     const sortSel = h('select', { class: 'chip sort', attrs: { 'aria-label': 'Ordenar' } },
